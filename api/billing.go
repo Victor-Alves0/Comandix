@@ -213,6 +213,11 @@ func (s *Server) closeOrder(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
+	session, err := s.openSession()
+	if err != nil {
+		writeErr(w, http.StatusConflict, err.Error())
+		return
+	}
 	o, err := s.loadOrder(id)
 	if err != nil {
 		serverErr(w, err)
@@ -291,8 +296,8 @@ func (s *Server) closeOrder(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	res, err := tx.Exec(`UPDATE orders SET status = 'closed', closed_at = CURRENT_TIMESTAMP, closed_by = ?, payment_method = ?,
-		discount_cents = ?, service_cents = ? WHERE id = ? AND status = 'open'`,
-		userFrom(r).ID, strings.Join(names, " + "), in.DiscountCents, in.ServiceCents, id)
+		discount_cents = ?, service_cents = ?, session_id = ? WHERE id = ? AND status = 'open'`,
+		userFrom(r).ID, strings.Join(names, " + "), in.DiscountCents, in.ServiceCents, session, id)
 	if err != nil {
 		serverErr(w, err)
 		return

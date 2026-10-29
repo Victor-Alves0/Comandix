@@ -4,6 +4,8 @@ import { createBrowserRouter, Navigate, RouterProvider } from "react-router";
 import { AppLayout, RequireRole } from "./components/AppLayout";
 import { MenuProvider, ToastProvider } from "./components/ui";
 import { Home } from "./pages/Home";
+import { Cash } from "./pages/Cash";
+import { CashHistory } from "./pages/CashHistory";
 import "./index.css";
 import { AuthProvider } from "./lib/auth";
 import { Bills } from "./pages/Bills";
@@ -35,6 +37,7 @@ const router = createBrowserRouter([
       { path: "mesa/:number", element: only(SALAO, <TableOrder />) },
       { path: "pedidos", element: only(SALAO, <Orders />) },
       { path: "contas", element: only(["admin", "caixa"], <Bills />) },
+      { path: "caixa", element: only(["admin", "caixa"], <Cash />) },
       // Gestão
       { path: "gestao/produtos", element: only(["admin"], <Menu />) },
       { path: "gestao/funcionarios", element: only(["admin"], <Team />) },
@@ -45,6 +48,7 @@ const router = createBrowserRouter([
       { path: "relatorios/vendas", element: only(["admin"], <Sales />) },
       { path: "relatorios/metas", element: only(["admin"], <Goals />) },
       { path: "relatorios/historico", element: only(["admin"], <HistoryPage />) },
+      { path: "relatorios/caixas", element: only(["admin", "caixa"], <CashHistory />) },
       // Cozinha
       { path: "cozinha/pedidos", element: only(["admin", "cozinha"], <Kitchen key="pedidos" stage="pedidos" />) },
       { path: "cozinha/ordem", element: only(["admin", "cozinha"], <Kitchen key="ordem" stage="ordem" />) },

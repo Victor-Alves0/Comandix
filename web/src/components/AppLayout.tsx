@@ -1,5 +1,7 @@
 import {
   CreditCard,
+  LockKeyhole,
+  HandCoins,
   House,
   BellRing,
   ChartColumn,
@@ -44,6 +46,7 @@ const SECTIONS: { title: string; items: Item[] }[] = [
       { to: "/mesas", label: "Mesas", icon: LayoutGrid, roles: ["admin", "caixa", "garcom"] },
       { to: "/pedidos", label: "Pedidos", icon: ClipboardList, roles: ["admin", "caixa", "garcom"] },
       { to: "/contas", label: "Contas", icon: Wallet, roles: ["admin", "caixa"] },
+      { to: "/caixa", label: "Caixa", icon: HandCoins, roles: ["admin", "caixa"] },
     ],
   },
   {
@@ -62,6 +65,7 @@ const SECTIONS: { title: string; items: Item[] }[] = [
       { to: "/relatorios/vendas", label: "Vendas", icon: ChartColumn, roles: ["admin"] },
       { to: "/relatorios/metas", label: "Metas", icon: Target, roles: ["admin"] },
       { to: "/relatorios/historico", label: "Histórico", icon: History, roles: ["admin"] },
+      { to: "/relatorios/caixas", label: "Caixas", icon: LockKeyhole, roles: ["admin", "caixa"] },
     ],
   },
   {

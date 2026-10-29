@@ -111,6 +111,30 @@ CREATE TABLE IF NOT EXISTS order_items (
 	canceled_at      DATETIME
 );
 
+-- Turno de caixa: abre com o fundo de troco, fecha com a contagem da gaveta. Cada conta recebida pertence a um turno.
+CREATE TABLE IF NOT EXISTS cash_sessions (
+	id             INTEGER PRIMARY KEY AUTOINCREMENT,
+	opened_by      INTEGER NOT NULL REFERENCES employees(id),
+	opened_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	opening_cents  INTEGER NOT NULL DEFAULT 0,
+	closed_by      INTEGER REFERENCES employees(id),
+	closed_at      DATETIME,
+	expected_cents INTEGER,
+	counted_cents  INTEGER,
+	note           TEXT NOT NULL DEFAULT ''
+);
+
+-- Sangria (tira dinheiro da gaveta) e suprimento (coloca troco).
+CREATE TABLE IF NOT EXISTS cash_moves (
+	id           INTEGER PRIMARY KEY AUTOINCREMENT,
+	session_id   INTEGER NOT NULL REFERENCES cash_sessions(id),
+	kind         TEXT NOT NULL CHECK (kind IN ('sangria','suprimento')),
+	amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+	reason       TEXT NOT NULL DEFAULT '',
+	created_by   INTEGER NOT NULL REFERENCES employees(id),
+	created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 -- Formas de pagamento definidas pelo gerente ("Crédito PagBank", "Pix"...). "dinheiro" permite troco.
 CREATE TABLE IF NOT EXISTS payment_methods (
 	id       INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -226,6 +250,7 @@ func upgrade(db *sql.DB) {
 	addColumn(db, "orders", "bill_requested_at", "DATETIME")
 	addColumn(db, "orders", "discount_cents", "INTEGER NOT NULL DEFAULT 0")
 	addColumn(db, "orders", "service_cents", "INTEGER NOT NULL DEFAULT 0")
+	addColumn(db, "orders", "session_id", "INTEGER REFERENCES cash_sessions(id)")
 	if addColumn(db, "order_items", "canceled_qty", "INTEGER NOT NULL DEFAULT 0") {
 		// Itens cancelados antes do cancelamento parcial existir: a quantidade inteira foi cancelada.
 		db.Exec(`UPDATE order_items SET canceled_qty = quantity WHERE status = 'cancelado'`)

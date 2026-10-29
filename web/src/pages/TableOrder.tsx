@@ -662,7 +662,9 @@ function ReceiveSheet({ order, onClose, onPrintBill, onClosed }: { order: Order;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
+  const [cashOpen, setCashOpen] = useState<boolean | null>(null);
   useEffect(() => {
+    api<{ open: unknown }>("/cash").then((c) => setCashOpen(!!c.open), () => setCashOpen(true));
     api<PaymentMethod[]>("/payment-methods").then(setMethods, (e) => setError(e.message));
     api<Settings>("/settings").then((s) => {
       setServicePct(s.service_percent);
@@ -679,7 +681,7 @@ function ReceiveSheet({ order, onClose, onPrintBill, onClosed }: { order: Order;
   const rest = total - paid;
   const change = Math.max(0, -rest);
   const overNoCash = change > cash;
-  const ready = lines.length > 0 && rest <= 0 && !overNoCash;
+  const ready = lines.length > 0 && rest <= 0 && !overNoCash && cashOpen !== false;
 
   // Um toque na forma de pagamento já lança o que falta pagar; o valor pode ser editado (dividir a conta).
   const add = (m: PaymentMethod) => setLines((ls) => [...ls, { key: payKey++, method: m, amount: typed(Math.max(0, total - ls.reduce((s, l) => s + cents(l.amount), 0))) }]);
@@ -718,6 +720,14 @@ function ReceiveSheet({ order, onClose, onPrintBill, onClosed }: { order: Order;
       }
     >
       <Alert>{error}</Alert>
+      {cashOpen === false && (
+        <div role="alert" className="mb-6 flex items-center gap-3 border-l-2 border-warning bg-warning/10 px-4 py-3 text-sm">
+          <span className="flex-1">O caixa está fechado. Abra o caixa para receber esta conta.</span>
+          <Link to="/caixa" className="label shrink-0 text-[0.6rem] text-warning hover:text-fg">
+            Abrir caixa
+          </Link>
+        </div>
+      )}
 
       <dl className="space-y-2.5 text-sm">
         <div className="flex justify-between">

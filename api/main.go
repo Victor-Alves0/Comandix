@@ -74,6 +74,15 @@ func main() {
 	// Situação das impressoras para o aviso do topo: todo mundo vê, inclusive garçom e cozinha.
 	mux.HandleFunc("GET /api/print-queue", s.auth(s.queueStatus))
 	mux.HandleFunc("GET /api/dashboard", s.auth(s.dashboard, "caixa"))
+
+	mux.HandleFunc("GET /api/cash", s.auth(s.currentCash, "caixa"))
+	mux.HandleFunc("POST /api/cash/open", s.auth(s.openCash, "caixa"))
+	mux.HandleFunc("POST /api/cash/moves", s.auth(s.addCashMove, "caixa"))
+	mux.HandleFunc("POST /api/cash/close", s.auth(s.closeCash, "caixa"))
+	mux.HandleFunc("POST /api/cash/print", s.auth(s.printCashReport, "caixa"))
+	mux.HandleFunc("GET /api/cash/sessions", s.auth(s.listCashSessions, "caixa"))
+	mux.HandleFunc("GET /api/cash/sessions/{id}", s.auth(s.getCashSession, "caixa"))
+	mux.HandleFunc("POST /api/cash/sessions/{id}/print", s.auth(s.printCashReport, "caixa"))
 	mux.HandleFunc("POST /api/orders/{id}/reprint", s.auth(s.reprintItems, "garcom", "caixa"))
 	mux.HandleFunc("POST /api/orders/{id}/print-bill", s.auth(s.printBillHandler, "caixa"))
 

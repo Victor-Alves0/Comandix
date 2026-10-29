@@ -41,7 +41,8 @@ type Dashboard struct {
 		Units int   `json:"units"`
 		Cents int64 `json:"cents"`
 	} `json:"canceled"`
-	Goals struct {
+	CashSession *int64 `json:"cash_session"` // turno de caixa aberto (nil = caixa fechado)
+	Goals       struct {
 		DailyCents   int64 `json:"daily_cents"`
 		MonthlyCents int64 `json:"monthly_cents"`
 		MonthCents   int64 `json:"month_cents"`
@@ -113,5 +114,8 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	d.Goals.MonthlyCents = int64(s.settingInt("goal_monthly_cents", 0))
 	s.db.QueryRow(closedTotals+`SELECT COALESCE(SUM(total), 0) FROM t`, now.Format("2006-01")+"-01", today).Scan(&d.Goals.MonthCents)
 
+	if id, err := s.openSession(); err == nil {
+		d.CashSession = &id
+	}
 	writeJSON(w, http.StatusOK, d)
 }

@@ -1,4 +1,4 @@
-import { ArrowDownRight, ArrowUpRight, ChefHat, ChevronRight, CircleCheck, Clock, LayoutGrid, Receipt, TriangleAlert, Wallet } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, ChefHat, ChevronRight, CircleCheck, Clock, LayoutGrid, TriangleAlert, HandCoins, Wallet } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { Loading, Tag, cx, stagger } from "../components/ui";
@@ -37,6 +37,7 @@ type Notice = { tone: "accent" | "warning" | "success"; tag: string; text: strin
 /** Avisos do dia, escritos a partir dos números: o que pede atenção agora vem primeiro. */
 function notices(d: Dashboard): Notice[] {
   const out: Notice[] = [];
+  if (!d.cash_session) out.push({ tone: "warning", tag: "Caixa fechado", text: "Abra o caixa para poder receber as contas.", to: "/caixa" });
   if (d.open.bill_requested) out.push({ tone: "warning", tag: "Conta pedida", text: `${d.open.bill_requested} ${d.open.bill_requested === 1 ? "mesa espera" : "mesas esperam"} para pagar.`, to: "/contas" });
   if (d.kitchen.oldest_min >= 20) out.push({ tone: "accent", tag: "Cozinha", text: `Tem pedido esperando há ${duration(d.kitchen.oldest_min)}.`, to: "/cozinha/pedidos" });
   if (d.kitchen.ready) out.push({ tone: "success", tag: "Para servir", text: `${d.kitchen.ready} ${d.kitchen.ready === 1 ? "prato pronto" : "pratos prontos"} esperando o garçom.`, to: "/pedidos" });
@@ -77,7 +78,7 @@ export function Home() {
           { to: "/mesas", label: "Mesas", icon: LayoutGrid, detail: `${d.open.tables} abertas` },
           { to: "/contas", label: "Contas", icon: Wallet, detail: d.open.bill_requested ? `${d.open.bill_requested} pediram` : "em aberto" },
           { to: "/cozinha/pedidos", label: "Cozinha", icon: ChefHat, detail: `${d.kitchen.pending + d.kitchen.preparing} na fila` },
-          { to: "/relatorios/historico", label: "Histórico", icon: Receipt, detail: `${d.today.orders} hoje` },
+          { to: "/caixa", label: "Caixa", icon: HandCoins, detail: d.cash_session ? `#${d.cash_session} aberto` : "fechado" },
         ].map(({ to, label, icon: Icon, detail }) => (
           <Link key={to} to={to} className="group flex items-center gap-3 border border-line bg-surface-1 px-4 py-3.5 transition-colors duration-300 hover:border-line-strong">
             <Icon size={16} strokeWidth={1.5} className="text-fg-faint transition-colors group-hover:text-accent" />

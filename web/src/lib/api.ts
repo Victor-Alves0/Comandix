@@ -171,6 +171,7 @@ export type Dashboard = {
   kitchen: { pending: number; preparing: number; ready: number; avg_wait_min: number; oldest_min: number };
   canceled: { units: number; cents: number };
   goals: { daily_cents: number; monthly_cents: number; month_cents: number };
+  cash_session: number | null;
 };
 
 export type PrintJob = {
@@ -271,3 +272,37 @@ export const minutesSince = (s: string) => Math.max(0, Math.floor((Date.now() - 
 
 // Busca sem acento e sem caixa: "agua" encontra "Água".
 export const normalize = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+
+export type CashSession = {
+  id: number;
+  opened_by: string;
+  opened_at: string;
+  opening_cents: number;
+  closed_by: string | null;
+  closed_at: string | null;
+  expected_cents: number | null;
+  counted_cents: number | null;
+  note: string;
+};
+
+export type CashMove = { id: number; kind: "sangria" | "suprimento"; amount_cents: number; reason: string; created_by: string; created_at: string };
+
+export type CashSummary = {
+  session: CashSession;
+  orders: number;
+  sales_cents: number;
+  discount_cents: number;
+  service_cents: number;
+  canceled_units: number;
+  canceled_cents: number;
+  by_method: { name: string; cash: boolean; cents: number; orders: number }[];
+  cash_sales_cents: number;
+  supply_cents: number;
+  withdraw_cents: number;
+  expected_cents: number;
+  moves: CashMove[] | null;
+  open_tables: number[];
+};
+
+/** "R$ 1.234,56" digitado (ou "1234,56") → centavos. */
+export const toCents = (s: string) => Math.round(parseFloat(s.replace(/[^\d,.-]/g, "").replace(/\./g, "").replace(",", ".")) * 100) || 0;
