@@ -1,0 +1,96 @@
+package main
+
+import (
+	"database/sql"
+	"encoding/json"
+	"log"
+	"net/http"
+	"os"
+	"strconv"
+	"time"
+)
+
+type Server struct {
+	db     *sql.DB
+	secret []byte
+}
+
+func main() {
+	dbPath := env("COMANDIX_DB", "comandix.db")
+	addr := env("COMANDIX_ADDR", ":8080")
+
+	db := openDB(dbPath)
+	s := &Server{db: db, secret: loadSecret(db)}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/auth/login", s.login)
+	mux.HandleFunc("GET /api/auth/me", s.auth(s.me))
+
+	mux.HandleFunc("GET /api/employees", s.auth(s.listEmployees, "admin"))
+	mux.HandleFunc("POST /api/employees", s.auth(s.createEmployee, "admin"))
+	mux.HandleFunc("PUT /api/employees/{id}", s.auth(s.updateEmployee, "admin"))
+
+	mux.HandleFunc("GET /api/products", s.auth(s.listProducts))
+	mux.HandleFunc("POST /api/products", s.auth(s.createProduct, "admin"))
+	mux.HandleFunc("PUT /api/products/{id}", s.auth(s.updateProduct, "admin"))
+
+	mux.HandleFunc("GET /api/tables", s.auth(s.listTables))
+	mux.HandleFunc("POST /api/tables", s.auth(s.createTable, "admin"))
+	mux.HandleFunc("PUT /api/tables/{id}", s.auth(s.updateTable, "admin"))
+	mux.HandleFunc("POST /api/tables/{id}/open", s.auth(s.openOrder, "garcom", "caixa"))
+
+	mux.HandleFunc("GET /api/orders/{id}", s.auth(s.getOrder))
+	mux.HandleFunc("POST /api/orders/{id}/items", s.auth(s.addItems, "garcom", "caixa"))
+	mux.HandleFunc("PATCH /api/orders/{id}/items/{itemId}", s.auth(s.updateItemStatus))
+	mux.HandleFunc("POST /api/orders/{id}/close", s.auth(s.closeOrder, "garcom", "caixa"))
+
+	log.Printf("Comandix API em %s", addr)
+	log.Fatal(http.ListenAndServe(addr, logRequests(mux)))
+}
+
+func env(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
+}
+
+func logRequests(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		next.ServeHTTP(w, r)
+		log.Printf("%s %s %s", r.Method, r.URL.Path, time.Since(start).Round(time.Microsecond))
+	})
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(v)
+}
+
+func writeErr(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(v); err != nil {
+		writeErr(w, http.StatusBadRequest, "JSON inválido")
+		return false
+	}
+	return true
+}
+
+func pathID(w http.ResponseWriter, r *http.Request, name string) (int64, bool) {
+	id, err := strconv.ParseInt(r.PathValue(name), 10, 64)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "id inválido")
+		return 0, false
+	}
+	return id, true
+}
+
+func serverErr(w http.ResponseWriter, err error) {
+	log.Println("erro:", err)
+	writeErr(w, http.StatusInternalServerError, "erro interno")
+}

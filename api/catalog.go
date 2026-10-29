@@ -1,0 +1,212 @@
+package main
+
+import (
+	"net/http"
+	"strings"
+
+	"golang.org/x/crypto/bcrypt"
+)
+
+// ---- Funcionários ----
+
+type Employee struct {
+	ID        int64  `json:"id"`
+	Name      string `json:"name"`
+	Username  string `json:"username"`
+	Role      string `json:"role"`
+	Active    bool   `json:"active"`
+	CreatedAt string `json:"created_at"`
+}
+
+type employeeInput struct {
+	Name     string `json:"name"`
+	Username string `json:"username"`
+	Password string `json:"password"`
+	Role     string `json:"role"`
+	Active   *bool  `json:"active"`
+}
+
+var validRoles = []string{"admin", "garcom", "cozinha", "caixa"}
+
+func (in *employeeInput) validate(creating bool) string {
+	in.Name = strings.TrimSpace(in.Name)
+	in.Username = strings.ToLower(strings.TrimSpace(in.Username))
+	switch {
+	case in.Name == "":
+		return "informe o nome"
+	case in.Username == "":
+		return "informe o usuário"
+	case !contains(validRoles, in.Role):
+		return "função inválida"
+	case creating && len(in.Password) < 4:
+		return "a senha precisa de pelo menos 4 caracteres"
+	case !creating && in.Password != "" && len(in.Password) < 4:
+		return "a senha precisa de pelo menos 4 caracteres"
+	}
+	return ""
+}
+
+func (s *Server) listEmployees(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.db.Query(`SELECT id, name, username, role, active, created_at FROM employees ORDER BY active DESC, name`)
+	if err != nil {
+		serverErr(w, err)
+		return
+	}
+	defer rows.Close()
+	list := []Employee{}
+	for rows.Next() {
+		var e Employee
+		rows.Scan(&e.ID, &e.Name, &e.Username, &e.Role, &e.Active, &e.CreatedAt)
+		list = append(list, e)
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+func (s *Server) createEmployee(w http.ResponseWriter, r *http.Request) {
+	var in employeeInput
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if msg := in.validate(true); msg != "" {
+		writeErr(w, http.StatusBadRequest, msg)
+		return
+	}
+	hash, _ := bcrypt.GenerateFromPassword([]byte(in.Password), bcrypt.DefaultCost)
+	res, err := s.db.Exec(`INSERT INTO employees (name, username, password_hash, role) VALUES (?, ?, ?, ?)`,
+		in.Name, in.Username, string(hash), in.Role)
+	if isUnique(err) {
+		writeErr(w, http.StatusConflict, "esse usuário já existe")
+		return
+	} else if err != nil {
+		serverErr(w, err)
+		return
+	}
+	id, _ := res.LastInsertId()
+	writeJSON(w, http.StatusCreated, map[string]int64{"id": id})
+}
+
+func (s *Server) updateEmployee(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	var in employeeInput
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if msg := in.validate(false); msg != "" {
+		writeErr(w, http.StatusBadRequest, msg)
+		return
+	}
+	active := in.Active == nil || *in.Active
+	if id == userFrom(r).ID && (!active || in.Role != "admin") {
+		writeErr(w, http.StatusBadRequest, "você não pode desativar nem rebaixar a si mesmo")
+		return
+	}
+	_, err := s.db.Exec(`UPDATE employees SET name = ?, username = ?, role = ?, active = ? WHERE id = ?`,
+		in.Name, in.Username, in.Role, active, id)
+	if isUnique(err) {
+		writeErr(w, http.StatusConflict, "esse usuário já existe")
+		return
+	} else if err != nil {
+		serverErr(w, err)
+		return
+	}
+	if in.Password != "" {
+		hash, _ := bcrypt.GenerateFromPassword([]byte(in.Password), bcrypt.DefaultCost)
+		s.db.Exec(`UPDATE employees SET password_hash = ? WHERE id = ?`, string(hash), id)
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// ---- Produtos ----
+
+type Product struct {
+	ID          int64  `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Category    string `json:"category"`
+	PriceCents  int64  `json:"price_cents"`
+	Active      bool   `json:"active"`
+}
+
+func (p *Product) validate() string {
+	p.Name = strings.TrimSpace(p.Name)
+	p.Category = strings.TrimSpace(p.Category)
+	if p.Category == "" {
+		p.Category = "Geral"
+	}
+	switch {
+	case p.Name == "":
+		return "informe o nome do produto"
+	case p.PriceCents < 0:
+		return "preço inválido"
+	}
+	return ""
+}
+
+func (s *Server) listProducts(w http.ResponseWriter, r *http.Request) {
+	q := `SELECT id, name, description, category, price_cents, active FROM products`
+	if r.URL.Query().Get("all") != "1" {
+		q += ` WHERE active = 1`
+	}
+	rows, err := s.db.Query(q + ` ORDER BY category, name`)
+	if err != nil {
+		serverErr(w, err)
+		return
+	}
+	defer rows.Close()
+	list := []Product{}
+	for rows.Next() {
+		var p Product
+		rows.Scan(&p.ID, &p.Name, &p.Description, &p.Category, &p.PriceCents, &p.Active)
+		list = append(list, p)
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+func (s *Server) createProduct(w http.ResponseWriter, r *http.Request) {
+	var p Product
+	if !readJSON(w, r, &p) {
+		return
+	}
+	if msg := p.validate(); msg != "" {
+		writeErr(w, http.StatusBadRequest, msg)
+		return
+	}
+	res, err := s.db.Exec(`INSERT INTO products (name, description, category, price_cents) VALUES (?, ?, ?, ?)`,
+		p.Name, p.Description, p.Category, p.PriceCents)
+	if err != nil {
+		serverErr(w, err)
+		return
+	}
+	p.ID, _ = res.LastInsertId()
+	p.Active = true
+	writeJSON(w, http.StatusCreated, p)
+}
+
+func (s *Server) updateProduct(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	var p Product
+	if !readJSON(w, r, &p) {
+		return
+	}
+	if msg := p.validate(); msg != "" {
+		writeErr(w, http.StatusBadRequest, msg)
+		return
+	}
+	_, err := s.db.Exec(`UPDATE products SET name = ?, description = ?, category = ?, price_cents = ?, active = ? WHERE id = ?`,
+		p.Name, p.Description, p.Category, p.PriceCents, p.Active, id)
+	if err != nil {
+		serverErr(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func isUnique(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "UNIQUE")
+}
