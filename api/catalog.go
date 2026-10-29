@@ -122,13 +122,14 @@ func (s *Server) updateEmployee(w http.ResponseWriter, r *http.Request) {
 // ---- Produtos ----
 
 type Product struct {
-	ID          int64  `json:"id"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Category    string `json:"category"`
-	PriceCents  int64  `json:"price_cents"`
-	Kitchen     bool   `json:"kitchen"`
-	Active      bool   `json:"active"`
+	ID          int64   `json:"id"`
+	Name        string  `json:"name"`
+	Description string  `json:"description"`
+	Category    string  `json:"category"`
+	PriceCents  int64   `json:"price_cents"`
+	Kitchen     bool    `json:"kitchen"`
+	Active      bool    `json:"active"`
+	PrinterIDs  []int64 `json:"printer_ids"` // impressoras onde o produto sai; nil no PUT mantém as atuais
 }
 
 func (p *Product) validate() string {
@@ -158,10 +159,25 @@ func (s *Server) listProducts(w http.ResponseWriter, r *http.Request) {
 	}
 	defer rows.Close()
 	list := []Product{}
+	idx := map[int64]int{}
 	for rows.Next() {
 		var p Product
 		rows.Scan(&p.ID, &p.Name, &p.Description, &p.Category, &p.PriceCents, &p.Kitchen, &p.Active)
+		p.PrinterIDs = []int64{}
+		idx[p.ID] = len(list)
 		list = append(list, p)
+	}
+	rows.Close()
+	links, err := s.db.Query(`SELECT product_id, printer_id FROM product_printers ORDER BY printer_id`)
+	if err == nil {
+		for links.Next() {
+			var pd, pr int64
+			links.Scan(&pd, &pr)
+			if i, ok := idx[pd]; ok {
+				list[i].PrinterIDs = append(list[i].PrinterIDs, pr)
+			}
+		}
+		links.Close()
 	}
 	writeJSON(w, http.StatusOK, list)
 }
@@ -183,6 +199,7 @@ func (s *Server) createProduct(w http.ResponseWriter, r *http.Request) {
 	}
 	p.ID, _ = res.LastInsertId()
 	p.Active = true
+	s.setProductPrinters(p.ID, p.PrinterIDs)
 	writeJSON(w, http.StatusCreated, p)
 }
 
@@ -205,7 +222,18 @@ func (s *Server) updateProduct(w http.ResponseWriter, r *http.Request) {
 		serverErr(w, err)
 		return
 	}
+	s.setProductPrinters(id, p.PrinterIDs)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) setProductPrinters(productID int64, printerIDs []int64) {
+	if printerIDs == nil {
+		return
+	}
+	s.db.Exec(`DELETE FROM product_printers WHERE product_id = ?`, productID)
+	for _, pr := range printerIDs {
+		s.db.Exec(`INSERT OR IGNORE INTO product_printers (product_id, printer_id) VALUES (?, ?)`, productID, pr)
+	}
 }
 
 func isUnique(err error) bool {

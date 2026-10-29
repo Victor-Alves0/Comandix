@@ -56,6 +56,10 @@ func main() {
 	mux.HandleFunc("GET /api/printers", s.auth(s.listPrinters, "admin"))
 	mux.HandleFunc("POST /api/printers", s.auth(s.savePrinter, "admin"))
 	mux.HandleFunc("PUT /api/printers/{id}", s.auth(s.savePrinter, "admin"))
+	mux.HandleFunc("POST /api/printers/{id}/test", s.auth(s.testPrinter, "admin"))
+	mux.HandleFunc("GET /api/print-jobs", s.auth(s.listPrintJobs, "caixa"))
+	mux.HandleFunc("POST /api/print-jobs/{id}/retry", s.auth(s.retryPrintJob, "garcom", "caixa"))
+	mux.HandleFunc("POST /api/orders/{id}/print-bill", s.auth(s.printBillHandler, "caixa"))
 
 	mux.Handle("/", spaHandler())
 

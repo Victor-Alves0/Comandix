@@ -1,18 +1,19 @@
-import { Pencil, Plus, Search, UtensilsCrossed, X } from "lucide-react";
+import { Check, Pencil, Plus, Printer as PrinterIcon, Search, UtensilsCrossed, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Combobox } from "../components/Combobox";
 import { Alert, Button, Empty, Field, Loading, PageHeader, SectionTitle, Sheet, Switch, Tabs, Tag, TextField, cx, stagger, useToast } from "../components/ui";
-import { api, money, normalize, type Product } from "../lib/api";
+import { api, money, normalize, type Printer, type Product } from "../lib/api";
 import { useAuth } from "../lib/auth";
 
-type Form = { id: number; name: string; description: string; category: string; price: string; kitchen: boolean; active: boolean };
-const blank: Form = { id: 0, name: "", description: "", category: "", price: "", kitchen: true, active: true };
+type Form = { id: number; name: string; description: string; category: string; price: string; kitchen: boolean; active: boolean; printer_ids: number[] };
+const blank: Form = { id: 0, name: "", description: "", category: "", price: "", kitchen: true, active: true, printer_ids: [] };
 
 export function Menu() {
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
   const toast = useToast();
   const [products, setProducts] = useState<Product[] | null>(null);
+  const [printers, setPrinters] = useState<Printer[]>([]);
   const [query, setQuery] = useState("");
   const [show, setShow] = useState<"todos" | "ativos" | "inativos">("todos");
   const [form, setForm] = useState<Form | null>(null);
@@ -22,7 +23,8 @@ export function Menu() {
   const load = useCallback(() => api<Product[]>(`/products${isAdmin ? "?all=1" : ""}`).then(setProducts), [isAdmin]);
   useEffect(() => {
     load();
-  }, [load]);
+    if (isAdmin) api<Printer[]>("/printers").then(setPrinters);
+  }, [load, isAdmin]);
 
   const filtered = (products ?? []).filter(
     (p) => normalize(`${p.name} ${p.category}`).includes(normalize(query.trim())) && (show === "todos" || (show === "ativos") === p.active),
@@ -50,7 +52,7 @@ export function Menu() {
     if (!form) return;
     const price_cents = Math.round(parseFloat(form.price.replace(/\./g, "").replace(",", ".")) * 100);
     if (!Number.isFinite(price_cents) || price_cents < 0) return setError("Preço inválido. Use o formato 12,50.");
-    const body = { name: form.name, description: form.description, category: form.category, price_cents, kitchen: form.kitchen, active: form.active };
+    const body = { name: form.name, description: form.description, category: form.category, price_cents, kitchen: form.kitchen, active: form.active, printer_ids: form.printer_ids };
     setSaving(true);
     try {
       if (form.id) await api(`/products/${form.id}`, { method: "PUT", body });
@@ -67,7 +69,7 @@ export function Menu() {
 
   const edit = (p?: Product) => {
     setError("");
-    setForm(p ? { id: p.id, name: p.name, description: p.description, category: p.category, price: (p.price_cents / 100).toFixed(2).replace(".", ","), kitchen: p.kitchen, active: p.active } : { ...blank });
+    setForm(p ? { id: p.id, name: p.name, description: p.description, category: p.category, price: (p.price_cents / 100).toFixed(2).replace(".", ","), kitchen: p.kitchen, active: p.active, printer_ids: p.printer_ids } : { ...blank });
   };
 
   if (!products) return <Loading />;
@@ -130,6 +132,11 @@ export function Menu() {
                     <div className="mt-3 flex items-center gap-3">
                       <p className="font-display text-lg font-light tabular-nums">{money(p.price_cents)}</p>
                       {isAdmin && <Tag tone={p.kitchen ? "orange" : "info"}>{p.kitchen ? "Cozinha" : "Bar"}</Tag>}
+                      {isAdmin && p.printer_ids.length > 0 && (
+                        <span className="flex items-center gap-1 text-xs text-fg-faint" title={printers.filter((pr) => p.printer_ids.includes(pr.id)).map((pr) => pr.name).join(", ")}>
+                          <PrinterIcon size={12} /> {p.printer_ids.length}
+                        </span>
+                      )}
                     </div>
                   </div>
                   {isAdmin && (
@@ -171,6 +178,30 @@ export function Menu() {
               />
             </Field>
             <TextField label="Preço (R$)" inputMode="decimal" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} placeholder="0,00" required />
+            <Field label="Sai nas impressoras">
+              {printers.filter((pr) => pr.print_orders).length === 0 ? (
+                <p className="border border-dashed border-line px-4 py-3 text-sm text-fg-faint">Nenhuma impressora de pedidos cadastrada. Cadastre em Gestão → Impressoras.</p>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {printers
+                    .filter((pr) => pr.print_orders)
+                    .map((pr) => {
+                      const on = form.printer_ids.includes(pr.id);
+                      return (
+                        <button
+                          key={pr.id}
+                          type="button"
+                          aria-pressed={on}
+                          onClick={() => setForm({ ...form, printer_ids: on ? form.printer_ids.filter((x) => x !== pr.id) : [...form.printer_ids, pr.id] })}
+                          className={cx("flex h-10 items-center gap-2 border px-3 text-sm transition-colors", on ? "border-accent bg-accent/10 text-fg" : "border-line text-fg-muted hover:border-line-strong")}
+                        >
+                          {on ? <Check size={14} className="text-accent" /> : <PrinterIcon size={14} />} {pr.name}
+                        </button>
+                      );
+                    })}
+                </div>
+              )}
+            </Field>
             <div className="flex items-center justify-between border border-line px-4 py-3">
               <div>
                 <p className="text-sm">Vai para a cozinha</p>

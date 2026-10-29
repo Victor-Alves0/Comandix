@@ -12,6 +12,7 @@ export type Product = {
   price_cents: number;
   kitchen: boolean;
   active: boolean;
+  printer_ids: number[];
 };
 
 export type OpenTable = {
@@ -103,7 +104,34 @@ export type Goals = {
   days_in_month: number;
 };
 
-export type Printer = { id: number; name: string; address: string; sector: "cozinha" | "bar" | "caixa"; active: boolean };
+export type Printer = {
+  id: number;
+  name: string;
+  address: string;
+  paper: 58 | 80;
+  print_orders: boolean;
+  print_bills: boolean;
+  active: boolean;
+  product_ids: number[];
+  last_status?: "ok" | "erro";
+  last_error?: string;
+  last_at?: string;
+};
+
+export type PrintResult = { job_id: number; printer: string; ok: boolean; error?: string };
+
+export type PrintJob = {
+  id: number;
+  printer_id: number;
+  printer_name: string;
+  kind: "pedido" | "conta" | "teste";
+  table_number: number | null;
+  summary: string;
+  status: "ok" | "erro";
+  error: string;
+  created_by: string;
+  created_at: string;
+};
 
 /** Gerente e caixa lidam com dinheiro; garçom e cozinha não veem valores. */
 export const isFinancial = (u: User | null) => u?.role === "admin" || u?.role === "caixa";

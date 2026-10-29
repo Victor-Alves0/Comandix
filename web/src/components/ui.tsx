@@ -1,4 +1,4 @@
-import { CircleCheck, TriangleAlert, X } from "lucide-react";
+import { CircleCheck, Printer as PrinterIcon, TriangleAlert, X } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useId, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react";
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
@@ -252,23 +252,28 @@ export function Tabs<T extends string>({ value, onChange, options }: { value: T;
 
 // ---- Avisos rápidos ----
 
-type Toast = { id: number; text: string };
-const ToastContext = createContext<(text: string) => void>(() => {});
+type ToastTone = "success" | "error" | "print";
+type Toast = { id: number; text: string; tone: ToastTone };
+const ToastContext = createContext<(text: string, tone?: ToastTone) => void>(() => {});
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const show = useCallback((text: string) => {
+  const show = useCallback((text: string, tone: ToastTone = "success") => {
     const id = Date.now() + Math.random();
-    setToasts((t) => [...t, { id, text }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 2800);
+    setToasts((t) => [...t, { id, text, tone }]);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), tone === "error" ? 6000 : 2800);
   }, []);
   return (
     <ToastContext value={show}>
       {children}
       <div className="pointer-events-none fixed inset-x-0 top-20 z-[70] flex flex-col items-center gap-2 px-4" aria-live="polite">
         {toasts.map((t) => (
-          <div key={t.id} className="flex items-center gap-3 border border-success/40 bg-surface-2 px-4 py-3 text-sm shadow-[0_20px_40px_-12px_rgb(0_0_0/0.8)]" style={{ animation: "entra .4s var(--ease-out-soft) both" }}>
-            <CircleCheck size={16} className="text-success" />
+          <div
+            key={t.id}
+            className={cx("flex items-center gap-3 border bg-surface-2 px-4 py-3 text-sm shadow-[0_20px_40px_-12px_rgb(0_0_0/0.8)]", t.tone === "error" ? "border-accent/60" : "border-success/40")}
+            style={{ animation: "entra .4s var(--ease-out-soft) both" }}
+          >
+            {t.tone === "error" ? <TriangleAlert size={16} className="text-accent" /> : t.tone === "print" ? <PrinterIcon size={16} className="text-success" /> : <CircleCheck size={16} className="text-success" />}
             {t.text}
           </div>
         ))}

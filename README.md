@@ -61,6 +61,21 @@ celular é uma barra embaixo com um botão Menu. Cada funcionário só vê o que
 garçom e cozinha, e só caixa e gerente fecham contas (com forma de pagamento e troco). Produtos com
 "vai para a cozinha" desligado (chopp, refrigerante) não aparecem na tela da cozinha.
 
+## Impressoras
+
+Impressoras térmicas de rede (ESC/POS: Elgin i7/i9, Bematech MP-4200, Epson TM-T20, Tanca…), cadastradas
+pelo IP em **Gestão → Impressoras** (porta 9100 por padrão; papel de 58 ou 80 mm).
+
+- **Pedidos:** cada produto escolhe em quais impressoras sai, uma ou várias (duas cozinhas, cozinha + bar…).
+  A via de produção leva a área, a **mesa em destaque**, data/hora, quem tirou, `quantidade × produto` e a
+  **OBS** de cada item logo abaixo.
+- **Contas:** impressoras marcadas para contas recebem a pré-conta (botão no fechamento) e o comprovante ao
+  fechar a mesa.
+- O pedido é salvo antes de imprimir: se uma impressora estiver fora do ar, o garçom é avisado na hora e pode
+  **reimprimir**; todas as impressões ficam registradas na tela de Impressoras (com reimpressão).
+- Acentos saem na página de código 850. O IP da impressora aparece na folha de autoteste (em geral, ligando-a
+  com o botão de avanço de papel pressionado).
+
 ## API
 
 Todas as rotas (exceto login) pedem `Authorization: Bearer <token>`.
@@ -85,7 +100,11 @@ Todas as rotas (exceto login) pedem `Authorization: Bearer <token>`.
 | GET | `/api/items` | itens ainda não entregues das comandas abertas (`?kitchen=1`: só cozinha) |
 | GET | `/api/reports/sales?from&to` | faturamento, ticket médio, por dia, produto, garçom e pagamento |
 | GET/PUT | `/api/goals` | metas diária e mensal + vendido hoje e no mês |
-| GET/POST/PUT | `/api/printers` | impressoras térmicas por setor (cozinha, bar, caixa) |
+| GET/POST/PUT | `/api/printers` | impressoras (IP, papel, pedidos/contas, `product_ids` que saem nela) |
+| POST | `/api/printers/{id}/test` | imprime uma página de teste |
+| GET | `/api/print-jobs` | últimas impressões (`?status=erro` só as falhas) |
+| POST | `/api/print-jobs/{id}/retry` | reimprime um cupom |
+| POST | `/api/orders/{id}/print-bill` | imprime a pré-conta |
 
 ## Configuração
 

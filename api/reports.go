@@ -3,7 +3,6 @@ package main
 import (
 	"net/http"
 	"regexp"
-	"strings"
 	"time"
 )
 
@@ -229,77 +228,4 @@ func (s *Server) updateGoals(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.getGoals(w, r)
-}
-
-// ---- Impressoras ----
-
-type Printer struct {
-	ID      int64  `json:"id"`
-	Name    string `json:"name"`
-	Address string `json:"address"`
-	Sector  string `json:"sector"`
-	Active  bool   `json:"active"`
-}
-
-var printerSectors = []string{"cozinha", "bar", "caixa"}
-
-func (p *Printer) validate() string {
-	p.Name = strings.TrimSpace(p.Name)
-	p.Address = strings.TrimSpace(p.Address)
-	switch {
-	case p.Name == "":
-		return "informe o nome da impressora"
-	case p.Address == "":
-		return "informe o endereço (IP:porta)"
-	case !contains(printerSectors, p.Sector):
-		return "setor inválido"
-	}
-	return ""
-}
-
-func (s *Server) listPrinters(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.db.Query(`SELECT id, name, address, sector, active FROM printers ORDER BY sector, name`)
-	if err != nil {
-		serverErr(w, err)
-		return
-	}
-	defer rows.Close()
-	list := []Printer{}
-	for rows.Next() {
-		var p Printer
-		rows.Scan(&p.ID, &p.Name, &p.Address, &p.Sector, &p.Active)
-		list = append(list, p)
-	}
-	writeJSON(w, http.StatusOK, list)
-}
-
-func (s *Server) savePrinter(w http.ResponseWriter, r *http.Request) {
-	var p Printer
-	if !readJSON(w, r, &p) {
-		return
-	}
-	if msg := p.validate(); msg != "" {
-		writeErr(w, http.StatusBadRequest, msg)
-		return
-	}
-	if r.Method == http.MethodPost {
-		res, err := s.db.Exec(`INSERT INTO printers (name, address, sector) VALUES (?, ?, ?)`, p.Name, p.Address, p.Sector)
-		if err != nil {
-			serverErr(w, err)
-			return
-		}
-		p.ID, _ = res.LastInsertId()
-		p.Active = true
-		writeJSON(w, http.StatusCreated, p)
-		return
-	}
-	id, ok := pathID(w, r, "id")
-	if !ok {
-		return
-	}
-	if _, err := s.db.Exec(`UPDATE printers SET name = ?, address = ?, sector = ?, active = ? WHERE id = ?`, p.Name, p.Address, p.Sector, p.Active, id); err != nil {
-		serverErr(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
 }

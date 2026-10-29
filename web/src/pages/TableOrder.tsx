@@ -1,8 +1,8 @@
-import { ArrowLeft, Banknote, Check, CreditCard, Minus, Plus, QrCode, Receipt, Search, X } from "lucide-react";
+import { ArrowLeft, Banknote, Check, CreditCard, Minus, Plus, Printer, QrCode, Receipt, RotateCcw, Search, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { Alert, Button, Empty, IconButton, Loading, Sheet, Tag, cx, stagger, useToast } from "../components/ui";
-import { api, isFinancial, money, normalize, pad, since, type ItemStatus, type Order, type PaymentMethod, type Product } from "../lib/api";
+import { api, isFinancial, money, normalize, pad, since, type ItemStatus, type Order, type PaymentMethod, type PrintResult, type Product } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { usePolling } from "../lib/usePolling";
 
@@ -25,6 +25,8 @@ export function TableOrder() {
   // Valores e fechamento de conta ficam com gerente e caixa; o garçom só lança e acompanha.
   const showMoney = isFinancial(user);
   const [payment, setPayment] = useState<PaymentMethod | null>(null);
+  // Impressões que falharam no último envio: o pedido já está salvo, falta só o papel.
+  const [failed, setFailed] = useState<PrintResult[]>([]);
   const [received, setReceived] = useState("");
 
   const { data, setData, error, refresh } = usePolling(() => api<TableState>(`/tables/${number}`));
@@ -62,12 +64,34 @@ export function TableOrder() {
     if (!order || !payment) return;
     setBusy(true);
     try {
-      await api(`/orders/${order.id}/close`, { method: "POST", body: { payment_method: payment } });
+      const res = await api<{ prints: PrintResult[] }>(`/orders/${order.id}/close`, { method: "POST", body: { payment_method: payment } });
       toast(`Mesa ${number} fechada · ${money(order.total_cents ?? 0)}`);
+      announcePrints(res.prints);
       navigate("/");
     } catch (e) {
       setActionError((e as Error).message);
       setBusy(false);
+    }
+  }
+
+  /** Avisa onde imprimiu; as falhas ficam na tela com o botão de reimprimir. */
+  function announcePrints(prints: PrintResult[] | null) {
+    if (!prints?.length) return;
+    const ok = prints.filter((p) => p.ok).map((p) => p.printer);
+    const bad = prints.filter((p) => !p.ok);
+    if (ok.length) toast(`Impresso em ${ok.join(", ")}`, "print");
+    if (bad.length) toast(`Não imprimiu em ${bad.map((p) => p.printer).join(", ")}`, "error");
+    setFailed(bad);
+  }
+
+  async function retry(p: PrintResult) {
+    const r = await api<PrintResult>(`/print-jobs/${p.job_id}/retry`, { method: "POST" });
+    if (r.ok) {
+      toast(`Impresso em ${p.printer}`, "print");
+      setFailed((f) => f.filter((x) => x.job_id !== p.job_id));
+    } else {
+      toast(r.error ?? "Falha na impressão", "error");
+      setFailed((f) => f.map((x) => (x.job_id === p.job_id ? { ...r, job_id: r.job_id } : x)));
     }
   }
 
@@ -101,8 +125,22 @@ export function TableOrder() {
         )}
       </header>
 
-      <div className="mb-6">
+      <div className="mb-6 space-y-2">
         <Alert>{actionError}</Alert>
+        {failed.map((p) => (
+          <div key={p.job_id} role="alert" className="flex items-center gap-3 border-l-2 border-accent bg-accent/10 px-4 py-3 text-sm">
+            <Printer size={16} className="shrink-0 text-accent" />
+            <div className="min-w-0 flex-1">
+              <p>
+                Não imprimiu em <strong>{p.printer}</strong>. O pedido está salvo.
+              </p>
+              <p className="truncate text-xs text-fg-faint">{p.error}</p>
+            </div>
+            <Button variant="outline" onClick={() => retry(p)} className="h-9 px-3">
+              <RotateCcw size={13} /> Reimprimir
+            </Button>
+          </div>
+        ))}
       </div>
 
       {!order ? (
@@ -187,10 +225,11 @@ export function TableOrder() {
           tableNumber={data.number}
           showMoney={showMoney}
           onClose={() => setAdding(false)}
-          onSent={(o, n) => {
+          onSent={(o, n, prints) => {
             setData({ number: Number(number), order: o });
             setAdding(false);
             toast(`${n} ${n === 1 ? "item enviado" : "itens enviados"} para a mesa ${pad(data.number)}`);
+            announcePrints(prints);
             refresh();
           }}
         />
@@ -207,6 +246,13 @@ export function TableOrder() {
           received={received}
           setReceived={setReceived}
           onConfirm={closeOrder}
+          onPrintBill={async () => {
+            try {
+              announcePrints((await api<{ prints: PrintResult[] }>(`/orders/${order.id}/print-bill`, { method: "POST" })).prints);
+            } catch (e) {
+              toast((e as Error).message, "error");
+            }
+          }}
           busy={busy}
         />
       )}
@@ -231,6 +277,7 @@ function CloseSheet({
   received,
   setReceived,
   onConfirm,
+  onPrintBill,
   busy,
 }: {
   open: boolean;
@@ -242,6 +289,7 @@ function CloseSheet({
   received: string;
   setReceived: (v: string) => void;
   onConfirm: () => void;
+  onPrintBill: () => void;
   busy: boolean;
 }) {
   const total = order.total_cents ?? 0;
@@ -257,10 +305,15 @@ function CloseSheet({
       kicker={`Mesa ${pad(tableNumber)}`}
       title="Fechar conta"
       footer={
-        <Button size="lg" className="w-full justify-between" onClick={onConfirm} loading={busy} disabled={!payment || cashShort}>
-          <span>{payment ? "Confirmar e liberar mesa" : "Escolha o pagamento"}</span>
-          <span className="tabular-nums">{money(total)}</span>
-        </Button>
+        <div className="flex gap-2">
+          <Button size="lg" variant="outline" onClick={onPrintBill} className="px-4" title="Imprimir pré-conta para o cliente conferir">
+            <Printer size={16} /> <span className="hidden sm:inline">Pré-conta</span>
+          </Button>
+          <Button size="lg" className="flex-1 justify-between" onClick={onConfirm} loading={busy} disabled={!payment || cashShort}>
+            <span>{payment ? "Confirmar e liberar" : "Escolha o pagamento"}</span>
+            <span className="tabular-nums">{money(total)}</span>
+          </Button>
+        </div>
       }
     >
       <ul className="space-y-2.5 text-sm">
@@ -322,7 +375,19 @@ function CloseSheet({
   );
 }
 
-type Draft = Record<number, { qty: number; notes: string }>;
+type Line = { key: number; productId: number; qty: number; notes: string };
+
+// Atalhos de observação: um toque adiciona ou tira o texto da observação da linha.
+const FOOD_NOTES = ["Sem cebola", "Sem tomate", "Sem molho", "Ao ponto", "Bem passado", "Mal passado", "Para viagem"];
+const DRINK_NOTES = ["Sem gelo", "Pouco gelo", "Com limão", "Sem açúcar", "Copo com gelo", "Bem gelada"];
+
+function toggleNote(notes: string, chip: string) {
+  const parts = notes.split(",").map((p) => p.trim()).filter(Boolean);
+  const has = parts.some((p) => normalize(p) === normalize(chip));
+  return (has ? parts.filter((p) => normalize(p) !== normalize(chip)) : [...parts, chip.toLowerCase()]).join(", ");
+}
+
+let nextKey = 1;
 
 function AddItems({
   orderId,
@@ -335,12 +400,12 @@ function AddItems({
   tableNumber: number;
   showMoney: boolean;
   onClose: () => void;
-  onSent: (o: Order, count: number) => void;
+  onSent: (o: Order, count: number, prints: PrintResult[] | null) => void;
 }) {
   const [products, setProducts] = useState<Product[] | null>(null);
   const [category, setCategory] = useState("Todos");
   const [query, setQuery] = useState("");
-  const [draft, setDraft] = useState<Draft>({});
+  const [lines, setLines] = useState<Line[]>([]);
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
 
@@ -348,26 +413,35 @@ function AddItems({
     api<Product[]>("/products").then(setProducts).catch((e) => setError(e.message));
   }, []);
 
+  const byId = useMemo(() => new Map((products ?? []).map((p) => [p.id, p])), [products]);
   const categories = useMemo(() => ["Todos", ...new Set((products ?? []).map((p) => p.category))], [products]);
   const visible = (products ?? []).filter((p) => (category === "Todos" || p.category === category) && normalize(p.name).includes(normalize(query.trim())));
-  const picked = Object.entries(draft).filter(([, d]) => d.qty > 0);
-  const count = picked.reduce((s, [, d]) => s + d.qty, 0);
-  const subtotal = picked.reduce((s, [id, d]) => s + d.qty * (products?.find((p) => p.id === Number(id))?.price_cents ?? 0), 0);
+  const count = lines.reduce((s, l) => s + l.qty, 0);
+  const subtotal = lines.reduce((s, l) => s + l.qty * (byId.get(l.productId)?.price_cents ?? 0), 0);
 
-  const bump = useCallback(
-    (id: number, delta: number) => setDraft((d) => ({ ...d, [id]: { qty: Math.max(0, (d[id]?.qty ?? 0) + delta), notes: d[id]?.notes ?? "" } })),
+  /** Toque no produto: soma na primeira linha dele (ou cria uma). */
+  const add = useCallback(
+    (productId: number) =>
+      setLines((ls) => {
+        const i = ls.findIndex((l) => l.productId === productId);
+        if (i < 0) return [...ls, { key: nextKey++, productId, qty: 1, notes: "" }];
+        return ls.map((l, j) => (j === i ? { ...l, qty: l.qty + 1 } : l));
+      }),
     [],
   );
+  /** Nova linha do mesmo produto, para uma unidade com observação diferente. */
+  const split = (productId: number) => setLines((ls) => [...ls, { key: nextKey++, productId, qty: 1, notes: "" }]);
+  const update = (key: number, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)).filter((l) => l.qty > 0));
 
   async function send() {
     setSending(true);
     setError("");
     try {
-      const o = await api<Order>(`/orders/${orderId}/items`, {
+      const res = await api<{ order: Order; prints: PrintResult[] | null }>(`/orders/${orderId}/items`, {
         method: "POST",
-        body: { items: picked.map(([id, d]) => ({ product_id: Number(id), quantity: d.qty, notes: d.notes })) },
+        body: { items: lines.map((l) => ({ product_id: l.productId, quantity: l.qty, notes: l.notes })) },
       });
-      onSent(o, count);
+      onSent(res.order, count, res.prints);
     } catch (e) {
       // Ex.: o gerente desativou um produto enquanto o pedido era montado.
       setError((e as Error).message);
@@ -387,7 +461,7 @@ function AddItems({
         <div className="space-y-3">
           <Alert>{error}</Alert>
           <Button size="lg" className="w-full justify-between" disabled={!count} loading={sending} onClick={send}>
-            <span>{count ? `Enviar ${count} ${count === 1 ? "item" : "itens"}` : "Selecione os itens"}</span>
+            <span>{count ? `Enviar ${count} ${count === 1 ? "item" : "itens"}` : "Toque nos produtos"}</span>
             {count > 0 && showMoney && <span className="tabular-nums">{money(subtotal)}</span>}
           </Button>
         </div>
@@ -422,38 +496,65 @@ function AddItems({
       ) : (
         <ul className="mt-3">
           {visible.map((p) => {
-            const d = draft[p.id];
+            const mine = lines.filter((l) => l.productId === p.id);
+            const total = mine.reduce((s, l) => s + l.qty, 0);
             return (
-              <li key={p.id} className={cx("border-b border-line py-3.5 transition-colors", !!d?.qty && "bg-accent/[0.04]")}>
+              <li key={p.id} className={cx("border-b border-line py-3.5 transition-colors", total > 0 && "bg-accent/[0.04]")}>
                 <div className="flex items-center gap-3">
-                  <button className="min-w-0 flex-1 text-left" onClick={() => bump(p.id, 1)}>
+                  <button className="min-w-0 flex-1 text-left" onClick={() => add(p.id)}>
                     <p className="text-[0.95rem]">{p.name}</p>
                     <p className="mt-0.5 text-sm text-fg-faint tabular-nums">{money(p.price_cents)}</p>
                   </button>
-                  {d?.qty ? (
-                    <div className="flex items-center">
-                      <button onClick={() => bump(p.id, -1)} aria-label={`Menos ${p.name}`} className="flex size-10 items-center justify-center border border-line-strong text-fg-muted active:scale-95">
-                        <Minus size={16} />
-                      </button>
-                      <span className="w-10 text-center font-display text-xl font-light text-accent tabular-nums">{d.qty}</span>
-                      <button onClick={() => bump(p.id, 1)} aria-label={`Mais ${p.name}`} className="flex size-10 items-center justify-center bg-accent text-white active:scale-95">
-                        <Plus size={16} />
-                      </button>
-                    </div>
-                  ) : (
-                    <button onClick={() => bump(p.id, 1)} aria-label={`Adicionar ${p.name}`} className="flex size-10 items-center justify-center border border-accent text-accent transition-colors duration-300 hover:bg-accent hover:text-white active:scale-95">
-                      <Plus size={16} />
-                    </button>
-                  )}
+                  {total > 0 && <span className="font-display text-xl font-light text-accent tabular-nums">{total}</span>}
+                  <button
+                    onClick={() => add(p.id)}
+                    aria-label={`Adicionar ${p.name}`}
+                    className={cx("flex size-10 items-center justify-center border transition-colors duration-300 active:scale-95", total ? "border-accent bg-accent text-white" : "border-accent text-accent hover:bg-accent hover:text-white")}
+                  >
+                    <Plus size={16} />
+                  </button>
                 </div>
-                {!!d?.qty && (
-                  <input
-                    value={d.notes}
-                    onChange={(e) => setDraft((x) => ({ ...x, [p.id]: { ...x[p.id], notes: e.target.value } }))}
-                    placeholder="Observação: sem gelo, ao ponto…"
-                    className="mt-3 h-10 w-full border-l-2 border-orange bg-surface-2 px-3 text-sm text-orange outline-none placeholder:text-fg-faint"
-                    style={{ animation: "entra .35s var(--ease-out-soft) both" }}
-                  />
+
+                {mine.map((l, i) => (
+                  <div key={l.key} className="mt-3 border-l-2 border-orange bg-surface-2/70 p-3" style={{ animation: "entra .35s var(--ease-out-soft) both" }}>
+                    <div className="flex items-center gap-2">
+                      <div className="flex items-center">
+                        <button onClick={() => update(l.key, { qty: l.qty - 1 })} aria-label={`Menos ${p.name}`} className="flex size-8 items-center justify-center border border-line-strong text-fg-muted active:scale-95">
+                          <Minus size={14} />
+                        </button>
+                        <span className="w-8 text-center font-display text-lg font-light tabular-nums">{l.qty}</span>
+                        <button onClick={() => update(l.key, { qty: l.qty + 1 })} aria-label={`Mais ${p.name}`} className="flex size-8 items-center justify-center border border-line-strong text-fg-muted active:scale-95">
+                          <Plus size={14} />
+                        </button>
+                      </div>
+                      <input
+                        value={l.notes}
+                        onChange={(e) => update(l.key, { notes: e.target.value })}
+                        placeholder={mine.length > 1 ? `Observação da ${i + 1}ª` : "Observação para a cozinha"}
+                        aria-label={`Observação de ${p.name}`}
+                        className="h-8 min-w-0 flex-1 border-b border-line bg-transparent px-1 text-sm text-orange outline-none placeholder:text-fg-faint focus:border-orange"
+                      />
+                    </div>
+                    <div className="sem-barra mt-2.5 flex gap-1.5 overflow-x-auto">
+                      {(p.kitchen ? FOOD_NOTES : DRINK_NOTES).map((chip) => {
+                        const on = l.notes.split(",").some((x) => normalize(x.trim()) === normalize(chip));
+                        return (
+                          <button
+                            key={chip}
+                            onClick={() => update(l.key, { notes: toggleNote(l.notes, chip) })}
+                            className={cx("shrink-0 border px-2 py-1 text-xs transition-colors", on ? "border-orange bg-orange/15 text-orange" : "border-line text-fg-faint hover:text-fg-muted")}
+                          >
+                            {chip}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+                {mine.length > 0 && (
+                  <button onClick={() => split(p.id)} className="mt-2 text-xs text-fg-faint underline-offset-4 hover:text-orange hover:underline">
+                    + outra com observação diferente
+                  </button>
                 )}
               </li>
             );

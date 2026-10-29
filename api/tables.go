@@ -262,6 +262,7 @@ func (s *Server) addItems(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "comanda não está aberta")
 		return
 	}
+	var itemIDs []int64
 	for _, it := range in.Items {
 		if it.Quantity <= 0 {
 			writeErr(w, http.StatusBadRequest, "quantidade inválida")
@@ -275,18 +276,27 @@ func (s *Server) addItems(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// Nome e preço são copiados para a comanda: mudar o cardápio depois não altera contas já lançadas.
-		_, err = tx.Exec(`INSERT INTO order_items (order_id, product_id, product_name, quantity, unit_price_cents, notes, created_by)
+		res, err := tx.Exec(`INSERT INTO order_items (order_id, product_id, product_name, quantity, unit_price_cents, notes, created_by)
 			VALUES (?, ?, ?, ?, ?, ?, ?)`, id, it.ProductID, name, it.Quantity, price, strings.TrimSpace(it.Notes), userFrom(r).ID)
 		if err != nil {
 			serverErr(w, err)
 			return
 		}
+		itemID, _ := res.LastInsertId()
+		itemIDs = append(itemIDs, itemID)
 	}
 	if err := tx.Commit(); err != nil {
 		serverErr(w, err)
 		return
 	}
-	s.sendOrder(w, r, http.StatusCreated, id)
+	// O pedido já está salvo; a impressão vem depois e uma impressora fora do ar não desfaz o lançamento.
+	prints := s.printOrderItems(id, itemIDs, userFrom(r))
+	o, err := s.loadOrder(id)
+	if err != nil {
+		serverErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"order": redact(o, userFrom(r)), "prints": prints})
 }
 
 var itemStatuses = []string{"pendente", "preparando", "pronto", "entregue", "cancelado"}
@@ -350,5 +360,11 @@ func (s *Server) closeOrder(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "comanda já está fechada")
 		return
 	}
-	s.sendOrder(w, r, http.StatusOK, id)
+	prints := s.printBill(id, in.PaymentMethod, userFrom(r))
+	o, err := s.loadOrder(id)
+	if err != nil {
+		serverErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"order": o, "prints": prints})
 }

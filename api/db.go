@@ -51,12 +51,37 @@ CREATE TABLE IF NOT EXISTS orders (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS one_open_order_per_table ON orders(table_number) WHERE status = 'open';
 
+-- Impressoras térmicas de rede (ESC/POS, porta 9100: Elgin, Bematech, Epson, Tanca...).
 CREATE TABLE IF NOT EXISTS printers (
-	id      INTEGER PRIMARY KEY AUTOINCREMENT,
-	name    TEXT NOT NULL,
-	address TEXT NOT NULL, -- IP:porta da impressora térmica na rede (ESC/POS, normalmente porta 9100)
-	sector  TEXT NOT NULL CHECK (sector IN ('cozinha','bar','caixa')),
-	active  INTEGER NOT NULL DEFAULT 1
+	id           INTEGER PRIMARY KEY AUTOINCREMENT,
+	name         TEXT NOT NULL,
+	address      TEXT NOT NULL,                -- IP ou IP:porta
+	paper        INTEGER NOT NULL DEFAULT 80 CHECK (paper IN (58, 80)),
+	print_orders INTEGER NOT NULL DEFAULT 1,   -- via de produção dos pedidos
+	print_bills  INTEGER NOT NULL DEFAULT 0,   -- pré-conta e fechamento
+	active       INTEGER NOT NULL DEFAULT 1
+);
+
+-- Em quais impressoras cada produto sai (pode ser mais de uma: duas cozinhas, cozinha + bar...).
+CREATE TABLE IF NOT EXISTS product_printers (
+	product_id INTEGER NOT NULL REFERENCES products(id),
+	printer_id INTEGER NOT NULL REFERENCES printers(id),
+	PRIMARY KEY (product_id, printer_id)
+);
+
+-- Cada cupom enviado (ou que falhou), guardado para conferir e reimprimir.
+CREATE TABLE IF NOT EXISTS print_jobs (
+	id           INTEGER PRIMARY KEY AUTOINCREMENT,
+	printer_id   INTEGER NOT NULL REFERENCES printers(id),
+	kind         TEXT NOT NULL CHECK (kind IN ('pedido','conta','teste')),
+	order_id     INTEGER REFERENCES orders(id),
+	table_number INTEGER,
+	summary      TEXT NOT NULL DEFAULT '',
+	payload      BLOB NOT NULL,
+	status       TEXT NOT NULL CHECK (status IN ('ok','erro')),
+	error        TEXT NOT NULL DEFAULT '',
+	created_by   INTEGER REFERENCES employees(id),
+	created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE IF NOT EXISTS order_items (
@@ -125,6 +150,25 @@ const defaultTableCount = 100
 // migrate converte bancos da primeira versão, que tinham a tabela "tables" com uma linha por mesa.
 // Funcionários e produtos ficam; as comandas antigas eram só de teste e são descartadas.
 func migrate(db *sql.DB) {
+	// A primeira tabela de impressoras tinha "setor" fixo; agora o que sai em cada uma é escolhido por produto.
+	var oldPrinters int
+	db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('printers') WHERE name = 'sector'`).Scan(&oldPrinters)
+	if oldPrinters > 0 {
+		for _, stmt := range []string{
+			`ALTER TABLE printers RENAME TO printers_old`,
+			`CREATE TABLE printers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, address TEXT NOT NULL,
+				paper INTEGER NOT NULL DEFAULT 80 CHECK (paper IN (58, 80)), print_orders INTEGER NOT NULL DEFAULT 1,
+				print_bills INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1)`,
+			`INSERT INTO printers (id, name, address, print_orders, print_bills, active)
+				SELECT id, name, address, sector != 'caixa', sector = 'caixa', active FROM printers_old`,
+			`DROP TABLE printers_old`,
+		} {
+			if _, err := db.Exec(stmt); err != nil {
+				log.Fatal("migração de impressoras: ", err)
+			}
+		}
+	}
+
 	var n int
 	db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'tables'`).Scan(&n)
 	if n == 0 {

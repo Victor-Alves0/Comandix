@@ -1,28 +1,28 @@
-import { Plus, Printer as PrinterIcon } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
-import { Combobox } from "../components/Combobox";
-import { Alert, Button, Empty, Field, Loading, PageHeader, Sheet, Switch, Tag, TextField, cx, stagger, useToast } from "../components/ui";
-import { api, type Printer } from "../lib/api";
+import { Check, Minus, Plus, Printer as PrinterIcon, RotateCcw, Search, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Alert, Button, Empty, Field, IconButton, Loading, PageHeader, SectionTitle, Sheet, Switch, Tag, TextField, cx, stagger, useToast } from "../components/ui";
+import { api, clock, normalize, pad, since, type PrintJob, type PrintResult, type Printer, type Product } from "../lib/api";
+import { usePolling } from "../lib/usePolling";
 
-const SECTORS: { value: Printer["sector"]; label: string; detail: string }[] = [
-  { value: "cozinha", label: "Cozinha", detail: "Imprime os pratos lançados para preparo" },
-  { value: "bar", label: "Bar", detail: "Imprime bebidas e drinks" },
-  { value: "caixa", label: "Caixa", detail: "Imprime o fechamento da conta" },
-];
+type Form = Omit<Printer, "last_status" | "last_error" | "last_at">;
+const blank: Form = { id: 0, name: "", address: "", paper: 80, print_orders: true, print_bills: false, active: true, product_ids: [] };
 
-type Form = Omit<Printer, "id"> & { id: number };
-const blank: Form = { id: 0, name: "", address: "", sector: "cozinha", active: true };
+const KIND: Record<PrintJob["kind"], string> = { pedido: "Pedido", conta: "Conta", teste: "Teste" };
 
 export function Printers() {
   const toast = useToast();
   const [printers, setPrinters] = useState<Printer[] | null>(null);
+  const [products, setProducts] = useState<Product[]>([]);
   const [form, setForm] = useState<Form | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState<number | null>(null);
+  const { data: jobs, refresh: refreshJobs } = usePolling(() => api<PrintJob[]>("/print-jobs"), 10000);
 
   const load = useCallback(() => api<Printer[]>("/printers").then(setPrinters), []);
   useEffect(() => {
     load();
+    api<Product[]>("/products?all=1").then(setProducts);
   }, [load]);
 
   async function save(e: React.FormEvent) {
@@ -43,6 +43,27 @@ export function Printers() {
     }
   }
 
+  async function test(p: Printer) {
+    setTesting(p.id);
+    try {
+      const r = await api<PrintResult>(`/printers/${p.id}/test`, { method: "POST" });
+      if (r.ok) toast(`Página de teste enviada para ${p.name}`, "print");
+      else toast(r.error ?? "Falha na impressão", "error");
+    } finally {
+      setTesting(null);
+      load();
+      refreshJobs();
+    }
+  }
+
+  async function retry(j: PrintJob) {
+    const r = await api<PrintResult>(`/print-jobs/${j.id}/retry`, { method: "POST" });
+    if (r.ok) toast(`Reimpresso em ${j.printer_name}`, "print");
+    else toast(r.error ?? "Falha na impressão", "error");
+    load();
+    refreshJobs();
+  }
+
   if (!printers) return <Loading />;
 
   return (
@@ -60,43 +81,88 @@ export function Printers() {
             <Plus size={15} /> <span className="hidden sm:inline">Nova impressora</span>
           </Button>
         }
-      />
-
-      <p className="entra mb-8 max-w-2xl text-sm leading-relaxed text-fg-muted">
-        Cadastre as impressoras térmicas da rede (padrão ESC/POS, normalmente na porta <span className="text-fg">9100</span>) e o setor de cada uma. A impressão automática dos pedidos usa este cadastro.
-      </p>
+      >
+        <p className="mt-6 max-w-2xl text-sm leading-relaxed text-fg-muted">
+          Impressoras térmicas de rede (Elgin, Bematech, Epson, Tanca…), pelo IP. Escolha o que sai em cada uma: um produto pode sair em várias, como duas cozinhas ou cozinha e bar.
+        </p>
+      </PageHeader>
 
       {printers.length === 0 ? (
         <Empty icon={<PrinterIcon size={28} strokeWidth={1.2} />} title="Nenhuma impressora cadastrada">
-          Ex.: “Cozinha” em 192.168.1.50:9100.
+          Cadastre pelo IP que aparece na folha de autoteste da impressora (normalmente segurando o botão de avanço ao ligar).
         </Empty>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="mb-14 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {printers.map((p, i) => (
-            <button
-              key={p.id}
-              onClick={() => {
-                setError("");
-                setForm({ ...p });
-              }}
-              className={cx("card card-hover entra flex items-start gap-4 p-5 text-left", !p.active && "opacity-45")}
-              style={stagger(i)}
-            >
-              <span className="flex size-12 shrink-0 items-center justify-center border border-line-strong text-fg-muted">
-                <PrinterIcon size={20} strokeWidth={1.4} />
-              </span>
-              <div className="min-w-0">
-                <p className="truncate">{p.name}</p>
-                <p className="font-mono text-sm text-fg-faint">{p.address}</p>
-                <div className="mt-2.5 flex gap-2">
-                  <Tag tone={p.sector === "cozinha" ? "orange" : p.sector === "bar" ? "info" : "success"}>{SECTORS.find((s) => s.value === p.sector)?.label}</Tag>
-                  {!p.active && <Tag>Inativa</Tag>}
+            <article key={p.id} className={cx("card entra flex flex-col", !p.active && "opacity-50")} style={stagger(i)}>
+              <button
+                onClick={() => {
+                  setError("");
+                  setForm({ id: p.id, name: p.name, address: p.address, paper: p.paper, print_orders: p.print_orders, print_bills: p.print_bills, active: p.active, product_ids: p.product_ids });
+                }}
+                className="flex flex-1 items-start gap-4 p-5 text-left transition-colors hover:bg-surface-2/60"
+              >
+                <span className="relative flex size-12 shrink-0 items-center justify-center border border-line-strong text-fg-muted">
+                  <PrinterIcon size={20} strokeWidth={1.4} />
+                  <span
+                    className={cx("absolute -top-1 -right-1 size-2.5 rounded-full border-2 border-surface-1", p.last_status === "ok" ? "bg-success" : p.last_status === "erro" ? "bg-accent" : "bg-fg-faint")}
+                    title={p.last_status === "erro" ? p.last_error : p.last_status === "ok" ? "Respondendo" : "Ainda não imprimiu"}
+                  />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[1.05rem]">{p.name}</p>
+                  <p className="font-mono text-sm text-fg-faint">
+                    {p.address} · {p.paper} mm
+                  </p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {p.print_orders && <Tag tone="orange">Pedidos · {p.product_ids.length}</Tag>}
+                    {p.print_bills && <Tag tone="success">Contas</Tag>}
+                    {!p.active && <Tag>Desligada</Tag>}
+                  </div>
+                  {p.last_status === "erro" && <p className="mt-3 text-xs text-accent">{p.last_error}</p>}
                 </div>
+              </button>
+              <div className="flex border-t border-line">
+                <button onClick={() => test(p)} disabled={testing === p.id} className="label flex h-11 flex-1 items-center justify-center gap-2 text-[0.6rem] text-fg-muted transition-colors hover:bg-surface-2 hover:text-accent disabled:opacity-50">
+                  {testing === p.id ? <span className="size-3 animate-spin border-2 border-current border-t-transparent" /> : <PrinterIcon size={13} />} Testar
+                </button>
               </div>
-            </button>
+            </article>
           ))}
         </div>
       )}
+
+      <section className="entra" style={stagger(3)}>
+        <SectionTitle right={<span className="label text-fg-faint">{jobs?.length ?? 0} recentes</span>}>Últimas impressões</SectionTitle>
+        {!jobs ? (
+          <Loading />
+        ) : jobs.length === 0 ? (
+          <p className="text-sm text-fg-faint">Nada impresso ainda.</p>
+        ) : (
+          <ul className="border border-line">
+            {jobs.map((j) => (
+              <li key={j.id} className={cx("flex items-center gap-4 border-b border-line px-4 py-3 last:border-b-0", j.status === "erro" && "bg-accent/[0.05]")}>
+                <span className={cx("size-2 shrink-0 rounded-full", j.status === "ok" ? "bg-success" : "bg-accent")} />
+                <span className="w-14 shrink-0 text-sm text-fg-faint tabular-nums">{clock(j.created_at)}</span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm">
+                    {j.printer_name} · {KIND[j.kind]}
+                    {j.table_number ? ` · Mesa ${pad(j.table_number)}` : ""} <span className="text-fg-faint">· {j.summary}</span>
+                  </p>
+                  <p className={cx("truncate text-xs", j.status === "erro" ? "text-accent" : "text-fg-faint")}>
+                    {j.status === "erro" ? j.error : `${j.created_by || "sistema"} · ${since(j.created_at)}`}
+                  </p>
+                </div>
+                {j.status === "erro" && (
+                  <IconButton label="Reimprimir" onClick={() => retry(j)} className="size-9 border-accent text-accent">
+                    <RotateCcw size={15} />
+                  </IconButton>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <Sheet
         open={!!form}
@@ -111,21 +177,132 @@ export function Printers() {
       >
         {form && (
           <form id="printer-form" onSubmit={save} className="space-y-6">
-            <TextField label="Nome" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Cozinha principal" required autoFocus />
-            <TextField label="Endereço na rede" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} placeholder="192.168.1.50:9100" required />
-            <Field label="Setor" htmlFor="sector">
-              <Combobox id="sector" options={SECTORS} value={form.sector} onChange={(sector) => setForm({ ...form, sector })} />
-            </Field>
-            {!!form.id && (
-              <div className="flex items-center justify-between border border-line px-4 py-3">
-                <p className="text-sm">Em uso</p>
-                <Switch checked={form.active} onChange={(v) => setForm({ ...form, active: v })} label="Em uso" />
+            <TextField label="Nome" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Cozinha 1, Bar, Caixa…" required autoFocus />
+            <TextField
+              label="IP da impressora"
+              value={form.address}
+              onChange={(e) => setForm({ ...form, address: e.target.value.trim() })}
+              placeholder="192.168.1.50"
+              hint="A porta padrão é 9100. Para outra, use 192.168.1.50:porta."
+              inputMode="decimal"
+              required
+            />
+            <Field label="Largura do papel">
+              <div className="grid grid-cols-2 gap-2">
+                {([80, 58] as const).map((mm) => (
+                  <button
+                    key={mm}
+                    type="button"
+                    onClick={() => setForm({ ...form, paper: mm })}
+                    aria-pressed={form.paper === mm}
+                    className={cx("h-12 border text-sm transition-colors", form.paper === mm ? "border-accent bg-accent/10 text-fg" : "border-line text-fg-muted hover:border-line-strong")}
+                  >
+                    {mm} mm <span className="text-fg-faint">· {mm === 80 ? "48" : "32"} colunas</span>
+                  </button>
+                ))}
               </div>
-            )}
+            </Field>
+
+            <div className="divide-y divide-line border border-line">
+              <div className="flex items-center justify-between px-4 py-3">
+                <div>
+                  <p className="text-sm">Imprime pedidos</p>
+                  <p className="text-xs text-fg-faint">Via de produção com mesa, itens, quantidade e observações.</p>
+                </div>
+                <Switch checked={form.print_orders} onChange={(v) => setForm({ ...form, print_orders: v })} label="Imprime pedidos" />
+              </div>
+              <div className="flex items-center justify-between px-4 py-3">
+                <div>
+                  <p className="text-sm">Imprime contas</p>
+                  <p className="text-xs text-fg-faint">Pré-conta e comprovante ao fechar a mesa.</p>
+                </div>
+                <Switch checked={form.print_bills} onChange={(v) => setForm({ ...form, print_bills: v })} label="Imprime contas" />
+              </div>
+              {!!form.id && (
+                <div className="flex items-center justify-between px-4 py-3">
+                  <p className="text-sm">Ligada</p>
+                  <Switch checked={form.active} onChange={(v) => setForm({ ...form, active: v })} label="Ligada" />
+                </div>
+              )}
+            </div>
+
+            {form.print_orders && <ProductPicker products={products} value={form.product_ids} onChange={(product_ids) => setForm({ ...form, product_ids })} />}
             <Alert>{error}</Alert>
           </form>
         )}
       </Sheet>
     </>
+  );
+}
+
+/** "O que sai aqui": produtos agrupados por categoria, marcando a categoria inteira ou item a item. */
+function ProductPicker({ products, value, onChange }: { products: Product[]; value: number[]; onChange: (ids: number[]) => void }) {
+  const [query, setQuery] = useState("");
+  const selected = new Set(value);
+  const groups = useMemo(() => {
+    const q = normalize(query.trim());
+    const m = new Map<string, Product[]>();
+    for (const p of products) if (!q || normalize(`${p.name} ${p.category}`).includes(q)) m.set(p.category, [...(m.get(p.category) ?? []), p]);
+    return [...m];
+  }, [products, query]);
+
+  const toggle = (ids: number[], on: boolean) => {
+    const next = new Set(selected);
+    ids.forEach((id) => (on ? next.add(id) : next.delete(id)));
+    onChange([...next]);
+  };
+
+  return (
+    <div>
+      <div className="mb-3 flex items-end justify-between">
+        <span className="label text-fg-faint">O que sai aqui</span>
+        <span className="label text-accent">
+          {value.length} {value.length === 1 ? "produto" : "produtos"}
+        </span>
+      </div>
+      <div className="flex h-10 items-center gap-2 border border-line bg-surface-2 px-3 focus-within:border-accent">
+        <Search size={14} className="text-fg-faint" />
+        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Filtrar produtos" className="h-full flex-1 bg-transparent text-sm outline-none placeholder:text-fg-faint" />
+        {query && (
+          <button type="button" onClick={() => setQuery("")} aria-label="Limpar" className="text-fg-faint">
+            <X size={14} />
+          </button>
+        )}
+      </div>
+      <div className="mt-3 border border-line">
+        {groups.map(([category, list]) => {
+          const ids = list.map((p) => p.id);
+          const count = ids.filter((id) => selected.has(id)).length;
+          const state = count === 0 ? "none" : count === ids.length ? "all" : "some";
+          return (
+            <div key={category} className="border-b border-line last:border-b-0">
+              <button type="button" onClick={() => toggle(ids, state !== "all")} className="flex w-full items-center gap-3 bg-surface-2/60 px-3 py-2.5 text-left">
+                <Box state={state} />
+                <span className="label flex-1 text-[0.62rem] text-fg-muted">{category}</span>
+                <span className="text-xs text-fg-faint tabular-nums">
+                  {count}/{ids.length}
+                </span>
+              </button>
+              {list.map((p) => (
+                <button key={p.id} type="button" onClick={() => toggle([p.id], !selected.has(p.id))} className="flex w-full items-center gap-3 px-3 py-2 pl-9 text-left text-sm transition-colors hover:bg-surface-2/40">
+                  <Box state={selected.has(p.id) ? "all" : "none"} />
+                  <span className={cx("flex-1", !p.active && "text-fg-faint line-through")}>{p.name}</span>
+                </button>
+              ))}
+            </div>
+          );
+        })}
+        {groups.length === 0 && <p className="px-3 py-4 text-sm text-fg-faint">Nada encontrado.</p>}
+      </div>
+    </div>
+  );
+}
+
+function Box({ state }: { state: "none" | "some" | "all" }) {
+  return (
+    <span className={cx("flex size-4 shrink-0 items-center justify-center border transition-colors", state === "none" ? "border-line-strong" : "border-accent bg-accent text-white")}>
+      {state === "all" && <Check size={11} strokeWidth={3} />}
+      {state === "some" && <Minus size={11} strokeWidth={3} />}
+    </span>
   );
 }
