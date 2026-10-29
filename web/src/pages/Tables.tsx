@@ -1,8 +1,8 @@
-import { ArrowRight, BellRing, Coffee } from "lucide-react";
+import { ArrowRight, ArrowRightLeft, BellRing, Coffee, DoorOpen, Plus, Printer, Wallet } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { Empty, Loading, SectionTitle, cx, stagger } from "../components/ui";
-import { STATE_LABEL, api, isFinancial, money, pad, since, tableState, type Floor, type OpenTable, type TableState } from "../lib/api";
+import { Empty, Loading, SectionTitle, cx, stagger, useMenu, useToast, type MenuItem } from "../components/ui";
+import { STATE_LABEL, api, isFinancial, money, pad, since, tableState, type Floor, type OpenTable, type PrintResult, type TableState } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { usePolling } from "../lib/usePolling";
 
@@ -26,7 +26,55 @@ export function Tables() {
   const { user } = useAuth();
   const showMoney = isFinancial(user);
   const navigate = useNavigate();
-  const { data: floor } = usePolling(() => api<Floor>("/tables"));
+  const { data: floor, refresh } = usePolling(() => api<Floor>("/tables"));
+  const openMenu = useMenu();
+  const toast = useToast();
+
+  const printed = (prints: PrintResult[] | null, what: string) => {
+    const bad = (prints ?? []).filter((p) => !p.ok);
+    if (bad.length) toast(`${bad[0].printer}: ${bad[0].error} (na fila)`, "error");
+    else toast(what, "print");
+  };
+
+  // Botão direito numa mesa: atalhos sem precisar abrir a tela dela.
+  function tableMenu(n: number, t: OpenTable | undefined): MenuItem[] {
+    const go = (acao?: string) => navigate(`/mesa/${n}${acao ? `?acao=${acao}` : ""}`);
+    if (!t) return [{ label: `Abrir mesa ${pad(n)}`, icon: <DoorOpen size={15} />, onSelect: () => go() }];
+    const items: MenuItem[] = [
+      { label: "Ver mesa", icon: <ArrowRight size={15} />, onSelect: () => go() },
+      { label: "Lançar pedido", icon: <Plus size={15} />, onSelect: () => go("pedido") },
+    ];
+    if (!t.bill_requested_at)
+      items.push({
+        label: "Pedir conta",
+        hint: "imprime a conferência",
+        icon: <BellRing size={15} />,
+        onSelect: async () => {
+          try {
+            const r = await api<{ prints: PrintResult[] }>(`/orders/${t.order_id}/request-bill`, { method: "POST" });
+            printed(r.prints, `Mesa ${pad(n)} pediu a conta`);
+            refresh();
+          } catch (e) {
+            toast((e as Error).message, "error");
+          }
+        },
+      });
+    else if (showMoney)
+      items.push({
+        label: "Reimprimir conferência",
+        icon: <Printer size={15} />,
+        onSelect: async () => {
+          try {
+            printed((await api<{ prints: PrintResult[] }>(`/orders/${t.order_id}/print-bill`, { method: "POST" })).prints, `Conferência da mesa ${pad(n)} impressa`);
+          } catch (e) {
+            toast((e as Error).message, "error");
+          }
+        },
+      });
+    items.push({ label: "Transferir / juntar", icon: <ArrowRightLeft size={15} />, onSelect: () => go("transferir") });
+    if (showMoney) items.push("-", { label: "Receber conta", hint: t.total_cents !== undefined ? money(t.total_cents) : undefined, icon: <Wallet size={15} />, onSelect: () => go("receber") });
+    return items;
+  }
   const [typed, setTyped] = useState("");
   const [error, setError] = useState("");
   const [mine, setMine] = useState(user?.role === "garcom");
@@ -69,9 +117,9 @@ export function Tables() {
     <div className="grid gap-x-10 gap-y-12 lg:grid-cols-[minmax(0,1fr)_22rem]">
       <div className="min-w-0">
         <header className="entra mb-8">
-          <p className="label text-fg-faint">{greeting()},</p>
+          <p className="label text-fg-faint">{showMoney ? "Mesas" : `${greeting()},`}</p>
           <h1 className="display mt-2 text-[2.75rem] sm:text-6xl">
-            {user?.name.split(" ")[0]}
+            {showMoney ? "Salão" : user?.name.split(" ")[0]}
             <span className="text-accent">.</span>
           </h1>
         </header>
@@ -116,7 +164,7 @@ export function Tables() {
 
         {/* No celular, as mesas em atendimento vêm antes do mapa: é o que o garçom mais consulta. */}
         <div className="mb-12 lg:hidden">
-          <InService open={open} mine={mine} setMine={setMine} idle={idle} />
+          <InService open={open} mine={mine} setMine={setMine} idle={idle} onMenu={(e, t) => openMenu(e, tableMenu(t.number, t), `Mesa ${pad(t.number)}`)} />
         </div>
 
         <section>
@@ -161,6 +209,7 @@ export function Tables() {
                 <Link
                   key={n}
                   to={`/mesa/${n}`}
+                  onContextMenu={(e) => openMenu(e, tableMenu(n, t), `Mesa ${pad(n)} · ${STATE_LABEL[state]}`)}
                   title={t ? `Mesa ${n} · ${STATE_LABEL[state]} · ${t.waiter_name}` : `Mesa ${n} livre`}
                   className={cx(
                     "relative flex aspect-square items-center justify-center font-display text-sm tabular-nums transition-[background-color,border-color,color,transform] duration-300 active:scale-95",
@@ -177,13 +226,13 @@ export function Tables() {
       </div>
 
       <aside className="hidden lg:sticky lg:top-24 lg:block lg:self-start">
-        <InService open={open} mine={mine} setMine={setMine} idle={idle} />
+        <InService open={open} mine={mine} setMine={setMine} idle={idle} onMenu={(e, t) => openMenu(e, tableMenu(t.number, t), `Mesa ${pad(t.number)}`)} />
       </aside>
     </div>
   );
 }
 
-function InService({ open, mine, setMine, idle }: { open: OpenTable[]; mine: boolean; setMine: (m: boolean) => void; idle: number }) {
+function InService({ open, mine, setMine, idle, onMenu }: { open: OpenTable[]; mine: boolean; setMine: (m: boolean) => void; idle: number; onMenu: (e: React.MouseEvent, t: OpenTable) => void }) {
   return (
     <>
       <SectionTitle
@@ -211,7 +260,7 @@ function InService({ open, mine, setMine, idle }: { open: OpenTable[]; mine: boo
       ) : (
         <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-1">
           {open.map((t, i) => (
-            <OpenRow key={t.number} t={t} i={i} state={tableState(t, idle)} />
+            <OpenRow key={t.number} t={t} i={i} state={tableState(t, idle)} onMenu={(e) => onMenu(e, t)} />
           ))}
         </ul>
       )}
@@ -219,10 +268,10 @@ function InService({ open, mine, setMine, idle }: { open: OpenTable[]; mine: boo
   );
 }
 
-function OpenRow({ t, i, state }: { t: OpenTable; i: number; state: TableState }) {
+function OpenRow({ t, i, state, onMenu }: { t: OpenTable; i: number; state: TableState; onMenu: (e: React.MouseEvent) => void }) {
   return (
     <li className="entra" style={stagger(i + 3)}>
-      <Link to={`/mesa/${t.number}`} className="card card-hover group flex items-center gap-4 px-4 py-3">
+      <Link to={`/mesa/${t.number}`} onContextMenu={onMenu} className="card card-hover group flex items-center gap-4 px-4 py-3">
         <span className="display w-16 shrink-0 text-4xl text-fg transition-colors duration-300 group-hover:text-accent">{pad(t.number)}</span>
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm">{t.waiter_name}</p>

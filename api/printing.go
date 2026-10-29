@@ -7,7 +7,6 @@ import (
 	"net"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -19,8 +18,6 @@ import (
 //
 // Comandos aceitos pelas térmicas de rede comuns (Elgin i7/i9, Bematech MP-4200, Epson TM-T20, Tanca…).
 // Texto em página de código 850 (latin-1 com acentos do português), selecionada com ESC t 2.
-
-const printTimeout = 4 * time.Second
 
 type ticket struct {
 	buf  bytes.Buffer
@@ -134,19 +131,6 @@ func printerAddr(address string) string {
 	return net.JoinHostPort(address, "9100")
 }
 
-func send(address string, payload []byte) error {
-	conn, err := net.DialTimeout("tcp", printerAddr(address), printTimeout)
-	if err != nil {
-		return fmt.Errorf("impressora não respondeu em %s", printerAddr(address))
-	}
-	defer conn.Close()
-	conn.SetDeadline(time.Now().Add(printTimeout))
-	if _, err := conn.Write(payload); err != nil {
-		return fmt.Errorf("falha ao enviar para a impressora: %v", err)
-	}
-	return nil
-}
-
 // ---- Cupons ----
 
 type ticketItem struct {
@@ -196,14 +180,93 @@ func padRight(s string, width int) string {
 	return s
 }
 
-// billTicket é a pré-conta (closed=false) ou o comprovante de fechamento, com pagamentos e troco.
+// billTicket escolhe a via: a conferência (conta pedida, para o cliente conferir) ou o comprovante de fechamento.
 func billTicket(paper int, o *Order, closed bool, change int64, cashLast int) []byte {
-	t := newTicket(paper)
-	title := "PRÉ-CONTA"
 	if closed {
-		title = "CONTA FECHADA"
+		return receiptTicket(paper, o, change, cashLast)
 	}
-	t.align(false).reverse(true).bold(true).line(padRight(" "+title, t.cols)).reverse(false)
+	return conferenceTicket(paper, o)
+}
+
+// conferenceTicket é a conta pedida que vai à mesa para o cliente conferir itens, quantidades, valores e o total.
+// Estilo "Compacto": mesa e título na mesma linha em letra alta, depois a organização da conferência
+// do caixa (atendentes, tempo de mesa, item em cima e "qtd x preço = total" alinhado embaixo).
+func conferenceTicket(paper int, o *Order) []byte {
+	t := newTicket(paper)
+	t.align(false).size(1).bold(true).pair(fmt.Sprintf("MESA %02d", o.TableNumber), "CONFERÊNCIA").bold(false).size(0)
+	t.pair(time.Now().Format("02/01/2006 15:04"), fmt.Sprintf("#%d", o.ID))
+	var names []string
+	for _, it := range o.Items {
+		if it.Quantity > it.CanceledQty && !contains(names, it.CreatedBy) {
+			names = append(names, it.CreatedBy)
+		}
+	}
+	if len(names) == 0 {
+		names = []string{o.WaiterName}
+	}
+	for _, l := range wrap(plural(len(names), "Atendente: ", "Atendentes: ")+strings.Join(names, ", "), t.cols, "  ") {
+		t.line(l)
+	}
+	mins := int(time.Since(parseDB(o.OpenedAt)).Minutes())
+	t.line(fmt.Sprintf("Tempo de mesa: %dh%02d", mins/60, mins%60))
+	t.rule()
+	t.pair("ITEM", "QTD x PREÇO =    TOTAL").rule()
+	// O cliente confere produtos, não lançamentos: o mesmo produto pedido em rodadas diferentes vira uma linha.
+	type line struct {
+		name  string
+		price int64
+		qty   int
+	}
+	var lines []*line
+	for _, it := range o.Items {
+		q := it.Quantity - it.CanceledQty
+		if q <= 0 || it.UnitPriceCents == nil {
+			continue
+		}
+		var l *line
+		for _, x := range lines {
+			if x.name == it.ProductName && x.price == *it.UnitPriceCents {
+				l = x
+			}
+		}
+		if l == nil {
+			l = &line{name: it.ProductName, price: *it.UnitPriceCents}
+			lines = append(lines, l)
+		}
+		l.qty += q
+	}
+	for _, l := range lines {
+		t.bold(true)
+		for _, w := range wrap(l.name, t.cols, "  ") {
+			t.line(w)
+		}
+		t.bold(false)
+		t.line(fmt.Sprintf("%*s", t.cols, fmt.Sprintf("%d x %s = %8s", l.qty, num(l.price), num(int64(l.qty)*l.price))))
+	}
+	t.rule()
+	if *o.DiscountCents > 0 || *o.ServiceCents > 0 {
+		t.pair("Subtotal", num(*o.SubtotalCents))
+		if *o.DiscountCents > 0 {
+			t.pair("Desconto", "- "+num(*o.DiscountCents))
+		}
+		if *o.ServiceCents > 0 {
+			label := "Serviço"
+			if *o.SubtotalCents > 0 {
+				label = fmt.Sprintf("Serviço (%d%%)", (*o.ServiceCents*100+*o.SubtotalCents/2) / *o.SubtotalCents)
+			}
+			t.pair(label, num(*o.ServiceCents))
+		}
+	}
+	t.size(1).bold(true).pair("TOTAL A PAGAR", brl(*o.TotalCents)).bold(false).size(0)
+	t.rule()
+	t.align(true).line("Não é documento fiscal")
+	return t.cut()
+}
+
+// receiptTicket é o comprovante de conta fechada, com as formas de pagamento e o troco.
+func receiptTicket(paper int, o *Order, change int64, cashLast int) []byte {
+	t := newTicket(paper)
+	t.align(false).reverse(true).bold(true).line(padRight(" CONTA FECHADA", t.cols)).reverse(false)
 	t.align(true).size(3).line(fmt.Sprintf("MESA %02d", o.TableNumber)).size(0).bold(false)
 	t.line(time.Now().Format("02/01/2006  15:04")).line(fmt.Sprintf("%s  ·  Comanda #%d", o.WaiterName, o.ID))
 	t.align(false).ruleOf('=')
@@ -234,23 +297,34 @@ func billTicket(paper int, o *Order, closed bool, change int64, cashLast int) []
 		}
 	}
 	t.size(1).bold(true).pair("TOTAL", brl(*o.TotalCents)).bold(false).size(0)
-	if closed {
-		t.rule()
-		// O troco saiu do dinheiro: no cupom mostra o que o cliente entregou, não só a parte que ficou na conta.
-		for i, p := range o.Payments {
-			v := p.AmountCents
-			if i == cashLast {
-				v += change
-			}
-			t.pair(p.MethodName, brl(v))
+	t.rule()
+	// O troco saiu do dinheiro: no cupom mostra o que o cliente entregou, não só a parte que ficou na conta.
+	for i, p := range o.Payments {
+		v := p.AmountCents
+		if i == cashLast {
+			v += change
 		}
-		if change > 0 {
-			t.bold(true).pair("Troco", brl(change)).bold(false)
-		}
+		t.pair(p.MethodName, brl(v))
+	}
+	if change > 0 {
+		t.bold(true).pair("Troco", brl(change)).bold(false)
 	}
 	t.rule()
 	t.align(true).line("Obrigado pela preferência!").line("Não é documento fiscal")
 	return t.cut()
+}
+
+// num é o valor sem "R$", como nas colunas da conferência.
+func num(cents int64) string { return strings.TrimPrefix(brl(cents), "R$ ") }
+
+// parseDB lê as datas do SQLite (UTC) no fuso local.
+func parseDB(s string) time.Time {
+	for _, layout := range []string{"2006-01-02 15:04:05", time.RFC3339, "2006-01-02T15:04:05Z"} {
+		if tm, err := time.ParseInLocation(layout, s, time.UTC); err == nil {
+			return tm.Local()
+		}
+	}
+	return time.Now()
 }
 
 // cancelTicket avisa a área de produção que um item lançado foi cancelado.
@@ -303,54 +377,11 @@ func plural(n int, one, many string) string {
 
 // ---- Envio e registro ----
 
-type PrintResult struct {
-	JobID   int64  `json:"job_id"`
-	Printer string `json:"printer"`
-	OK      bool   `json:"ok"`
-	Error   string `json:"error,omitempty"`
-}
-
-type job struct {
-	printer Printer
-	kind    string
-	orderID *int64
-	table   *int
-	summary string
-	payload []byte
-}
-
 // dispatch envia os cupons em paralelo (uma impressora fora do ar não atrasa as outras) e registra cada um.
-func (s *Server) dispatch(jobs []job, userID int64) []PrintResult {
-	results := make([]PrintResult, len(jobs))
-	var wg sync.WaitGroup
-	for i, j := range jobs {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			err := send(j.printer.Address, j.payload)
-			results[i] = PrintResult{Printer: j.printer.Name, OK: err == nil}
-			if err != nil {
-				results[i].Error = err.Error()
-			}
-		}()
-	}
-	wg.Wait()
-	for i, j := range jobs {
-		status := "ok"
-		if !results[i].OK {
-			status = "erro"
-		}
-		res, err := s.db.Exec(`INSERT INTO print_jobs (printer_id, kind, order_id, table_number, summary, payload, status, error, created_by)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, j.printer.ID, j.kind, j.orderID, j.table, j.summary, j.payload, status, results[i].Error, userID)
-		if err == nil {
-			results[i].JobID, _ = res.LastInsertId()
-		}
-	}
-	return results
-}
 
 // printOrderItems manda cada item recém-lançado para as impressoras do produto dele.
-func (s *Server) printOrderItems(orderID int64, itemIDs []int64, u User) []PrintResult {
+// Com copy, é uma 2ª via pedida no PDV: sai marcada como tal e com quem lançou originalmente.
+func (s *Server) printOrderItems(orderID int64, itemIDs []int64, u User, copy bool) []PrintResult {
 	if len(itemIDs) == 0 {
 		return nil
 	}
@@ -362,27 +393,33 @@ func (s *Server) printOrderItems(orderID int64, itemIDs []int64, u User) []Print
 		args[i] = id
 	}
 	rows, err := s.db.Query(`
-		SELECT p.id, p.name, p.address, p.paper, i.quantity, i.product_name, i.notes
+		SELECT p.id, p.name, p.address, p.paper, i.quantity - i.canceled_qty, i.product_name, i.notes, e.name
 		FROM order_items i
+		JOIN employees e ON e.id = i.created_by
 		JOIN product_printers pp ON pp.product_id = i.product_id
 		JOIN printers p ON p.id = pp.printer_id AND p.active = 1 AND p.print_orders = 1
-		WHERE i.id IN (`+placeholders+`) ORDER BY p.id, i.id`, args...)
+		WHERE i.id IN (`+placeholders+`) AND i.quantity > i.canceled_qty ORDER BY p.id, i.id`, args...)
 	if err != nil {
 		return []PrintResult{{Printer: "-", Error: err.Error()}}
 	}
 	type group struct {
 		printer Printer
 		items   []ticketItem
+		waiter  string
 	}
 	var groups []*group
 	byPrinter := map[int64]*group{}
 	for rows.Next() {
 		var p Printer
 		var it ticketItem
-		rows.Scan(&p.ID, &p.Name, &p.Address, &p.Paper, &it.Quantity, &it.Name, &it.Notes)
+		var waiter string
+		rows.Scan(&p.ID, &p.Name, &p.Address, &p.Paper, &it.Quantity, &it.Name, &it.Notes, &waiter)
 		g := byPrinter[p.ID]
 		if g == nil {
-			g = &group{printer: p}
+			if !copy {
+				waiter = u.Name
+			}
+			g = &group{printer: p, waiter: waiter}
 			byPrinter[p.ID] = g
 			groups = append(groups, g)
 		}
@@ -396,10 +433,14 @@ func (s *Server) printOrderItems(orderID int64, itemIDs []int64, u User) []Print
 		for _, it := range g.items {
 			count += it.Quantity
 		}
+		area, summary := g.printer.Name, fmt.Sprintf("%d %s", count, plural(count, "item", "itens"))
+		if copy {
+			area += " · 2ª via"
+			summary += " (2ª via)"
+		}
 		jobs = append(jobs, job{
-			printer: g.printer, kind: "pedido", orderID: &orderID, table: &table,
-			summary: fmt.Sprintf("%d %s", count, plural(count, "item", "itens")),
-			payload: orderTicket(g.printer.Paper, g.printer.Name, table, orderID, u.Name, g.items),
+			printer: g.printer, kind: "pedido", orderID: &orderID, table: &table, summary: summary,
+			payload: orderTicket(g.printer.Paper, area, table, orderID, g.waiter, g.items),
 		})
 	}
 	return s.dispatch(jobs, u.ID)
@@ -528,6 +569,14 @@ func (s *Server) listPrinters(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	rows.Close()
+	// O que o trabalhador da fila sabe agora vale mais que o último cupom (ex.: ficou sem papel depois).
+	s.spool.mu.Lock()
+	for id, h := range s.spool.health {
+		if p := idx[id]; p != nil && h.State != "" {
+			p.LastStatus, p.LastError = h.State, h.Message
+		}
+	}
+	s.spool.mu.Unlock()
 	writeJSON(w, http.StatusOK, list)
 }
 
@@ -626,60 +675,3 @@ func (s *Server) testPrinter(w http.ResponseWriter, r *http.Request) {
 }
 
 // ---- Fila de impressão ----
-
-type PrintJob struct {
-	ID          int64  `json:"id"`
-	PrinterID   int64  `json:"printer_id"`
-	PrinterName string `json:"printer_name"`
-	Kind        string `json:"kind"`
-	TableNumber *int   `json:"table_number"`
-	Summary     string `json:"summary"`
-	Status      string `json:"status"`
-	Error       string `json:"error"`
-	CreatedBy   string `json:"created_by"`
-	CreatedAt   string `json:"created_at"`
-}
-
-func (s *Server) listPrintJobs(w http.ResponseWriter, r *http.Request) {
-	q := `SELECT j.id, j.printer_id, p.name, j.kind, j.table_number, j.summary, j.status, j.error, COALESCE(e.name, ''), j.created_at
-		FROM print_jobs j JOIN printers p ON p.id = j.printer_id LEFT JOIN employees e ON e.id = j.created_by`
-	if r.URL.Query().Get("status") == "erro" {
-		q += ` WHERE j.status = 'erro'`
-	}
-	rows, err := s.db.Query(q + ` ORDER BY j.id DESC LIMIT 60`)
-	if err != nil {
-		serverErr(w, err)
-		return
-	}
-	defer rows.Close()
-	list := []PrintJob{}
-	for rows.Next() {
-		var j PrintJob
-		rows.Scan(&j.ID, &j.PrinterID, &j.PrinterName, &j.Kind, &j.TableNumber, &j.Summary, &j.Status, &j.Error, &j.CreatedBy, &j.CreatedAt)
-		list = append(list, j)
-	}
-	writeJSON(w, http.StatusOK, list)
-}
-
-// retryPrintJob reenvia o mesmo cupom (por exemplo, depois de trocar o papel ou religar a impressora).
-func (s *Server) retryPrintJob(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(w, r, "id")
-	if !ok {
-		return
-	}
-	var j job
-	var printerID int64
-	err := s.db.QueryRow(`SELECT printer_id, kind, order_id, table_number, summary, payload FROM print_jobs WHERE id = ?`, id).
-		Scan(&printerID, &j.kind, &j.orderID, &j.table, &j.summary, &j.payload)
-	if err != nil {
-		writeErr(w, http.StatusNotFound, "impressão não encontrada")
-		return
-	}
-	if j.printer, err = s.getPrinter(printerID); err != nil {
-		writeErr(w, http.StatusNotFound, "impressora não encontrada")
-		return
-	}
-	j.summary = strings.TrimSuffix(j.summary, " (reimpressão)") + " (reimpressão)"
-	res := s.dispatch([]job{j}, userFrom(r).ID)
-	writeJSON(w, http.StatusOK, res[0])
-}

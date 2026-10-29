@@ -54,6 +54,7 @@ export type OrderItem = {
   cancel_reason?: string;
   canceled_by?: string;
   canceled_at?: string;
+  launch: number; // itens enviados juntos têm o mesmo número
 };
 
 export type Payment = { method_id: number | null; method_name: string; amount_cents: number };
@@ -140,12 +141,37 @@ export type Printer = {
   print_bills: boolean;
   active: boolean;
   product_ids: number[];
-  last_status?: "ok" | "erro";
+  last_status?: "ok" | "aviso" | "erro" | "fila";
   last_error?: string;
   last_at?: string;
 };
 
-export type PrintResult = { job_id: number; printer: string; ok: boolean; error?: string };
+/** queued: não saiu ainda, mas segue na fila da impressora e imprime sozinho quando ela voltar. */
+export type PrintResult = { job_id: number; printer: string; ok: boolean; queued?: boolean; error?: string; warning?: string };
+
+export type QueueStatus = {
+  printer_id: number;
+  name: string;
+  state: "ok" | "aviso" | "erro";
+  message: string;
+  since: string;
+  queued: number;
+  oldest_at: string | null;
+  head_job_id: number | null;
+};
+
+export type Dashboard = {
+  today: { revenue_cents: number; orders: number; items: number; avg_stay_min: number };
+  last_week: { revenue_cents: number; orders: number };
+  open: { tables: number; table_count: number; total_cents: number; bill_requested: number; idle: number };
+  by_hour: Bucket[];
+  top_products: Bucket[];
+  top_waiters: Bucket[];
+  payments: Bucket[];
+  kitchen: { pending: number; preparing: number; ready: number; avg_wait_min: number; oldest_min: number };
+  canceled: { units: number; cents: number };
+  goals: { daily_cents: number; monthly_cents: number; month_cents: number };
+};
 
 export type PrintJob = {
   id: number;
@@ -154,8 +180,10 @@ export type PrintJob = {
   kind: "pedido" | "conta" | "teste";
   table_number: number | null;
   summary: string;
-  status: "ok" | "erro";
+  status: "fila" | "ok" | "erro" | "descartado";
   error: string;
+  attempts: number;
+  printed_at: string | null;
   created_by: string;
   created_at: string;
 };
@@ -227,6 +255,9 @@ export function since(s: string) {
   if (min < 1) return "agora";
   return min < 60 ? `${min} min` : `${Math.floor(min / 60)}h${String(min % 60).padStart(2, "0")}`;
 }
+
+/** "há 5 min" ou "agora" (nunca "há agora"). */
+export const ago = (s: string) => (since(s) === "agora" ? "agora" : `há ${since(s)}`);
 
 export const pad = (n: number, width = 2) => String(n).padStart(width, "0");
 

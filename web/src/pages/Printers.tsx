@@ -1,6 +1,6 @@
-import { Check, Minus, Plus, Printer as PrinterIcon, RotateCcw, Search, X } from "lucide-react";
+import { ArrowRightLeft, Check, Minus, MoreVertical, Plus, Printer as PrinterIcon, RotateCcw, Search, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Button, Empty, Field, IconButton, Loading, PageHeader, SectionTitle, Sheet, Switch, Tag, TextField, cx, stagger, useToast } from "../components/ui";
+import { Alert, Button, Empty, Field, IconButton, Loading, PageHeader, SectionTitle, Sheet, Switch, Tag, TextField, cx, menuFrom, stagger, useMenu, useToast, type MenuItem } from "../components/ui";
 import { api, clock, normalize, pad, since, type PrintJob, type PrintResult, type Printer, type Product } from "../lib/api";
 import { usePolling } from "../lib/usePolling";
 
@@ -17,7 +17,8 @@ export function Printers() {
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState<number | null>(null);
-  const { data: jobs, refresh: refreshJobs } = usePolling(() => api<PrintJob[]>("/print-jobs"), 10000);
+  const { data: jobs, refresh: refreshJobs } = usePolling(() => api<PrintJob[]>("/print-jobs"), 5000);
+  const openMenu = useMenu();
 
   const load = useCallback(() => api<Printer[]>("/printers").then(setPrinters), []);
   useEffect(() => {
@@ -56,13 +57,31 @@ export function Printers() {
     }
   }
 
-  async function retry(j: PrintJob) {
-    const r = await api<PrintResult>(`/print-jobs/${j.id}/retry`, { method: "POST" });
-    if (r.ok) toast(`Reimpresso em ${j.printer_name}`, "print");
-    else toast(r.error ?? "Falha na impressão", "error");
+  async function act(j: PrintJob, path: string, body?: unknown) {
+    try {
+      const r = await api<PrintResult | undefined>(`/print-jobs/${j.id}/${path}`, { method: "POST", body });
+      if (path === "discard") toast("Cupom descartado da fila");
+      else if (r?.ok) toast(`Impresso em ${r.printer}`, "print");
+      else toast(`${r?.printer}: ${r?.error ?? "falha"} (segue na fila)`, "error");
+    } catch (e) {
+      toast((e as Error).message, "error");
+    }
     load();
     refreshJobs();
   }
+
+  // Ações do cupom: botão direito na linha ou o botão ⋯.
+  function jobMenu(j: PrintJob): MenuItem[] {
+    if (j.status !== "fila") return [{ label: "Imprimir 2ª via", icon: <RotateCcw size={15} />, onSelect: () => act(j, "retry") }];
+    const others = (printers ?? []).filter((p) => p.active && p.id !== j.printer_id);
+    return [
+      { label: "Tentar agora", icon: <RotateCcw size={15} />, onSelect: () => act(j, "retry") },
+      ...others.map((p): MenuItem => ({ label: `Imprimir em ${p.name}`, icon: <ArrowRightLeft size={15} />, onSelect: () => act(j, "move", { printer_id: p.id }) })),
+      "-",
+      { label: "Descartar da fila", icon: <Trash2 size={15} />, danger: true, onSelect: () => act(j, "discard") },
+    ];
+  }
+  const queued = jobs?.filter((j) => j.status === "fila").length ?? 0;
 
   if (!printers) return <Loading />;
 
@@ -105,7 +124,7 @@ export function Printers() {
                 <span className="relative flex size-12 shrink-0 items-center justify-center border border-line-strong text-fg-muted">
                   <PrinterIcon size={20} strokeWidth={1.4} />
                   <span
-                    className={cx("absolute -top-1 -right-1 size-2.5 rounded-full border-2 border-surface-1", p.last_status === "ok" ? "bg-success" : p.last_status === "erro" ? "bg-accent" : "bg-fg-faint")}
+                    className={cx("absolute -top-1 -right-1 size-2.5 rounded-full border-2 border-surface-1", p.last_status === "ok" ? "bg-success" : p.last_status === "aviso" ? "bg-warning" : p.last_status === "erro" ? "bg-accent" : "bg-fg-faint")}
                     title={p.last_status === "erro" ? p.last_error : p.last_status === "ok" ? "Respondendo" : "Ainda não imprimiu"}
                   />
                 </span>
@@ -119,7 +138,7 @@ export function Printers() {
                     {p.print_bills && <Tag tone="success">Contas</Tag>}
                     {!p.active && <Tag>Desligada</Tag>}
                   </div>
-                  {p.last_status === "erro" && <p className="mt-3 text-xs text-accent">{p.last_error}</p>}
+                  {(p.last_status === "erro" || p.last_status === "aviso") && <p className={cx("mt-3 text-xs", p.last_status === "erro" ? "text-accent" : "text-warning")}>{p.last_error}</p>}
                 </div>
               </button>
               <div className="flex border-t border-line">
@@ -133,7 +152,10 @@ export function Printers() {
       )}
 
       <section className="entra" style={stagger(3)}>
-        <SectionTitle right={<span className="label text-fg-faint">{jobs?.length ?? 0} recentes</span>}>Últimas impressões</SectionTitle>
+        <SectionTitle right={<span className={cx("label", queued ? "text-accent" : "text-fg-faint")}>{queued ? `${queued} na fila` : `${jobs?.length ?? 0} recentes`}</span>}>Fila e impressões</SectionTitle>
+        <p className="-mt-2 mb-5 max-w-2xl text-sm text-fg-faint">
+          Cada impressora imprime em ordem. Se uma parar (sem papel, tampa aberta, desligada), os cupons esperam e saem sozinhos quando ela voltar. Dá para mandar um cupom parado para outra impressora ou descartá-lo.
+        </p>
         {!jobs ? (
           <Loading />
         ) : jobs.length === 0 ? (
@@ -141,23 +163,35 @@ export function Printers() {
         ) : (
           <ul className="border border-line">
             {jobs.map((j) => (
-              <li key={j.id} className={cx("flex items-center gap-4 border-b border-line px-4 py-3 last:border-b-0", j.status === "erro" && "bg-accent/[0.05]")}>
-                <span className={cx("size-2 shrink-0 rounded-full", j.status === "ok" ? "bg-success" : "bg-accent")} />
+              <li
+                key={j.id}
+                onContextMenu={(e) => openMenu(e, jobMenu(j), `${j.printer_name} · ${j.summary}`)}
+                className={cx("flex items-center gap-4 border-b border-line px-4 py-3 last:border-b-0", j.status === "fila" && "bg-accent/[0.06]", j.status === "descartado" && "opacity-45")}
+              >
+                <span
+                  className={cx("size-2 shrink-0 rounded-full", j.status === "ok" ? "bg-success" : j.status === "fila" ? "bg-accent" : "bg-fg-faint")}
+                  style={j.status === "fila" ? { animation: "pulso 2s infinite" } : undefined}
+                />
                 <span className="w-14 shrink-0 text-sm text-fg-faint tabular-nums">{clock(j.created_at)}</span>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm">
                     {j.printer_name} · {KIND[j.kind]}
                     {j.table_number ? ` · Mesa ${pad(j.table_number)}` : ""} <span className="text-fg-faint">· {j.summary}</span>
                   </p>
-                  <p className={cx("truncate text-xs", j.status === "erro" ? "text-accent" : "text-fg-faint")}>
-                    {j.status === "erro" ? j.error : `${j.created_by || "sistema"} · ${since(j.created_at)}`}
+                  <p className={cx("truncate text-xs", j.status === "fila" || j.status === "erro" ? "text-accent" : "text-fg-faint")}>
+                    {j.status === "fila"
+                      ? `Na fila · ${j.error || "aguardando a vez"}${j.attempts ? ` · ${j.attempts} ${j.attempts === 1 ? "tentativa" : "tentativas"}` : ""}`
+                      : j.status === "descartado"
+                        ? "Descartado"
+                        : j.status === "erro"
+                          ? j.error
+                          : `${j.created_by || "sistema"} · ${since(j.created_at)}${j.attempts > 1 ? ` · saiu na ${j.attempts}ª tentativa` : ""}`}
                   </p>
                 </div>
-                {j.status === "erro" && (
-                  <IconButton label="Reimprimir" onClick={() => retry(j)} className="size-9 border-accent text-accent">
-                    <RotateCcw size={15} />
-                  </IconButton>
-                )}
+                {j.status === "fila" && <Tag tone="accent">Fila</Tag>}
+                <IconButton label="Ações" onClick={(e) => openMenu(menuFrom(e), jobMenu(j), `${j.printer_name} · ${j.summary}`)} className="size-9 border-transparent">
+                  <MoreVertical size={15} />
+                </IconButton>
               </li>
             ))}
           </ul>

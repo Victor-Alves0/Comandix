@@ -13,6 +13,7 @@ import (
 type Server struct {
 	db     *sql.DB
 	secret []byte
+	spool  *spooler
 }
 
 func main() {
@@ -21,6 +22,7 @@ func main() {
 
 	db := openDB(dbPath)
 	s := &Server{db: db, secret: loadSecret(db)}
+	s.spool = newSpooler(s)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/auth/login", s.login)
@@ -67,6 +69,12 @@ func main() {
 	mux.HandleFunc("POST /api/printers/{id}/test", s.auth(s.testPrinter, "admin"))
 	mux.HandleFunc("GET /api/print-jobs", s.auth(s.listPrintJobs, "caixa"))
 	mux.HandleFunc("POST /api/print-jobs/{id}/retry", s.auth(s.retryPrintJob, "garcom", "caixa"))
+	mux.HandleFunc("POST /api/print-jobs/{id}/discard", s.auth(s.discardPrintJob, "caixa"))
+	mux.HandleFunc("POST /api/print-jobs/{id}/move", s.auth(s.movePrintJob, "caixa"))
+	// Situação das impressoras para o aviso do topo: todo mundo vê, inclusive garçom e cozinha.
+	mux.HandleFunc("GET /api/print-queue", s.auth(s.queueStatus))
+	mux.HandleFunc("GET /api/dashboard", s.auth(s.dashboard, "caixa"))
+	mux.HandleFunc("POST /api/orders/{id}/reprint", s.auth(s.reprintItems, "garcom", "caixa"))
 	mux.HandleFunc("POST /api/orders/{id}/print-bill", s.auth(s.printBillHandler, "caixa"))
 
 	mux.Handle("/", spaHandler())

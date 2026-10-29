@@ -1,5 +1,6 @@
 import {
   CreditCard,
+  House,
   BellRing,
   ChartColumn,
   ChefHat,
@@ -23,6 +24,7 @@ import {
 import { useEffect, useState, type ReactNode } from "react";
 import { Navigate, NavLink, Outlet, useLocation } from "react-router";
 import { ROLE_LABEL, type Role, type User } from "../lib/api";
+import { PrintStatus } from "./PrintStatus";
 import { useAuth } from "../lib/auth";
 import { cx } from "./ui";
 
@@ -33,9 +35,13 @@ const ALL: Role[] = ["admin", "caixa", "garcom", "cozinha"];
 // Os quatro módulos do sistema. Cada funcionário só vê o que a função dele usa.
 const SECTIONS: { title: string; items: Item[] }[] = [
   {
+    title: "Início",
+    items: [{ to: "/", label: "Início", icon: House, roles: ["admin", "caixa"], end: true }],
+  },
+  {
     title: "Mesas",
     items: [
-      { to: "/", label: "Mesas", icon: LayoutGrid, roles: ["admin", "caixa", "garcom"], end: true },
+      { to: "/mesas", label: "Mesas", icon: LayoutGrid, roles: ["admin", "caixa", "garcom"] },
       { to: "/pedidos", label: "Pedidos", icon: ClipboardList, roles: ["admin", "caixa", "garcom"] },
       { to: "/contas", label: "Contas", icon: Wallet, roles: ["admin", "caixa"] },
     ],
@@ -72,7 +78,7 @@ const sectionsFor = (role: Role) =>
   SECTIONS.map((s) => ({ ...s, items: s.items.filter((i) => i.roles.includes(role)) })).filter((s) => s.items.length > 0);
 
 /** Primeira tela de cada função: a cozinha cai direto na fila de pedidos. */
-export const homeFor = (u: User) => (u.role === "cozinha" ? "/cozinha/pedidos" : "/");
+export const homeFor = (u: User) => (u.role === "cozinha" ? "/cozinha/pedidos" : u.role === "garcom" ? "/mesas" : "/");
 
 export function Logo({ className }: { className?: string }) {
   return (
@@ -113,7 +119,7 @@ export function AppLayout() {
   const sections = sectionsFor(user.role);
   const flat = sections.flatMap((s) => s.items);
   const bar = flat.slice(0, 3);
-  const current = flat.find((i) => (i.end ? path === i.to : path.startsWith(i.to))) ?? (path.startsWith("/mesa/") ? flat[0] : undefined);
+  const current = flat.find((i) => (i.end ? path === i.to : path.startsWith(i.to))) ?? (path.startsWith("/mesa/") ? flat.find((i) => i.to === "/mesas") : undefined);
   const outsideBar = !bar.some((b) => b === current);
   const label = cx("transition-opacity duration-300", pinned ? "opacity-100" : "opacity-0 group-hover/menu:opacity-100 group-focus-within/menu:opacity-100");
 
@@ -194,6 +200,7 @@ export function AppLayout() {
           </div>
         </header>
 
+        <PrintStatus />
         <main key={path} className="mx-auto w-full max-w-7xl px-5 pt-8 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-8 sm:pt-10 md:pb-16 lg:px-10">
           <Outlet />
         </main>

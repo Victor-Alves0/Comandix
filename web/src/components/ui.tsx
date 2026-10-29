@@ -283,3 +283,101 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 }
 
 export const useToast = () => useContext(ToastContext);
+
+// ---- Menu de contexto (botão direito, ou o botão "⋯" no toque) ----
+
+export type MenuItem = { label: string; icon?: ReactNode; hint?: string; onSelect: () => void; danger?: boolean; disabled?: boolean } | "-";
+type MenuState = { x: number; y: number; title?: string; items: MenuItem[] };
+const MenuContext = createContext<(e: { clientX: number; clientY: number; preventDefault: () => void }, items: MenuItem[], title?: string) => void>(() => {});
+
+export function MenuProvider({ children }: { children: ReactNode }) {
+  const [menu, setMenu] = useState<MenuState | null>(null);
+  const open = useCallback((e: { clientX: number; clientY: number; preventDefault: () => void }, items: MenuItem[], title?: string) => {
+    e.preventDefault();
+    setMenu({ x: e.clientX, y: e.clientY, title, items });
+  }, []);
+
+  useEffect(() => {
+    if (!menu) return;
+    const opened = Date.now();
+    const close = () => setMenu(null);
+    // A rolagem que o próprio clique provoca (botão perto da borda) não fecha o menu.
+    const onScroll = () => Date.now() - opened > 300 && close();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("resize", close);
+    window.addEventListener("scroll", onScroll, true);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", close);
+      window.removeEventListener("scroll", onScroll, true);
+    };
+  }, [menu]);
+
+  // Mantém o menu dentro da tela: abre para a esquerda/para cima perto das bordas.
+  const place = (el: HTMLDivElement | null) => {
+    if (!el || !menu) return;
+    const r = el.getBoundingClientRect();
+    el.style.left = `${Math.max(8, Math.min(menu.x, window.innerWidth - r.width - 8))}px`;
+    el.style.top = `${Math.max(8, menu.y + r.height > window.innerHeight - 8 ? menu.y - r.height : menu.y)}px`;
+    el.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus({ preventScroll: true });
+  };
+
+  return (
+    <MenuContext value={open}>
+      {children}
+      {menu && (
+        <div className="fixed inset-0 z-[80]" onMouseDown={() => setMenu(null)} onContextMenu={(e) => (e.preventDefault(), setMenu(null))}>
+          <div
+            ref={place}
+            role="menu"
+            aria-label={menu.title}
+            onMouseDown={(e) => e.stopPropagation()}
+            onKeyDown={(e) => {
+              if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+              e.preventDefault();
+              const btns = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
+              const i = btns.indexOf(document.activeElement as HTMLButtonElement);
+              btns[(i + (e.key === "ArrowDown" ? 1 : btns.length - 1)) % btns.length]?.focus();
+            }}
+            className="fixed min-w-56 border border-line-strong bg-surface-2 py-1.5 shadow-[0_24px_48px_-12px_rgb(0_0_0/0.85)]"
+            style={{ left: menu.x, top: menu.y, animation: "entra .18s var(--ease-out-soft) both" }}
+          >
+            {menu.title && <p className="label border-b border-line px-3.5 pt-1.5 pb-2.5 text-[0.56rem] text-fg-faint">{menu.title}</p>}
+            {menu.items.map((it, i) =>
+              it === "-" ? (
+                <div key={i} className="my-1.5 h-px bg-line" />
+              ) : (
+                <button
+                  key={i}
+                  role="menuitem"
+                  disabled={it.disabled}
+                  onClick={() => {
+                    setMenu(null);
+                    it.onSelect();
+                  }}
+                  className={cx(
+                    "flex w-full items-center gap-3 px-3.5 py-2 text-left text-sm outline-none transition-colors disabled:opacity-35",
+                    it.danger ? "text-accent hover:bg-accent/12 focus:bg-accent/12" : "text-fg-muted hover:bg-surface-3 hover:text-fg focus:bg-surface-3 focus:text-fg",
+                  )}
+                >
+                  <span className="flex size-4 shrink-0 items-center justify-center">{it.icon}</span>
+                  <span className="flex-1">{it.label}</span>
+                  {it.hint && <span className="text-xs text-fg-faint">{it.hint}</span>}
+                </button>
+              ),
+            )}
+          </div>
+        </div>
+      )}
+    </MenuContext>
+  );
+}
+
+export const useMenu = () => useContext(MenuContext);
+
+/** Abre o mesmo menu do botão direito a partir de um botão (no celular não existe botão direito). */
+export const menuFrom = (e: React.MouseEvent<HTMLElement>) => {
+  const r = e.currentTarget.getBoundingClientRect();
+  return { clientX: r.right, clientY: r.bottom + 4, preventDefault: () => e.stopPropagation() };
+};

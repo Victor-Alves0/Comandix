@@ -6,10 +6,29 @@ import (
 	"encoding/hex"
 	"fmt"
 	"log"
+	"strings"
 
 	"golang.org/x/crypto/bcrypt"
 	_ "modernc.org/sqlite"
 )
+
+// Fila de impressão: cada cupom entra como "fila" e o trabalhador da impressora o imprime em ordem.
+// "erro" só existe em bancos antigos; hoje um cupom que falha continua na fila até imprimir ou ser descartado.
+const printJobsSchema = `CREATE TABLE IF NOT EXISTS print_jobs (
+	id           INTEGER PRIMARY KEY AUTOINCREMENT,
+	printer_id   INTEGER NOT NULL REFERENCES printers(id),
+	kind         TEXT NOT NULL CHECK (kind IN ('pedido','conta','teste')),
+	order_id     INTEGER REFERENCES orders(id),
+	table_number INTEGER,
+	summary      TEXT NOT NULL DEFAULT '',
+	payload      BLOB NOT NULL,
+	status       TEXT NOT NULL CHECK (status IN ('fila','ok','erro','descartado')),
+	error        TEXT NOT NULL DEFAULT '',
+	attempts     INTEGER NOT NULL DEFAULT 0,
+	printed_at   DATETIME,
+	created_by   INTEGER REFERENCES employees(id),
+	created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);`
 
 const schema = `
 CREATE TABLE IF NOT EXISTS settings (
@@ -72,20 +91,7 @@ CREATE TABLE IF NOT EXISTS product_printers (
 	PRIMARY KEY (product_id, printer_id)
 );
 
--- Cada cupom enviado (ou que falhou), guardado para conferir e reimprimir.
-CREATE TABLE IF NOT EXISTS print_jobs (
-	id           INTEGER PRIMARY KEY AUTOINCREMENT,
-	printer_id   INTEGER NOT NULL REFERENCES printers(id),
-	kind         TEXT NOT NULL CHECK (kind IN ('pedido','conta','teste')),
-	order_id     INTEGER REFERENCES orders(id),
-	table_number INTEGER,
-	summary      TEXT NOT NULL DEFAULT '',
-	payload      BLOB NOT NULL,
-	status       TEXT NOT NULL CHECK (status IN ('ok','erro')),
-	error        TEXT NOT NULL DEFAULT '',
-	created_by   INTEGER REFERENCES employees(id),
-	created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
+` + printJobsSchema + `
 
 CREATE TABLE IF NOT EXISTS order_items (
 	id               INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -227,6 +233,28 @@ func upgrade(db *sql.DB) {
 	addColumn(db, "order_items", "cancel_reason", "TEXT NOT NULL DEFAULT ''")
 	addColumn(db, "order_items", "canceled_by", "INTEGER REFERENCES employees(id)")
 	addColumn(db, "order_items", "canceled_at", "DATETIME")
+	if addColumn(db, "order_items", "launch", "INTEGER NOT NULL DEFAULT 0") {
+		// Antes não havia lançamento: cada item antigo vira o seu próprio.
+		db.Exec(`UPDATE order_items SET launch = id`)
+	}
+
+	// Fila de impressão: a tabela antiga só conhecia "ok" e "erro". O CHECK não muda com ALTER, então recria.
+	var jobsSQL string
+	db.QueryRow(`SELECT sql FROM sqlite_master WHERE name = 'print_jobs'`).Scan(&jobsSQL)
+	if !strings.Contains(jobsSQL, "'fila'") {
+		for _, stmt := range []string{
+			`ALTER TABLE print_jobs RENAME TO print_jobs_old`,
+			printJobsSchema,
+			`INSERT INTO print_jobs (id, printer_id, kind, order_id, table_number, summary, payload, status, error, attempts, printed_at, created_by, created_at)
+				SELECT id, printer_id, kind, order_id, table_number, summary, payload, status, error, 1,
+				       CASE status WHEN 'ok' THEN created_at END, created_by, created_at FROM print_jobs_old`,
+			`DROP TABLE print_jobs_old`,
+		} {
+			if _, err := db.Exec(stmt); err != nil {
+				log.Fatal("migração da fila de impressão: ", err)
+			}
+		}
+	}
 
 	var methods int
 	db.QueryRow(`SELECT COUNT(*) FROM payment_methods`).Scan(&methods)

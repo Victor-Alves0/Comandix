@@ -370,3 +370,35 @@ func (s *Server) savePaymentMethod(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// reprintItems imprime de novo a via de produção de itens já lançados (a cozinha perdeu o papel, a impressora engoliu…).
+func (s *Server) reprintItems(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "id")
+	if !ok || !s.openOrderOrFail(w, id) {
+		return
+	}
+	var in struct {
+		ItemIDs []int64 `json:"item_ids"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	var ids []int64
+	for _, itemID := range in.ItemIDs {
+		var n int
+		s.db.QueryRow(`SELECT COUNT(*) FROM order_items WHERE id = ? AND order_id = ? AND quantity > canceled_qty`, itemID, id).Scan(&n)
+		if n > 0 {
+			ids = append(ids, itemID)
+		}
+	}
+	if len(ids) == 0 {
+		writeErr(w, http.StatusBadRequest, "nenhum item para reimprimir")
+		return
+	}
+	prints := s.printOrderItems(id, ids, userFrom(r), true)
+	if len(prints) == 0 {
+		writeErr(w, http.StatusConflict, "esses itens não têm impressora de produção configurada")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"prints": prints})
+}

@@ -1,8 +1,9 @@
-import { ArrowLeft, ArrowRightLeft, Ban, Banknote, BellRing, Check, Minus, Plus, Printer, Receipt, RotateCcw, Search, Trash2, Wallet, X } from "lucide-react";
+import { ArrowLeft, ArrowRightLeft, Ban, Banknote, BellRing, Check, Eye, Minus, MoreVertical, Plus, Printer, Receipt, RotateCcw, Search, Trash2, Wallet, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
-import { Alert, Button, Empty, IconButton, Loading, Sheet, Switch, Tag, cx, stagger, useToast } from "../components/ui";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { Alert, Button, Empty, IconButton, Loading, Sheet, Switch, Tag, cx, menuFrom, stagger, useMenu, useToast, type MenuItem } from "../components/ui";
 import {
+  ago,
   api,
   clock,
   isFinancial,
@@ -50,7 +51,17 @@ export function TableOrder() {
   const [failed, setFailed] = useState<PrintResult[]>([]);
 
   const { data, setData, error, refresh } = usePolling(() => api<TableData>(`/tables/${number}`));
-  const [sheet, setSheet] = useState<"add" | "receive" | "transfer" | null>(null);
+  // O mapa de mesas abre direto numa ação pelo menu do botão direito (?acao=receber).
+  const [params, setParams] = useSearchParams();
+  const [sheet, setSheet] = useState<"add" | "receive" | "transfer" | null>(() => {
+    const a = params.get("acao");
+    return a === "receber" ? "receive" : a === "transferir" ? "transfer" : a === "pedido" ? "add" : null;
+  });
+  const [transferOnly, setTransferOnly] = useState<number[] | null>(null);
+  const openMenu = useMenu();
+  useEffect(() => {
+    if (!sheet && params.has("acao")) setParams({}, { replace: true });
+  }, [sheet, params, setParams]);
   const [detail, setDetail] = useState<number | null>(null);
   const [actionError, setActionError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -94,14 +105,43 @@ export function TableOrder() {
     }
   }
 
-  /** Avisa onde imprimiu; as falhas ficam na tela com o botão de reimprimir. */
+  /** Avisa onde imprimiu; o que ficou na fila aparece na tela (sai sozinho quando a impressora voltar). */
   function announcePrints(prints: PrintResult[] | null) {
     if (!prints?.length) return;
-    const ok = prints.filter((p) => p.ok).map((p) => p.printer);
+    const ok = prints.filter((p) => p.ok);
     const bad = prints.filter((p) => !p.ok);
-    if (ok.length) toast(`Impresso em ${ok.join(", ")}`, "print");
-    if (bad.length) toast(`Não imprimiu em ${bad.map((p) => p.printer).join(", ")}`, "error");
+    if (ok.length) toast(`Impresso em ${ok.map((p) => p.printer).join(", ")}`, "print");
+    for (const p of ok) if (p.warning) toast(`${p.printer}: ${p.warning}`, "error");
+    if (bad.length) toast(`${bad.map((p) => p.printer).join(", ")}: na fila, ${bad[0].error ?? "aguardando"}`, "error");
     setFailed(bad);
+  }
+
+  async function reprint(ids: number[], what: string) {
+    if (!order) return;
+    try {
+      const res = await api<{ prints: PrintResult[] }>(`/orders/${order.id}/reprint`, { method: "POST", body: { item_ids: ids } });
+      toast(`2ª via: ${what}`, "print");
+      announcePrints(res.prints);
+    } catch (e) {
+      toast((e as Error).message, "error");
+    }
+  }
+
+  // Ações de um item: botão direito na linha (PC) ou o botão ⋯ (toque).
+  function itemMenu(it: OrderItem): MenuItem[] {
+    if (!order) return [];
+    const q = left(it);
+    const batch = order.items.filter((i) => i.launch === it.launch && left(i) > 0);
+    const items: MenuItem[] = [{ label: "Ver detalhes", icon: <Eye size={15} />, onSelect: () => setDetail(it.id) }];
+    if (canOrder && q > 0) {
+      items.push("-", { label: "Reimprimir este item", icon: <Printer size={15} />, onSelect: () => reprint([it.id], it.product_name) });
+      if (batch.length > 1)
+        items.push({ label: `Reimprimir pedido das ${clock(it.created_at)}`, hint: `${batch.length} itens`, icon: <Printer size={15} />, onSelect: () => reprint(batch.map((i) => i.id), `pedido das ${clock(it.created_at)}`) });
+      if (it.status !== "entregue") items.push({ label: "Marcar como entregue", icon: <Check size={15} />, onSelect: () => setStatus(it.id, "entregue") });
+      items.push({ label: "Transferir item", icon: <ArrowRightLeft size={15} />, onSelect: () => (setTransferOnly([it.id]), setSheet("transfer")) });
+    }
+    if (showMoney && q > 0) items.push("-", { label: "Cancelar item…", icon: <Ban size={15} />, danger: true, onSelect: () => setDetail(it.id) });
+    return items;
   }
 
   async function retry(p: PrintResult) {
@@ -124,7 +164,7 @@ export function TableOrder() {
 
   return (
     <>
-      <Link to="/" className="label inline-flex items-center gap-2 text-fg-faint transition-colors hover:text-fg">
+      <Link to="/mesas" className="label inline-flex items-center gap-2 text-fg-faint transition-colors hover:text-fg">
         <ArrowLeft size={14} /> Mesas
       </Link>
 
@@ -132,7 +172,7 @@ export function TableOrder() {
         <div>
           <p className="label flex items-center gap-2 text-fg-faint">
             <span className={cx("size-1.5 rounded-full", !order ? "bg-success" : order.bill_requested_at ? "bg-warning" : "bg-accent")} />
-            {!order ? "Livre" : order.bill_requested_at ? `Conta pedida há ${since(order.bill_requested_at)}` : `Em consumo · ${order.waiter_name}`}
+            {!order ? "Livre" : order.bill_requested_at ? `Conta pedida ${ago(order.bill_requested_at)}` : `Em consumo · ${order.waiter_name}`}
           </p>
           <h1 className="display mt-3 text-7xl sm:text-9xl">
             <span className="text-fg-faint">Mesa </span>
@@ -152,9 +192,9 @@ export function TableOrder() {
       {order && (
         <dl className="entra mb-8 grid grid-cols-2 border border-line bg-surface-0/60 sm:grid-cols-4" style={stagger(1)}>
           <Info label="Comanda" value={`#${order.id}`} detail={order.waiter_name} />
-          <Info label="Abertura" value={clock(order.opened_at)} detail={`há ${since(order.opened_at)}`} />
-          <Info label="Último pedido" value={lastAt ? clock(lastAt) : "—"} detail={lastAt && lastAt !== order.opened_at ? `há ${since(lastAt)}` : "nenhum ainda"} />
-          <Info label="Conta pedida" value={order.bill_requested_at ? clock(order.bill_requested_at) : "—"} detail={order.bill_requested_at ? `há ${since(order.bill_requested_at)}` : "ainda não"} tone={order.bill_requested_at ? "text-warning" : undefined} />
+          <Info label="Abertura" value={clock(order.opened_at)} detail={`${ago(order.opened_at)}`} />
+          <Info label="Último pedido" value={order.items.length && lastAt ? clock(lastAt) : "—"} detail={order.items.length ? ago(lastAt!) : "nenhum ainda"} />
+          <Info label="Conta pedida" value={order.bill_requested_at ? clock(order.bill_requested_at) : "—"} detail={order.bill_requested_at ? `${ago(order.bill_requested_at)}` : "ainda não"} tone={order.bill_requested_at ? "text-warning" : undefined} />
         </dl>
       )}
 
@@ -165,12 +205,12 @@ export function TableOrder() {
             <Printer size={16} className="shrink-0 text-accent" />
             <div className="min-w-0 flex-1">
               <p>
-                Não imprimiu em <strong>{p.printer}</strong>. O pedido está salvo.
+                <strong>{p.printer}</strong>: {p.error}. O pedido está salvo{p.queued ? " e o cupom sai sozinho quando ela voltar." : "."}
               </p>
-              <p className="truncate text-xs text-fg-faint">{p.error}</p>
+              <p className="truncate text-xs text-fg-faint">{p.queued ? "Fica na fila da impressora, na ordem em que foi lançado." : "Não entrou na fila."}</p>
             </div>
             <Button variant="outline" onClick={() => retry(p)} className="h-9 px-3">
-              <RotateCcw size={13} /> Reimprimir
+              <RotateCcw size={13} /> Tentar agora
             </Button>
           </div>
         ))}
@@ -204,7 +244,15 @@ export function TableOrder() {
           </div>
           <ul>
             {order.items.map((it, i) => (
-              <ItemRow key={it.id} it={it} i={i} showMoney={showMoney} onOpen={() => setDetail(it.id)} onDeliver={canOrder ? () => setStatus(it.id, "entregue") : undefined} />
+              <ItemRow
+                key={it.id}
+                it={it}
+                i={i}
+                showMoney={showMoney}
+                onOpen={() => setDetail(it.id)}
+                onMenu={(e) => openMenu(e, itemMenu(it), `${left(it) || it.quantity}× ${it.product_name}`)}
+                onDeliver={canOrder ? () => setStatus(it.id, "entregue") : undefined}
+              />
             ))}
           </ul>
         </div>
@@ -223,7 +271,7 @@ export function TableOrder() {
                   <BellRing size={16} /> <span className="hidden sm:inline">Pedir conta</span>
                 </Button>
               )}
-              <Button size="lg" variant="danger" onClick={() => setSheet("transfer")} className="px-4" title="Transferir ou juntar mesas">
+              <Button size="lg" variant="danger" onClick={() => (setTransferOnly(null), setSheet("transfer"))} className="px-4" title="Transferir ou juntar mesas">
                 <ArrowRightLeft size={16} /> <span className="hidden sm:inline">Transferir</span>
               </Button>
               {showMoney && (
@@ -257,6 +305,7 @@ export function TableOrder() {
           order={order}
           item={item}
           canCancel={showMoney}
+          onReprint={canOrder ? (ids, what) => reprint(ids, what) : undefined}
           onClose={() => setDetail(null)}
           onCanceled={(o, prints) => {
             setOrder(o);
@@ -270,6 +319,7 @@ export function TableOrder() {
       {order && sheet === "transfer" && (
         <TransferSheet
           order={order}
+          only={transferOnly}
           onClose={() => setSheet(null)}
           onDone={(to, whole) => {
             toast(whole ? `Mesa ${pad(data.number)} passou para a ${pad(to)}` : `Itens passados para a mesa ${pad(to)}`);
@@ -294,7 +344,7 @@ export function TableOrder() {
           onClosed={(change, prints) => {
             toast(`Mesa ${pad(data.number)} fechada${change > 0 ? ` · troco ${money(change)}` : ""}`);
             announcePrints(prints);
-            navigate("/");
+            navigate("/mesas");
           }}
         />
       )}
@@ -312,7 +362,7 @@ function Info({ label, value, detail, tone }: { label: string; value: string; de
   );
 }
 
-function ItemRow({ it, i, showMoney, onOpen, onDeliver }: { it: OrderItem; i: number; showMoney: boolean; onOpen: () => void; onDeliver?: () => void }) {
+function ItemRow({ it, i, showMoney, onOpen, onMenu, onDeliver }: { it: OrderItem; i: number; showMoney: boolean; onOpen: () => void; onMenu: (e: { clientX: number; clientY: number; preventDefault: () => void }) => void; onDeliver?: () => void }) {
   const q = left(it);
   const gone = q === 0;
   return (
@@ -321,6 +371,7 @@ function ItemRow({ it, i, showMoney, onOpen, onDeliver }: { it: OrderItem; i: nu
         role="button"
         tabIndex={0}
         onClick={onOpen}
+        onContextMenu={onMenu}
         onKeyDown={(e) => e.key === "Enter" && onOpen()}
         className={cx(
           "grid cursor-pointer grid-cols-[2.5rem_minmax(0,1fr)_auto] items-start gap-x-4 gap-y-1 py-4 transition-colors hover:bg-surface-1/70 md:items-center md:px-0",
@@ -366,6 +417,9 @@ function ItemRow({ it, i, showMoney, onOpen, onDeliver }: { it: OrderItem; i: nu
                 <Check size={15} />
               </IconButton>
             )}
+            <IconButton label="Mais ações" onClick={(e) => onMenu(menuFrom(e))} className="size-8 border-transparent">
+              <MoreVertical size={15} />
+            </IconButton>
           </div>
         </div>
       </div>
@@ -376,7 +430,22 @@ function ItemRow({ it, i, showMoney, onOpen, onDeliver }: { it: OrderItem; i: nu
 const CANCEL_REASONS = ["Cliente desistiu", "Lançado errado", "Demorou demais", "Em falta", "Cortesia"];
 
 /** Tudo sobre o item lançado e, para o caixa, o cancelamento (total ou parcial) com motivo. */
-function ItemSheet({ order, item, canCancel, onClose, onCanceled }: { order: Order; item: OrderItem; canCancel: boolean; onClose: () => void; onCanceled: (o: Order, prints: PrintResult[] | null) => void }) {
+function ItemSheet({
+  order,
+  item,
+  canCancel,
+  onReprint,
+  onClose,
+  onCanceled,
+}: {
+  order: Order;
+  item: OrderItem;
+  canCancel: boolean;
+  onReprint?: (ids: number[], what: string) => void;
+  onClose: () => void;
+  onCanceled: (o: Order, prints: PrintResult[] | null) => void;
+}) {
+  const batch = order.items.filter((i) => i.launch === item.launch && left(i) > 0);
   const q = left(item);
   const [qty, setQty] = useState(1);
   const [reason, setReason] = useState("");
@@ -398,7 +467,7 @@ function ItemSheet({ order, item, canCancel, onClose, onCanceled }: { order: Ord
 
   const rows: [string, string][] = [
     ["Lançado por", item.created_by],
-    ["Hora do pedido", `${parseDate(item.created_at).toLocaleDateString("pt-BR")} ${clock(item.created_at)} · há ${since(item.created_at)}`],
+    ["Hora do pedido", `${parseDate(item.created_at).toLocaleDateString("pt-BR")} ${clock(item.created_at)} · ${ago(item.created_at)}`],
     ["Quantidade", item.canceled_qty ? `${item.quantity} lançados · ${item.canceled_qty} cancelados · ${q} na conta` : `${item.quantity}`],
   ];
   if (item.unit_price_cents !== undefined) rows.push(["Valor", `${money(item.unit_price_cents)} cada · ${money(q * item.unit_price_cents)} na conta`]);
@@ -436,6 +505,18 @@ function ItemSheet({ order, item, canCancel, onClose, onCanceled }: { order: Ord
         <div className="mb-6 border-l-2 border-orange bg-orange/10 px-4 py-3">
           <p className="label text-[0.56rem] text-orange">Observação</p>
           <p className="mt-1 text-orange">{item.notes}</p>
+        </div>
+      )}
+      {onReprint && q > 0 && !confirming && (
+        <div className="mb-6 flex flex-wrap gap-2">
+          <Button variant="outline" className="h-10 px-4" onClick={() => onReprint([item.id], item.product_name)}>
+            <Printer size={14} /> Reimprimir item
+          </Button>
+          {batch.length > 1 && (
+            <Button variant="danger" className="h-10 px-4" onClick={() => onReprint(batch.map((i) => i.id), `pedido das ${clock(item.created_at)}`)}>
+              <Printer size={14} /> Pedido inteiro · {batch.length} itens
+            </Button>
+          )}
         </div>
       )}
       <dl className="divide-y divide-line border-y border-line">
@@ -488,10 +569,10 @@ function ItemSheet({ order, item, canCancel, onClose, onCanceled }: { order: Ord
 }
 
 /** Leva a comanda (ou só alguns itens) para outra mesa; se ela estiver aberta, junta as contas. */
-function TransferSheet({ order, onClose, onDone }: { order: Order; onClose: () => void; onDone: (to: number, whole: boolean) => void }) {
+function TransferSheet({ order, only, onClose, onDone }: { order: Order; only: number[] | null; onClose: () => void; onDone: (to: number, whole: boolean) => void }) {
   const items = order.items.filter((i) => left(i) > 0);
   const [to, setTo] = useState("");
-  const [picked, setPicked] = useState<Set<number>>(() => new Set(items.map((i) => i.id)));
+  const [picked, setPicked] = useState<Set<number>>(() => new Set(only ?? items.map((i) => i.id)));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const whole = picked.size === items.length;

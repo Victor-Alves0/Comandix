@@ -2,7 +2,8 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createBrowserRouter, Navigate, RouterProvider } from "react-router";
 import { AppLayout, RequireRole } from "./components/AppLayout";
-import { ToastProvider } from "./components/ui";
+import { MenuProvider, ToastProvider } from "./components/ui";
+import { Home } from "./pages/Home";
 import "./index.css";
 import { AuthProvider } from "./lib/auth";
 import { Bills } from "./pages/Bills";
@@ -29,7 +30,8 @@ const router = createBrowserRouter([
     element: <AppLayout />,
     children: [
       // Mesas
-      { index: true, element: only(SALAO, <Tables />) },
+      { index: true, element: only(["admin", "caixa"], <Home />) },
+      { path: "mesas", element: only(SALAO, <Tables />) },
       { path: "mesa/:number", element: only(SALAO, <TableOrder />) },
       { path: "pedidos", element: only(SALAO, <Orders />) },
       { path: "contas", element: only(["admin", "caixa"], <Bills />) },
@@ -56,7 +58,9 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <AuthProvider>
       <ToastProvider>
-        <RouterProvider router={router} />
+        <MenuProvider>
+          <RouterProvider router={router} />
+        </MenuProvider>
       </ToastProvider>
     </AuthProvider>
   </StrictMode>,

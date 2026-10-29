@@ -145,6 +145,7 @@ type OrderItem struct {
 	CancelReason   string  `json:"cancel_reason,omitempty"`
 	CanceledBy     *string `json:"canceled_by,omitempty"`
 	CanceledAt     *string `json:"canceled_at,omitempty"`
+	Launch         int64   `json:"launch"` // itens enviados juntos (mesmo cupom) têm o mesmo número
 }
 
 type Payment struct {
@@ -227,7 +228,7 @@ func (s *Server) loadOrder(id int64) (*Order, error) {
 	}
 	rows, err := s.db.Query(`
 		SELECT i.id, i.product_id, i.product_name, i.quantity, i.canceled_qty, i.unit_price_cents, i.notes, i.status,
-		       e.name, i.created_at, i.cancel_reason, c.name, i.canceled_at
+		       e.name, i.created_at, i.cancel_reason, c.name, i.canceled_at, i.launch
 		FROM order_items i JOIN employees e ON e.id = i.created_by LEFT JOIN employees c ON c.id = i.canceled_by
 		WHERE i.order_id = ? ORDER BY i.id`, id)
 	if err != nil {
@@ -237,7 +238,7 @@ func (s *Server) loadOrder(id int64) (*Order, error) {
 		var it OrderItem
 		var price int64
 		rows.Scan(&it.ID, &it.ProductID, &it.ProductName, &it.Quantity, &it.CanceledQty, &price, &it.Notes, &it.Status,
-			&it.CreatedBy, &it.CreatedAt, &it.CancelReason, &it.CanceledBy, &it.CanceledAt)
+			&it.CreatedBy, &it.CreatedAt, &it.CancelReason, &it.CanceledBy, &it.CanceledAt, &it.Launch)
 		it.UnitPriceCents = &price
 		subtotal += int64(it.Quantity-it.CanceledQty) * price
 		o.Items = append(o.Items, it)
@@ -331,13 +332,15 @@ func (s *Server) addItems(w http.ResponseWriter, r *http.Request) {
 		itemID, _ := res.LastInsertId()
 		itemIDs = append(itemIDs, itemID)
 	}
+	// Os itens deste envio formam um lançamento, identificado pelo primeiro item: é o que a reimpressão repete.
+	tx.Exec(`UPDATE order_items SET launch = ? WHERE order_id = ? AND launch = 0`, itemIDs[0], id)
 	tx.Exec(`UPDATE orders SET bill_requested_at = NULL WHERE id = ?`, id)
 	if err := tx.Commit(); err != nil {
 		serverErr(w, err)
 		return
 	}
 	// O pedido já está salvo; a impressão vem depois e uma impressora fora do ar não desfaz o lançamento.
-	prints := s.printOrderItems(id, itemIDs, userFrom(r))
+	prints := s.printOrderItems(id, itemIDs, userFrom(r), false)
 	o, err := s.loadOrder(id)
 	if err != nil {
 		serverErr(w, err)
