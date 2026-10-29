@@ -1,22 +1,28 @@
 import { ChartColumn } from "lucide-react";
 import { useEffect, useState } from "react";
 import { PRESETS, PeriodPicker, rangeQuery, shortDate, type Range } from "../components/Period";
-import { Alert, Empty, Loading, PageHeader, SectionTitle, cx, stagger } from "../components/ui";
+import { Alert, Empty, Loading, PageHeader, SectionTitle, Tabs, cx, stagger } from "../components/ui";
+import { Heatmap, Losses, Products, Waiters, type Analysis } from "./Analysis";
 import { api, paymentLabel, money, type Bucket, type Sales as SalesData } from "../lib/api";
 
 export function Sales() {
   const [range, setRange] = useState<Range>(PRESETS[0].range());
   const [data, setData] = useState<SalesData | null>(null);
+  const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [error, setError] = useState("");
+  const [tab, setTab] = useState<"geral" | "garcons" | "produtos" | "horarios" | "perdas">("geral");
 
   useEffect(() => {
-    api<SalesData>(`/reports/sales?${rangeQuery(range)}`)
-      .then((d) => {
+    Promise.all([api<SalesData>(`/reports/sales?${rangeQuery(range)}`), api<Analysis>(`/reports/analysis?${rangeQuery(range)}`)])
+      .then(([d, a]) => {
         setData(d);
+        setAnalysis(a);
         setError("");
       })
       .catch((e) => setError(e.message));
   }, [range]);
+  const slug = range.from === range.to ? range.from : `${range.from}_a_${range.to}`;
+  const gross = analysis?.waiters.reduce((s, w) => s + w.gross_cents, 0) ?? 0;
 
   const ticket = data && data.orders ? Math.round(data.total_cents / data.orders) : 0;
 
@@ -26,11 +32,32 @@ export function Sales() {
         <div className="mt-8">
           <PeriodPicker value={range} onChange={setRange} />
         </div>
+        <div className="mt-8">
+          <Tabs
+            value={tab}
+            onChange={setTab}
+            options={[
+              { value: "geral", label: "Visão geral" },
+              { value: "garcons", label: "Garçons", count: analysis?.waiters.length },
+              { value: "produtos", label: "Produtos" },
+              { value: "horarios", label: "Horários" },
+              { value: "perdas", label: "Cancelamentos e descontos" },
+            ]}
+          />
+        </div>
       </PageHeader>
 
       <Alert>{error}</Alert>
-      {!data ? (
+      {!data || !analysis ? (
         <Loading />
+      ) : tab === "garcons" ? (
+        <Waiters rows={analysis.waiters} range={slug} />
+      ) : tab === "produtos" ? (
+        <Products data={analysis} range={slug} />
+      ) : tab === "horarios" ? (
+        <Heatmap data={analysis} range={slug} />
+      ) : tab === "perdas" ? (
+        <Losses data={analysis} range={slug} gross={gross} />
       ) : data.orders === 0 ? (
         <Empty icon={<ChartColumn size={30} strokeWidth={1.2} />} title="Sem vendas no período">
           As vendas aparecem aqui quando as contas são fechadas.

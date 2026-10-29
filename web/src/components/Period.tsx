@@ -15,6 +15,14 @@ export const PRESETS: { key: string; label: string; range: () => Range }[] = [
   { key: "7d", label: "7 dias", range: () => ({ from: shift(-6), to: isoDay() }) },
   { key: "30d", label: "30 dias", range: () => ({ from: shift(-29), to: isoDay() }) },
   { key: "mes", label: "Este mês", range: () => ({ from: isoDay().slice(0, 8) + "01", to: isoDay() }) },
+  {
+    key: "mes-anterior",
+    label: "Mês anterior",
+    range: () => {
+      const d = new Date();
+      return { from: isoDay(new Date(d.getFullYear(), d.getMonth() - 1, 1)), to: isoDay(new Date(d.getFullYear(), d.getMonth(), 0)) };
+    },
+  },
 ];
 
 const dateInput = "h-9 border border-line bg-surface-2 px-2 text-sm text-fg outline-none [color-scheme:dark] focus:border-accent";

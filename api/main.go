@@ -60,6 +60,7 @@ func main() {
 	mux.HandleFunc("PUT /api/payment-methods/{id}", s.auth(s.savePaymentMethod, "admin"))
 
 	mux.HandleFunc("GET /api/reports/sales", s.auth(s.salesReport, "admin"))
+	mux.HandleFunc("GET /api/reports/analysis", s.auth(s.analysisReport, "admin"))
 	mux.HandleFunc("GET /api/goals", s.auth(s.getGoals, "admin"))
 	mux.HandleFunc("PUT /api/goals", s.auth(s.updateGoals, "admin"))
 
