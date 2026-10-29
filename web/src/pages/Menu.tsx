@@ -1,12 +1,12 @@
 import { Pencil, Plus, Search, UtensilsCrossed, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Combobox } from "../components/Combobox";
-import { Alert, Button, Empty, Field, Loading, PageHeader, SectionTitle, Sheet, Switch, Tabs, TextField, cx, stagger, useToast } from "../components/ui";
+import { Alert, Button, Empty, Field, Loading, PageHeader, SectionTitle, Sheet, Switch, Tabs, Tag, TextField, cx, stagger, useToast } from "../components/ui";
 import { api, money, normalize, type Product } from "../lib/api";
 import { useAuth } from "../lib/auth";
 
-type Form = { id: number; name: string; description: string; category: string; price: string; active: boolean };
-const blank: Form = { id: 0, name: "", description: "", category: "", price: "", active: true };
+type Form = { id: number; name: string; description: string; category: string; price: string; kitchen: boolean; active: boolean };
+const blank: Form = { id: 0, name: "", description: "", category: "", price: "", kitchen: true, active: true };
 
 export function Menu() {
   const { user } = useAuth();
@@ -50,7 +50,7 @@ export function Menu() {
     if (!form) return;
     const price_cents = Math.round(parseFloat(form.price.replace(/\./g, "").replace(",", ".")) * 100);
     if (!Number.isFinite(price_cents) || price_cents < 0) return setError("Preço inválido. Use o formato 12,50.");
-    const body = { name: form.name, description: form.description, category: form.category, price_cents, active: form.active };
+    const body = { name: form.name, description: form.description, category: form.category, price_cents, kitchen: form.kitchen, active: form.active };
     setSaving(true);
     try {
       if (form.id) await api(`/products/${form.id}`, { method: "PUT", body });
@@ -67,7 +67,7 @@ export function Menu() {
 
   const edit = (p?: Product) => {
     setError("");
-    setForm(p ? { id: p.id, name: p.name, description: p.description, category: p.category, price: (p.price_cents / 100).toFixed(2).replace(".", ","), active: p.active } : { ...blank });
+    setForm(p ? { id: p.id, name: p.name, description: p.description, category: p.category, price: (p.price_cents / 100).toFixed(2).replace(".", ","), kitchen: p.kitchen, active: p.active } : { ...blank });
   };
 
   if (!products) return <Loading />;
@@ -77,7 +77,7 @@ export function Menu() {
     <>
       <PageHeader
         kicker={`${products.length - inactive} no cardápio${inactive ? ` · ${inactive} desativados` : ""}`}
-        title="Cardápio"
+        title="Produtos"
         action={
           isAdmin && (
             <Button onClick={() => edit()}>
@@ -127,7 +127,10 @@ export function Menu() {
                   <div className={cx("min-w-0 flex-1 transition-opacity duration-300", !p.active && "opacity-40")}>
                     <p className="text-[0.95rem]">{p.name}</p>
                     {p.description && <p className="mt-1 text-sm font-light text-fg-faint">{p.description}</p>}
-                    <p className="mt-3 font-display text-lg font-light tabular-nums">{money(p.price_cents)}</p>
+                    <div className="mt-3 flex items-center gap-3">
+                      <p className="font-display text-lg font-light tabular-nums">{money(p.price_cents)}</p>
+                      {isAdmin && <Tag tone={p.kitchen ? "orange" : "info"}>{p.kitchen ? "Cozinha" : "Bar"}</Tag>}
+                    </div>
                   </div>
                   {isAdmin && (
                     <div className="flex flex-col items-end gap-3">
@@ -168,6 +171,13 @@ export function Menu() {
               />
             </Field>
             <TextField label="Preço (R$)" inputMode="decimal" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} placeholder="0,00" required />
+            <div className="flex items-center justify-between border border-line px-4 py-3">
+              <div>
+                <p className="text-sm">Vai para a cozinha</p>
+                <p className="text-xs text-fg-faint">Desligado, sai pronto do bar e não aparece na tela da cozinha.</p>
+              </div>
+              <Switch checked={form.kitchen} onChange={(v) => setForm({ ...form, kitchen: v })} label="Vai para a cozinha" />
+            </div>
             {!!form.id && (
               <div className="flex items-center justify-between border border-line px-4 py-3">
                 <div>

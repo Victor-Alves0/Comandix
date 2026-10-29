@@ -45,14 +45,21 @@ Não é possível reduzir o salão abaixo de uma mesa que esteja aberta.
   ainda esteja com a lista antiga. Itens já lançados guardam nome e preço do momento do pedido.
 - Funcionário **desativado** perde o acesso na hora: a API confere o cadastro a cada requisição.
 
-## Funções
+## Módulos
 
-| Função  | Pode |
-|---------|------|
-| Gerente | tudo: equipe, cardápio, salão, comandas |
-| Garçom  | abrir mesa, lançar pedido, marcar entregue, fechar conta |
-| Caixa   | igual ao garçom |
-| Cozinha | ver mesas/comandas e mudar status dos itens |
+No PC (PDV) a navegação é uma barra lateral, que abre ao passar o mouse e pode ser fixada aberta. No
+celular é uma barra embaixo com um botão Menu. Cada funcionário só vê o que a função dele usa.
+
+| Módulo | Telas | Quem vê |
+|--------|-------|---------|
+| **Mesas** | Mesas (digitar o número e ir), Pedidos (o que falta servir), Contas (fechamento) | Mesas e Pedidos: gerente, caixa, garçom · Contas: gerente, caixa |
+| **Gestão** | Produtos, Funcionários, Impressoras, Salão (quantidade de mesas) | gerente |
+| **Relatórios** | Vendas, Metas (diária e mensal), Histórico de contas | gerente |
+| **Cozinha** | Pedidos (novos) → Ordem (em preparo) → Entrega (prontos) | gerente, cozinha |
+
+**Dados financeiros ficam com gerente e caixa.** A API não envia totais nem valores das comandas para
+garçom e cozinha, e só caixa e gerente fecham contas (com forma de pagamento e troco). Produtos com
+"vai para a cozinha" desligado (chopp, refrigerante) não aparecem na tela da cozinha.
 
 ## API
 
@@ -70,10 +77,15 @@ Todas as rotas (exceto login) pedem `Authorization: Bearer <token>`.
 | GET | `/api/tables` | `{count, open: [...]}`: total de mesas e as que estão em atendimento |
 | GET | `/api/tables/{n}` | mesa `n` com a comanda aberta (ou `order: null`) |
 | POST | `/api/tables/{n}/open` | abre comanda na mesa `n` (ou devolve a já aberta) |
-| GET | `/api/orders/{id}` | comanda com itens e total |
+| GET | `/api/orders?from&to` | contas fechadas no período (caixa/gerente) |
+| GET | `/api/orders/{id}` | comanda com itens (valores só para caixa/gerente) |
 | POST | `/api/orders/{id}/items` | `{items: [{product_id, quantity, notes}]}` |
 | PATCH | `/api/orders/{id}/items/{itemId}` | `{status}`: pendente, preparando, pronto, entregue, cancelado |
-| POST | `/api/orders/{id}/close` | fecha a conta e libera a mesa |
+| POST | `/api/orders/{id}/close` | `{payment_method}`: dinheiro, pix, credito, debito (caixa/gerente) |
+| GET | `/api/items` | itens ainda não entregues das comandas abertas (`?kitchen=1`: só cozinha) |
+| GET | `/api/reports/sales?from&to` | faturamento, ticket médio, por dia, produto, garçom e pagamento |
+| GET/PUT | `/api/goals` | metas diária e mensal + vendido hoje e no mês |
+| GET/POST/PUT | `/api/printers` | impressoras térmicas por setor (cozinha, bar, caixa) |
 
 ## Configuração
 

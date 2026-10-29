@@ -41,10 +41,21 @@ func main() {
 	mux.HandleFunc("GET /api/tables/{number}", s.auth(s.getTable))
 	mux.HandleFunc("POST /api/tables/{number}/open", s.auth(s.openOrder, "garcom", "caixa"))
 
+	mux.HandleFunc("GET /api/orders", s.auth(s.listClosedOrders, "caixa"))
 	mux.HandleFunc("GET /api/orders/{id}", s.auth(s.getOrder))
 	mux.HandleFunc("POST /api/orders/{id}/items", s.auth(s.addItems, "garcom", "caixa"))
 	mux.HandleFunc("PATCH /api/orders/{id}/items/{itemId}", s.auth(s.updateItemStatus))
-	mux.HandleFunc("POST /api/orders/{id}/close", s.auth(s.closeOrder, "garcom", "caixa"))
+	// Fechar conta mexe com dinheiro: só caixa e gerente.
+	mux.HandleFunc("POST /api/orders/{id}/close", s.auth(s.closeOrder, "caixa"))
+	mux.HandleFunc("GET /api/items", s.auth(s.listActiveItems))
+
+	mux.HandleFunc("GET /api/reports/sales", s.auth(s.salesReport, "admin"))
+	mux.HandleFunc("GET /api/goals", s.auth(s.getGoals, "admin"))
+	mux.HandleFunc("PUT /api/goals", s.auth(s.updateGoals, "admin"))
+
+	mux.HandleFunc("GET /api/printers", s.auth(s.listPrinters, "admin"))
+	mux.HandleFunc("POST /api/printers", s.auth(s.savePrinter, "admin"))
+	mux.HandleFunc("PUT /api/printers/{id}", s.auth(s.savePrinter, "admin"))
 
 	mux.Handle("/", spaHandler())
 

@@ -1,27 +1,50 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createBrowserRouter, Navigate, RouterProvider } from "react-router";
-import { AdminOnly, AppLayout } from "./components/AppLayout";
+import { AppLayout, RequireRole } from "./components/AppLayout";
 import { ToastProvider } from "./components/ui";
 import "./index.css";
 import { AuthProvider } from "./lib/auth";
+import { Bills } from "./pages/Bills";
+import { Goals } from "./pages/Goals";
+import { HistoryPage } from "./pages/HistoryPage";
+import { Kitchen } from "./pages/Kitchen";
 import { Login } from "./pages/Login";
 import { Menu } from "./pages/Menu";
+import { Orders } from "./pages/Orders";
+import { Printers } from "./pages/Printers";
+import { Sales } from "./pages/Sales";
 import { Settings } from "./pages/Settings";
 import { TableOrder } from "./pages/TableOrder";
 import { Tables } from "./pages/Tables";
 import { Team } from "./pages/Team";
+
+const SALAO = ["admin", "caixa", "garcom"] as const;
+const only = (roles: readonly ("admin" | "caixa" | "garcom" | "cozinha")[], el: React.ReactNode) => <RequireRole roles={[...roles]}>{el}</RequireRole>;
 
 const router = createBrowserRouter([
   { path: "/login", element: <Login /> },
   {
     element: <AppLayout />,
     children: [
-      { index: true, element: <Tables /> },
-      { path: "mesa/:number", element: <TableOrder /> },
-      { path: "cardapio", element: <Menu /> },
-      { path: "equipe", element: <AdminOnly><Team /></AdminOnly> },
-      { path: "salao", element: <AdminOnly><Settings /></AdminOnly> },
+      // Mesas
+      { index: true, element: only(SALAO, <Tables />) },
+      { path: "mesa/:number", element: only(SALAO, <TableOrder />) },
+      { path: "pedidos", element: only(SALAO, <Orders />) },
+      { path: "contas", element: only(["admin", "caixa"], <Bills />) },
+      // Gestão
+      { path: "gestao/produtos", element: only(["admin"], <Menu />) },
+      { path: "gestao/funcionarios", element: only(["admin"], <Team />) },
+      { path: "gestao/impressoras", element: only(["admin"], <Printers />) },
+      { path: "gestao/salao", element: only(["admin"], <Settings />) },
+      // Relatórios
+      { path: "relatorios/vendas", element: only(["admin"], <Sales />) },
+      { path: "relatorios/metas", element: only(["admin"], <Goals />) },
+      { path: "relatorios/historico", element: only(["admin"], <HistoryPage />) },
+      // Cozinha
+      { path: "cozinha/pedidos", element: only(["admin", "cozinha"], <Kitchen key="pedidos" stage="pedidos" />) },
+      { path: "cozinha/ordem", element: only(["admin", "cozinha"], <Kitchen key="ordem" stage="ordem" />) },
+      { path: "cozinha/entrega", element: only(["admin", "cozinha"], <Kitchen key="entrega" stage="entrega" />) },
     ],
   },
   { path: "*", element: <Navigate to="/" replace /> },

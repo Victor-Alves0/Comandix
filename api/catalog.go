@@ -127,6 +127,7 @@ type Product struct {
 	Description string `json:"description"`
 	Category    string `json:"category"`
 	PriceCents  int64  `json:"price_cents"`
+	Kitchen     bool   `json:"kitchen"`
 	Active      bool   `json:"active"`
 }
 
@@ -146,7 +147,7 @@ func (p *Product) validate() string {
 }
 
 func (s *Server) listProducts(w http.ResponseWriter, r *http.Request) {
-	q := `SELECT id, name, description, category, price_cents, active FROM products`
+	q := `SELECT id, name, description, category, price_cents, kitchen, active FROM products`
 	if r.URL.Query().Get("all") != "1" {
 		q += ` WHERE active = 1`
 	}
@@ -159,7 +160,7 @@ func (s *Server) listProducts(w http.ResponseWriter, r *http.Request) {
 	list := []Product{}
 	for rows.Next() {
 		var p Product
-		rows.Scan(&p.ID, &p.Name, &p.Description, &p.Category, &p.PriceCents, &p.Active)
+		rows.Scan(&p.ID, &p.Name, &p.Description, &p.Category, &p.PriceCents, &p.Kitchen, &p.Active)
 		list = append(list, p)
 	}
 	writeJSON(w, http.StatusOK, list)
@@ -174,8 +175,8 @@ func (s *Server) createProduct(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, msg)
 		return
 	}
-	res, err := s.db.Exec(`INSERT INTO products (name, description, category, price_cents) VALUES (?, ?, ?, ?)`,
-		p.Name, p.Description, p.Category, p.PriceCents)
+	res, err := s.db.Exec(`INSERT INTO products (name, description, category, price_cents, kitchen) VALUES (?, ?, ?, ?, ?)`,
+		p.Name, p.Description, p.Category, p.PriceCents, p.Kitchen)
 	if err != nil {
 		serverErr(w, err)
 		return
@@ -198,8 +199,8 @@ func (s *Server) updateProduct(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, msg)
 		return
 	}
-	_, err := s.db.Exec(`UPDATE products SET name = ?, description = ?, category = ?, price_cents = ?, active = ? WHERE id = ?`,
-		p.Name, p.Description, p.Category, p.PriceCents, p.Active, id)
+	_, err := s.db.Exec(`UPDATE products SET name = ?, description = ?, category = ?, price_cents = ?, kitchen = ?, active = ? WHERE id = ?`,
+		p.Name, p.Description, p.Category, p.PriceCents, p.Kitchen, p.Active, id)
 	if err != nil {
 		serverErr(w, err)
 		return

@@ -1,0 +1,170 @@
+import { ChartColumn } from "lucide-react";
+import { useEffect, useState } from "react";
+import { PRESETS, PeriodPicker, rangeQuery, shortDate, type Range } from "../components/Period";
+import { Alert, Empty, Loading, PageHeader, SectionTitle, cx, stagger } from "../components/ui";
+import { PAYMENT_LABEL, api, money, type Bucket, type Sales as SalesData } from "../lib/api";
+
+export function Sales() {
+  const [range, setRange] = useState<Range>(PRESETS[0].range());
+  const [data, setData] = useState<SalesData | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    api<SalesData>(`/reports/sales?${rangeQuery(range)}`)
+      .then((d) => {
+        setData(d);
+        setError("");
+      })
+      .catch((e) => setError(e.message));
+  }, [range]);
+
+  const ticket = data && data.orders ? Math.round(data.total_cents / data.orders) : 0;
+
+  return (
+    <>
+      <PageHeader kicker="Relatórios" title="Vendas">
+        <div className="mt-8">
+          <PeriodPicker value={range} onChange={setRange} />
+        </div>
+      </PageHeader>
+
+      <Alert>{error}</Alert>
+      {!data ? (
+        <Loading />
+      ) : data.orders === 0 ? (
+        <Empty icon={<ChartColumn size={30} strokeWidth={1.2} />} title="Sem vendas no período">
+          As vendas aparecem aqui quando as contas são fechadas.
+        </Empty>
+      ) : (
+        <>
+          {/* Número-herói: o faturamento; o resto apoia. */}
+          <div className="entra mb-12 grid border border-line bg-surface-0/60 sm:grid-cols-[1.4fr_1fr_1fr_1fr]">
+            <div className="border-b border-line p-6 sm:border-r sm:border-b-0">
+              <p className="label text-[0.6rem] text-accent">Faturamento</p>
+              <p className="mt-3 font-display text-5xl font-extralight tabular-nums">{money(data.total_cents)}</p>
+            </div>
+            <Kpi label="Contas fechadas" value={String(data.orders)} />
+            <Kpi label="Ticket médio" value={money(ticket)} />
+            <Kpi label="Itens vendidos" value={String(data.items)} last />
+          </div>
+
+          {data.by_day.length > 1 && (
+            <section className="entra mb-14" style={stagger(1)}>
+              <SectionTitle>Faturamento por dia</SectionTitle>
+              <DayBars days={data.by_day} />
+            </section>
+          )}
+
+          <div className="grid gap-12 lg:grid-cols-2">
+            <section className="entra" style={stagger(2)}>
+              <SectionTitle>Produtos mais vendidos</SectionTitle>
+              <Ranking rows={data.by_product} detail={(b) => `${b.count} un.`} />
+            </section>
+            <div className="space-y-12">
+              <section className="entra" style={stagger(3)}>
+                <SectionTitle>Por garçom</SectionTitle>
+                <Ranking rows={data.by_waiter} detail={(b) => `${b.count} ${b.count === 1 ? "conta" : "contas"}`} />
+              </section>
+              <section className="entra" style={stagger(4)}>
+                <SectionTitle>Por forma de pagamento</SectionTitle>
+                <Ranking rows={data.by_payment.map((b) => ({ ...b, key: PAYMENT_LABEL[b.key] ?? b.key }))} detail={(b) => `${b.count} ${b.count === 1 ? "conta" : "contas"}`} share={data.total_cents} />
+              </section>
+            </div>
+          </div>
+        </>
+      )}
+    </>
+  );
+}
+
+function Kpi({ label, value, last }: { label: string; value: string; last?: boolean }) {
+  return (
+    <div className={cx("border-line p-6", !last && "border-r")}>
+      <p className="label text-[0.6rem] text-fg-faint">{label}</p>
+      <p className="mt-3 font-display text-3xl font-light tabular-nums">{value}</p>
+    </div>
+  );
+}
+
+/** Barras verticais finas (uma série): linhas de grade discretas, dica ao passar o mouse, rótulo só no maior dia. */
+function DayBars({ days }: { days: Bucket[] }) {
+  const [hover, setHover] = useState<number | null>(null);
+  const max = Math.max(...days.map((d) => d.total_cents), 1);
+  const best = days.findIndex((d) => d.total_cents === max);
+  const ticks = [1, 0.5];
+
+  return (
+    <div className="border border-line bg-surface-0/60 p-5 pt-8">
+      <div className="relative h-56">
+        {ticks.map((t) => (
+          <div key={t} className="absolute inset-x-0 border-t border-line/70" style={{ bottom: `${t * 100}%` }}>
+            <span className="absolute -top-2.5 left-0 bg-surface-0 pr-2 text-[0.65rem] text-fg-faint tabular-nums">{money(max * t)}</span>
+          </div>
+        ))}
+        <div className="absolute inset-x-0 bottom-0 border-t border-line-strong" />
+        <div className="absolute inset-0 flex items-end gap-0.5 pl-16">
+          {days.map((d, i) => (
+            <div
+              key={d.key}
+              className="relative flex h-full flex-1 items-end justify-center"
+              onMouseEnter={() => setHover(i)}
+              onMouseLeave={() => setHover(null)}
+              onClick={() => setHover(i)}
+            >
+              <div
+                className={cx("w-full max-w-10 rounded-t-[4px] transition-[height,opacity] duration-500", hover === null || hover === i ? "bg-accent" : "bg-accent/45")}
+                style={{ height: `${Math.max(1.5, (d.total_cents / max) * 100)}%`, transitionTimingFunction: "var(--ease-out-soft)" }}
+              />
+              {i === best && hover === null && (
+                <span className="absolute -translate-y-1 text-[0.65rem] text-fg-muted tabular-nums" style={{ bottom: `${(d.total_cents / max) * 100}%` }}>
+                  {money(d.total_cents)}
+                </span>
+              )}
+              {hover === i && (
+                <div className="pointer-events-none absolute z-10 w-max border border-line-strong bg-surface-2 px-3 py-2 text-xs shadow-[0_16px_32px_-8px_rgb(0_0_0/0.8)]" style={{ bottom: `calc(${(d.total_cents / max) * 100}% + 8px)` }}>
+                  <p className="text-fg-faint">{shortDate(d.key)}</p>
+                  <p className="font-display text-sm tabular-nums">{money(d.total_cents)}</p>
+                  <p className="text-fg-faint">{d.count} contas</p>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="mt-2 flex gap-0.5 pl-16">
+        {days.map((d, i) => (
+          <span key={d.key} className="flex-1 text-center text-[0.6rem] text-fg-faint tabular-nums">
+            {days.length <= 16 || i % Math.ceil(days.length / 10) === 0 ? shortDate(d.key) : ""}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Ranking em lista: nome, barra horizontal fina proporcional ao maior, valor em texto. */
+function Ranking({ rows, detail, share }: { rows: Bucket[]; detail: (b: Bucket) => string; share?: number }) {
+  if (rows.length === 0) return <p className="text-sm text-fg-faint">Sem dados.</p>;
+  const max = Math.max(...rows.map((r) => r.total_cents), 1);
+  return (
+    <ul className="space-y-4">
+      {rows.map((r, i) => (
+        <li key={r.key}>
+          <div className="flex items-baseline justify-between gap-4 text-sm">
+            <span className="min-w-0 truncate">
+              <span className="mr-3 font-display text-fg-faint tabular-nums">{String(i + 1).padStart(2, "0")}</span>
+              {r.key}
+            </span>
+            <span className="shrink-0 tabular-nums">
+              {money(r.total_cents)}
+              <span className="ml-2 text-xs text-fg-faint">{share ? `${Math.round((r.total_cents / share) * 100)}%` : detail(r)}</span>
+            </span>
+          </div>
+          <div className="mt-2 h-1 bg-surface-3">
+            <div className="h-full rounded-r-[2px] bg-accent transition-[width] duration-700" style={{ width: `${(r.total_cents / max) * 100}%`, transitionTimingFunction: "var(--ease-out-soft)" }} />
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}

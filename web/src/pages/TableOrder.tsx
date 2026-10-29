@@ -1,8 +1,8 @@
-import { ArrowLeft, Check, Minus, Plus, Receipt, Search, X } from "lucide-react";
+import { ArrowLeft, Banknote, Check, CreditCard, Minus, Plus, QrCode, Receipt, Search, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { Alert, Button, Empty, IconButton, Loading, Sheet, Tag, cx, stagger, useToast } from "../components/ui";
-import { api, money, normalize, pad, since, type ItemStatus, type Order, type Product } from "../lib/api";
+import { api, isFinancial, money, normalize, pad, since, type ItemStatus, type Order, type PaymentMethod, type Product } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { usePolling } from "../lib/usePolling";
 
@@ -22,6 +22,10 @@ export function TableOrder() {
   const toast = useToast();
   const { user } = useAuth();
   const canOrder = user?.role !== "cozinha";
+  // Valores e fechamento de conta ficam com gerente e caixa; o garçom só lança e acompanha.
+  const showMoney = isFinancial(user);
+  const [payment, setPayment] = useState<PaymentMethod | null>(null);
+  const [received, setReceived] = useState("");
 
   const { data, setData, error, refresh } = usePolling(() => api<TableState>(`/tables/${number}`));
   const [adding, setAdding] = useState(false);
@@ -55,11 +59,11 @@ export function TableOrder() {
   }
 
   async function closeOrder() {
-    if (!order) return;
+    if (!order || !payment) return;
     setBusy(true);
     try {
-      await api(`/orders/${order.id}/close`, { method: "POST" });
-      toast(`Mesa ${number} fechada · ${money(order.total_cents)}`);
+      await api(`/orders/${order.id}/close`, { method: "POST", body: { payment_method: payment } });
+      toast(`Mesa ${number} fechada · ${money(order.total_cents ?? 0)}`);
       navigate("/");
     } catch (e) {
       setActionError((e as Error).message);
@@ -90,11 +94,9 @@ export function TableOrder() {
         </div>
         {order && (
           <div className="text-right">
-            <p className="label text-fg-faint">Total</p>
-            <p className="mt-2 font-display text-4xl font-light tabular-nums sm:text-5xl">{money(order.total_cents)}</p>
-            <p className="mt-1 text-xs text-fg-faint">
-              {live.reduce((s, i) => s + i.quantity, 0)} itens
-            </p>
+            <p className="label text-fg-faint">{showMoney ? "Total" : "Itens"}</p>
+            <p className="mt-2 font-display text-4xl font-light tabular-nums sm:text-5xl">{showMoney ? money(order.total_cents ?? 0) : live.reduce((s, i) => s + i.quantity, 0)}</p>
+            {showMoney && <p className="mt-1 text-xs text-fg-faint">{live.reduce((s, i) => s + i.quantity, 0)} itens</p>}
           </div>
         )}
       </header>
@@ -133,7 +135,7 @@ export function TableOrder() {
                 </div>
               </div>
               <div className="flex shrink-0 flex-col items-end gap-2">
-                <span className="font-display text-sm tabular-nums">{money(it.quantity * it.unit_price_cents)}</span>
+                {it.unit_price_cents !== undefined && <span className="font-display text-sm tabular-nums">{money(it.quantity * it.unit_price_cents)}</span>}
                 {it.status !== "cancelado" && it.status !== "entregue" && (
                   <div className="flex gap-1.5">
                     <IconButton label="Marcar como entregue" onClick={() => setStatus(it.id, "entregue")} className="size-9 border-success/40 text-success hover:border-success hover:text-success">
@@ -160,9 +162,20 @@ export function TableOrder() {
               <Button size="lg" className="flex-1 sm:flex-none" onClick={() => setAdding(true)}>
                 <Plus size={16} /> Pedido
               </Button>
-              <Button size="lg" variant="outline" onClick={() => setClosing(true)} disabled={live.length === 0}>
-                Fechar conta
-              </Button>
+              {showMoney && (
+                <Button
+                  size="lg"
+                  variant="outline"
+                  onClick={() => {
+                    setPayment(null);
+                    setReceived("");
+                    setClosing(true);
+                  }}
+                  disabled={live.length === 0}
+                >
+                  Fechar conta
+                </Button>
+              )}
             </div>
           </div>
         </>
@@ -172,6 +185,7 @@ export function TableOrder() {
         <AddItems
           orderId={order.id}
           tableNumber={data.number}
+          showMoney={showMoney}
           onClose={() => setAdding(false)}
           onSent={(o, n) => {
             setData({ number: Number(number), order: o });
@@ -182,43 +196,147 @@ export function TableOrder() {
         />
       )}
 
-      <Sheet
-        open={closing && !!order}
-        onClose={() => setClosing(false)}
-        kicker={`Mesa ${pad(data.number)}`}
-        title="Fechar conta"
-        footer={
-          <Button size="lg" className="w-full" onClick={closeOrder} loading={busy}>
-            Confirmar e liberar mesa
-          </Button>
-        }
-      >
-        {order && (
-          <>
-            <ul className="space-y-2.5 text-sm">
-              {live.map((i) => (
-                <li key={i.id} className="flex justify-between gap-4">
-                  <span className="text-fg-muted">
-                    <span className="text-fg-faint tabular-nums">{i.quantity}×</span> {i.product_name}
-                  </span>
-                  <span className="tabular-nums">{money(i.quantity * i.unit_price_cents)}</span>
-                </li>
-              ))}
-            </ul>
-            <div className="mt-8 flex items-end justify-between border-t border-line-strong pt-5">
-              <span className="label text-fg-faint">Total</span>
-              <span className="font-display text-5xl font-light text-accent tabular-nums">{money(order.total_cents)}</span>
-            </div>
-          </>
-        )}
-      </Sheet>
+      {order && showMoney && (
+        <CloseSheet
+          open={closing}
+          onClose={() => setClosing(false)}
+          order={order}
+          tableNumber={data.number}
+          payment={payment}
+          setPayment={setPayment}
+          received={received}
+          setReceived={setReceived}
+          onConfirm={closeOrder}
+          busy={busy}
+        />
+      )}
     </>
+  );
+}
+
+const PAYMENTS: { value: PaymentMethod; label: string; icon: typeof Banknote }[] = [
+  { value: "dinheiro", label: "Dinheiro", icon: Banknote },
+  { value: "pix", label: "Pix", icon: QrCode },
+  { value: "credito", label: "Crédito", icon: CreditCard },
+  { value: "debito", label: "Débito", icon: CreditCard },
+];
+
+function CloseSheet({
+  open,
+  onClose,
+  order,
+  tableNumber,
+  payment,
+  setPayment,
+  received,
+  setReceived,
+  onConfirm,
+  busy,
+}: {
+  open: boolean;
+  onClose: () => void;
+  order: Order;
+  tableNumber: number;
+  payment: PaymentMethod | null;
+  setPayment: (p: PaymentMethod) => void;
+  received: string;
+  setReceived: (v: string) => void;
+  onConfirm: () => void;
+  busy: boolean;
+}) {
+  const total = order.total_cents ?? 0;
+  const live = order.items.filter((i) => i.status !== "cancelado");
+  const receivedCents = Math.round(parseFloat(received.replace(/\./g, "").replace(",", ".")) * 100) || 0;
+  const change = receivedCents - total;
+  const cashShort = payment === "dinheiro" && received !== "" && change < 0;
+
+  return (
+    <Sheet
+      open={open}
+      onClose={onClose}
+      kicker={`Mesa ${pad(tableNumber)}`}
+      title="Fechar conta"
+      footer={
+        <Button size="lg" className="w-full justify-between" onClick={onConfirm} loading={busy} disabled={!payment || cashShort}>
+          <span>{payment ? "Confirmar e liberar mesa" : "Escolha o pagamento"}</span>
+          <span className="tabular-nums">{money(total)}</span>
+        </Button>
+      }
+    >
+      <ul className="space-y-2.5 text-sm">
+        {live.map((i) => (
+          <li key={i.id} className="flex justify-between gap-4">
+            <span className="text-fg-muted">
+              <span className="text-fg-faint tabular-nums">{i.quantity}×</span> {i.product_name}
+            </span>
+            <span className="tabular-nums">{money(i.quantity * (i.unit_price_cents ?? 0))}</span>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-6 flex items-end justify-between border-t border-line-strong pt-5">
+        <span className="label text-fg-faint">Total</span>
+        <span className="font-display text-5xl font-light text-accent tabular-nums">{money(total)}</span>
+      </div>
+
+      <p className="label mt-8 mb-3 text-fg-faint">Forma de pagamento</p>
+      <div className="grid grid-cols-2 gap-2">
+        {PAYMENTS.map(({ value, label, icon: Icon }) => (
+          <button
+            key={value}
+            type="button"
+            onClick={() => setPayment(value)}
+            aria-pressed={payment === value}
+            className={cx(
+              "flex h-14 items-center gap-3 border px-4 transition-colors duration-300",
+              payment === value ? "border-accent bg-accent/10 text-fg" : "border-line text-fg-muted hover:border-line-strong",
+            )}
+          >
+            <Icon size={18} strokeWidth={1.5} className={payment === value ? "text-accent" : ""} />
+            <span className="label text-[0.68rem]">{label}</span>
+          </button>
+        ))}
+      </div>
+
+      {payment === "dinheiro" && (
+        <div className="mt-6 grid grid-cols-2 gap-4" style={{ animation: "entra .35s var(--ease-out-soft) both" }}>
+          <label className="block">
+            <span className="label mb-2 block text-fg-faint">Recebido (R$)</span>
+            <input
+              inputMode="decimal"
+              autoFocus
+              value={received}
+              onChange={(e) => setReceived(e.target.value)}
+              placeholder="0,00"
+              className="h-12 w-full border border-line bg-surface-2 px-3.5 text-lg tabular-nums outline-none focus:border-accent"
+            />
+          </label>
+          <div>
+            <span className="label mb-2 block text-fg-faint">Troco</span>
+            <p className={cx("flex h-12 items-center font-display text-2xl font-light tabular-nums", cashShort ? "text-accent" : "text-success")}>
+              {received === "" ? "—" : cashShort ? "Falta " + money(-change) : money(change)}
+            </p>
+          </div>
+        </div>
+      )}
+    </Sheet>
   );
 }
 
 type Draft = Record<number, { qty: number; notes: string }>;
 
-function AddItems({ orderId, tableNumber, onClose, onSent }: { orderId: number; tableNumber: number; onClose: () => void; onSent: (o: Order, count: number) => void }) {
+function AddItems({
+  orderId,
+  tableNumber,
+  showMoney,
+  onClose,
+  onSent,
+}: {
+  orderId: number;
+  tableNumber: number;
+  showMoney: boolean;
+  onClose: () => void;
+  onSent: (o: Order, count: number) => void;
+}) {
   const [products, setProducts] = useState<Product[] | null>(null);
   const [category, setCategory] = useState("Todos");
   const [query, setQuery] = useState("");
@@ -270,7 +388,7 @@ function AddItems({ orderId, tableNumber, onClose, onSent }: { orderId: number; 
           <Alert>{error}</Alert>
           <Button size="lg" className="w-full justify-between" disabled={!count} loading={sending} onClick={send}>
             <span>{count ? `Enviar ${count} ${count === 1 ? "item" : "itens"}` : "Selecione os itens"}</span>
-            {count > 0 && <span className="tabular-nums">{money(subtotal)}</span>}
+            {count > 0 && showMoney && <span className="tabular-nums">{money(subtotal)}</span>}
           </Button>
         </div>
       }

@@ -105,6 +105,9 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, userFrom(r))
 }
 
+// financial diz se o funcionário pode ver valores (totais de mesa, faturamento). Garçom e cozinha não veem.
+func financial(u User) bool { return u.Role == "admin" || u.Role == "caixa" }
+
 func contains(list []string, v string) bool {
 	for _, x := range list {
 		if x == v {
