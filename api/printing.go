@@ -65,18 +65,30 @@ func (t *ticket) bold(on bool) *ticket {
 	return t.raw(0x1b, 'E', 0)
 }
 
-// size: 0 normal, 1 altura dupla, 2 largura e altura duplas.
+// size: 0 normal, 1 altura dupla, 2 largura e altura duplas, 3 triplo.
 func (t *ticket) size(n int) *ticket {
 	switch n {
 	case 1:
 		return t.raw(0x1d, '!', 0x01)
 	case 2:
 		return t.raw(0x1d, '!', 0x11)
+	case 3:
+		return t.raw(0x1d, '!', 0x22)
 	}
 	return t.raw(0x1d, '!', 0x00)
 }
 
-func (t *ticket) rule() *ticket { return t.line(strings.Repeat("-", t.cols)) }
+// reverse imprime branco sobre preto (faixa do cabeçalho).
+func (t *ticket) reverse(on bool) *ticket {
+	if on {
+		return t.raw(0x1d, 'B', 1)
+	}
+	return t.raw(0x1d, 'B', 0)
+}
+
+func (t *ticket) rule() *ticket { return t.ruleOf('-') }
+
+func (t *ticket) ruleOf(ch rune) *ticket { return t.line(strings.Repeat(string(ch), t.cols)) }
 
 // pair escreve esquerda e direita na mesma linha, completando com espaços.
 func (t *ticket) pair(left, right string) *ticket {
@@ -146,33 +158,44 @@ type ticketItem struct {
 
 func now() string { return time.Now().Format("02/01/2006 15:04") }
 
-// orderTicket é a via de produção: mesa grande, quem tirou e cada item com a observação logo abaixo.
+// orderTicket é a via de produção, no estilo "Destaque" escolhido pelo bar: faixa preta com a área,
+// mesa gigante e hora grande para ler de longe, itens grandes em caixa-alta e a OBS em negrito logo abaixo.
 func orderTicket(paper int, area string, table int, orderID int64, waiter string, items []ticketItem) []byte {
 	t := newTicket(paper)
-	t.align(true).bold(true).line(strings.ToUpper(area)).bold(false)
-	t.size(2).line(fmt.Sprintf("MESA %02d", table)).size(0)
-	t.align(false).rule()
-	t.pair(now(), fmt.Sprintf("Comanda #%d", orderID))
-	t.line("Garçom: " + waiter)
-	t.rule()
+	t.align(false).reverse(true).bold(true)
+	t.line(padRight(" "+strings.ToUpper(area), t.cols))
+	t.reverse(false)
+	t.align(true).size(3).line(fmt.Sprintf("MESA %02d", table)).size(0).bold(false)
+	t.size(1).bold(true).line(time.Now().Format("15:04")).bold(false).size(0)
+	t.line(fmt.Sprintf("%s  ·  Comanda #%d", waiter, orderID))
+	t.align(false).ruleOf('=')
 	total := 0
 	for _, it := range items {
 		total += it.Quantity
-		t.size(1).bold(true)
-		for _, l := range wrap(fmt.Sprintf("%dx %s", it.Quantity, it.Name), t.cols, "    ") {
+		// Letra dupla: cabe metade das colunas por linha.
+		t.size(2).bold(true)
+		for _, l := range wrap(fmt.Sprintf("%d %s", it.Quantity, strings.ToUpper(it.Name)), t.cols/2, "  ") {
 			t.line(l)
 		}
 		t.bold(false).size(0)
 		if it.Notes != "" {
-			for _, l := range wrap("OBS: "+it.Notes, t.cols-4, "     ") {
-				t.line("    " + l)
+			t.size(1).bold(true)
+			for _, l := range wrap("OBS: "+strings.ToUpper(it.Notes), t.cols-2, "     ") {
+				t.line("  " + l)
 			}
+			t.bold(false).size(0)
 		}
-		t.line("")
+		t.rule()
 	}
-	t.rule()
-	t.align(true).line(fmt.Sprintf("%d %s", total, plural(total, "item", "itens")))
+	t.align(true).size(1).bold(true).line(fmt.Sprintf("TOTAL: %d %s", total, plural(total, "ITEM", "ITENS"))).bold(false).size(0)
 	return t.cut()
+}
+
+func padRight(s string, width int) string {
+	if n := utf8.RuneCountInString(s); n < width {
+		return s + strings.Repeat(" ", width-n)
+	}
+	return s
 }
 
 // billTicket é a pré-conta (ou o comprovante de fechamento, quando há forma de pagamento).
