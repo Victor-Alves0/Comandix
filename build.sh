@@ -2,6 +2,8 @@
 # Gera o executável final com o frontend embutido: ./api/comandix-api (Linux) e, se pedir, comandix-api.exe (Windows).
 set -e
 cd "$(dirname "$0")"
+# Clone novo: instala as dependências do frontend na primeira vez.
+[ -d web/node_modules ] || (cd web && npm ci)
 (cd web && npm run build)
 touch api/static/.gitkeep
 cd api

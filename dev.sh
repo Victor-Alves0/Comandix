@@ -3,6 +3,7 @@
 set -e
 cd "$(dirname "$0")"
 mkdir -p api/static && touch api/static/.gitkeep
+[ -d web/node_modules ] || (cd web && npm ci)
 trap 'kill 0' EXIT
 (cd api && go run .) &
 (cd web && npm run dev) &

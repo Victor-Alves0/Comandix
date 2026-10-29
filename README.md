@@ -10,7 +10,7 @@ precisar de internet. Os celulares acessam pela rede Wi-Fi local.
 
 ## Rodando
 
-Requisitos para desenvolver: Go 1.22+ e Node 20+.
+Requisitos para desenvolver: Go 1.27+ e Node 20+.
 
 ```bash
 cd web && npm install && cd ..
