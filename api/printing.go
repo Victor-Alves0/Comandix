@@ -159,7 +159,7 @@ type ticketItem struct {
 func now() string { return time.Now().Format("02/01/2006 15:04") }
 
 // orderTicket é a via de produção, no estilo "Destaque" escolhido pelo bar: faixa preta com a área,
-// mesa gigante e hora grande para ler de longe, itens grandes em caixa-alta e a OBS em negrito logo abaixo.
+// mesa gigante, data e hora para ler de longe, itens em caixa-alta e a OBS em negrito logo abaixo.
 // Sem linha de total: o bar preferiu o cupom terminando no último item.
 func orderTicket(paper int, area string, table int, orderID int64, waiter string, items []ticketItem) []byte {
 	t := newTicket(paper)
@@ -167,16 +167,16 @@ func orderTicket(paper int, area string, table int, orderID int64, waiter string
 	t.line(padRight(" "+strings.ToUpper(area), t.cols))
 	t.reverse(false)
 	t.align(true).size(3).line(fmt.Sprintf("MESA %02d", table)).size(0).bold(false)
-	t.size(1).bold(true).line(time.Now().Format("15:04")).bold(false).size(0)
+	t.size(1).bold(true).line(time.Now().Format("02/01/2006  15:04")).bold(false).size(0)
 	t.line(fmt.Sprintf("%s  ·  Comanda #%d", waiter, orderID))
 	t.align(false).ruleOf('=')
 	for _, it := range items {
-		// Letra dupla: cabe metade das colunas por linha.
-		t.size(2).bold(true)
-		for _, l := range wrap(fmt.Sprintf("%d %s", it.Quantity, strings.ToUpper(it.Name)), t.cols/2, "  ") {
+		// Item em altura dupla, sem negrito: a OBS (em negrito) é o que mais salta aos olhos.
+		t.size(1)
+		for _, l := range wrap(fmt.Sprintf("%d %s", it.Quantity, strings.ToUpper(it.Name)), t.cols, "  ") {
 			t.line(l)
 		}
-		t.bold(false).size(0)
+		t.size(0)
 		if it.Notes != "" {
 			t.size(1).bold(true)
 			for _, l := range wrap("OBS: "+strings.ToUpper(it.Notes), t.cols-2, "     ") {

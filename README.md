@@ -67,8 +67,8 @@ Impressoras térmicas de rede (ESC/POS: Elgin i7/i9, Bematech MP-4200, Epson TM-
 pelo IP em **Gestão → Impressoras** (porta 9100 por padrão; papel de 58 ou 80 mm).
 
 - **Pedidos:** cada produto escolhe em quais impressoras sai, uma ou várias (duas cozinhas, cozinha + bar…).
-  A via de produção (estilo "Destaque") leva a área em faixa preta, a **mesa gigante**, a hora grande, quem tirou,
-  `quantidade PRODUTO` em letra dupla e a
+  A via de produção (estilo "Destaque") leva a área em faixa preta, a **mesa gigante**, data e hora, quem tirou,
+  `quantidade PRODUTO` em altura dupla (sem negrito) e a
   **OBS** de cada item logo abaixo.
 - **Contas:** impressoras marcadas para contas recebem a pré-conta (botão no fechamento) e o comprovante ao
   fechar a mesa.
