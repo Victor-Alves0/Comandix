@@ -160,6 +160,7 @@ func now() string { return time.Now().Format("02/01/2006 15:04") }
 
 // orderTicket é a via de produção, no estilo "Destaque" escolhido pelo bar: faixa preta com a área,
 // mesa gigante e hora grande para ler de longe, itens grandes em caixa-alta e a OBS em negrito logo abaixo.
+// Sem linha de total: o bar preferiu o cupom terminando no último item.
 func orderTicket(paper int, area string, table int, orderID int64, waiter string, items []ticketItem) []byte {
 	t := newTicket(paper)
 	t.align(false).reverse(true).bold(true)
@@ -169,9 +170,7 @@ func orderTicket(paper int, area string, table int, orderID int64, waiter string
 	t.size(1).bold(true).line(time.Now().Format("15:04")).bold(false).size(0)
 	t.line(fmt.Sprintf("%s  ·  Comanda #%d", waiter, orderID))
 	t.align(false).ruleOf('=')
-	total := 0
 	for _, it := range items {
-		total += it.Quantity
 		// Letra dupla: cabe metade das colunas por linha.
 		t.size(2).bold(true)
 		for _, l := range wrap(fmt.Sprintf("%d %s", it.Quantity, strings.ToUpper(it.Name)), t.cols/2, "  ") {
@@ -187,7 +186,6 @@ func orderTicket(paper int, area string, table int, orderID int64, waiter string
 		}
 		t.rule()
 	}
-	t.align(true).size(1).bold(true).line(fmt.Sprintf("TOTAL: %d %s", total, plural(total, "ITEM", "ITENS"))).bold(false).size(0)
 	return t.cut()
 }
 
