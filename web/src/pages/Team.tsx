@@ -1,0 +1,150 @@
+import { Plus, Search, X } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Combobox } from "../components/Combobox";
+import { Alert, Button, Field, Loading, PageHeader, Sheet, Switch, Tag, TextField, cx, stagger, useToast } from "../components/ui";
+import { ROLE_LABEL, api, normalize, type Employee, type Role } from "../lib/api";
+
+const ROLE_TONE: Record<Role, "accent" | "info" | "orange" | "success"> = {
+  admin: "accent",
+  garcom: "info",
+  cozinha: "orange",
+  caixa: "success",
+};
+
+const ROLE_OPTIONS: { value: Role; label: string; detail: string }[] = [
+  { value: "garcom", label: "Garçom", detail: "Abre mesas, lança pedidos e fecha contas" },
+  { value: "caixa", label: "Caixa", detail: "Mesmo acesso do garçom, focado em fechar contas" },
+  { value: "cozinha", label: "Cozinha", detail: "Vê os pedidos e muda o status do preparo" },
+  { value: "admin", label: "Gerente", detail: "Acesso total: equipe, cardápio e salão" },
+];
+
+type Form = { id: number; name: string; username: string; password: string; role: Role; active: boolean };
+const blank: Form = { id: 0, name: "", username: "", password: "", role: "garcom", active: true };
+
+export function Team() {
+  const toast = useToast();
+  const [team, setTeam] = useState<Employee[] | null>(null);
+  const [query, setQuery] = useState("");
+  const [form, setForm] = useState<Form | null>(null);
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(() => api<Employee[]>("/employees").then(setTeam), []);
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (!form) return;
+    const { id, ...body } = form;
+    setSaving(true);
+    try {
+      if (id) await api(`/employees/${id}`, { method: "PUT", body });
+      else await api("/employees", { method: "POST", body });
+      toast(id ? "Funcionário atualizado" : `${form.name.split(" ")[0]} entrou para a equipe`);
+      setForm(null);
+      load();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const edit = (emp?: Employee) => {
+    setError("");
+    setForm(emp ? { id: emp.id, name: emp.name, username: emp.username, password: "", role: emp.role, active: emp.active } : { ...blank });
+  };
+
+  if (!team) return <Loading />;
+  const shown = team.filter((t) => normalize(`${t.name} ${t.username} ${ROLE_LABEL[t.role]}`).includes(normalize(query.trim())));
+
+  return (
+    <>
+      <PageHeader
+        kicker={`${team.filter((t) => t.active).length} ativos`}
+        title="Equipe"
+        action={
+          <Button onClick={() => edit()}>
+            <Plus size={15} /> <span className="hidden sm:inline">Novo funcionário</span>
+          </Button>
+        }
+      />
+
+      <div className="entra mb-8 flex h-12 items-center gap-3 border border-line bg-surface-1 px-3.5 transition-colors focus-within:border-accent" style={stagger(1)}>
+        <Search size={16} className="text-fg-faint" />
+        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar por nome, usuário ou função" className="h-full flex-1 bg-transparent outline-none placeholder:text-fg-faint" />
+        {query && (
+          <button onClick={() => setQuery("")} aria-label="Limpar busca" className="text-fg-faint hover:text-fg">
+            <X size={16} />
+          </button>
+        )}
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {shown.map((emp, i) => (
+          <button key={emp.id} onClick={() => edit(emp)} className={cx("card card-hover entra flex items-center gap-4 p-5 text-left", !emp.active && "opacity-45")} style={stagger(i + 2)}>
+            <span className="flex size-14 shrink-0 items-center justify-center border border-line-strong font-display text-lg font-light tracking-wide uppercase">
+              {emp.name
+                .split(" ")
+                .filter(Boolean)
+                .slice(0, 2)
+                .map((w) => w[0])
+                .join("")}
+            </span>
+            <div className="min-w-0">
+              <p className="truncate">{emp.name}</p>
+              <p className="text-sm text-fg-faint">@{emp.username}</p>
+              <div className="mt-2.5 flex gap-2">
+                <Tag tone={ROLE_TONE[emp.role]}>{ROLE_LABEL[emp.role]}</Tag>
+                {!emp.active && <Tag>Inativo</Tag>}
+              </div>
+            </div>
+          </button>
+        ))}
+      </div>
+
+      <Sheet
+        open={!!form}
+        onClose={() => setForm(null)}
+        kicker="Equipe"
+        title={form?.id ? "Editar" : "Novo funcionário"}
+        footer={
+          <Button size="lg" className="w-full" type="submit" form="employee-form" loading={saving}>
+            Salvar
+          </Button>
+        }
+      >
+        {form && (
+          <form id="employee-form" onSubmit={save} className="space-y-6">
+            <TextField label="Nome completo" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required autoFocus />
+            <TextField label="Usuário" autoCapitalize="none" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} placeholder="ana.souza" required />
+            <Field label="Função" htmlFor="role">
+              <Combobox id="role" options={ROLE_OPTIONS} value={form.role} onChange={(role) => setForm({ ...form, role })} placeholder="Digite para buscar" />
+            </Field>
+            <TextField
+              label={form.id ? "Nova senha" : "Senha"}
+              hint={form.id ? "Deixe em branco para manter a atual" : "Mínimo de 4 caracteres"}
+              type="password"
+              autoComplete="new-password"
+              value={form.password}
+              onChange={(e) => setForm({ ...form, password: e.target.value })}
+              required={!form.id}
+            />
+            {!!form.id && (
+              <div className="flex items-center justify-between border border-line px-4 py-3">
+                <div>
+                  <p className="text-sm">Pode entrar no sistema</p>
+                  <p className="text-xs text-fg-faint">Desativado, perde o acesso na hora.</p>
+                </div>
+                <Switch checked={form.active} onChange={(v) => setForm({ ...form, active: v })} label="Ativo" />
+              </div>
+            )}
+            <Alert>{error}</Alert>
+          </form>
+        )}
+      </Sheet>
+    </>
+  );
+}

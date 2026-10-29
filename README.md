@@ -3,24 +3,47 @@
 Comandas digitais para bar e restaurante. O garçom lança os pedidos pelo celular, no navegador, e pode instalar o site como app na tela inicial.
 
 - **api/**: backend em Go (só `net/http` da stdlib), banco SQLite em arquivo (`comandix.db`), sem CGO
-- **web/**: frontend em Next.js 16 + React 19 + Tailwind 4, visual inspirado no site da FIAP
+- **web/**: frontend em React 19 + Vite + Tailwind 4, visual inspirado no site da FIAP (mesma base do Yaprova)
+
+O build do frontend é embutido no executável Go: no restaurante roda **um programa só**, sem Node e sem
+precisar de internet. Os celulares acessam pela rede Wi-Fi local.
 
 ## Rodando
 
-Requisitos: Go 1.22+ e Node 20+.
+Requisitos para desenvolver: Go 1.22+ e Node 20+.
 
 ```bash
 cd web && npm install && cd ..
-./dev.sh
+./dev.sh        # desenvolvimento: API em :8080 + Vite com recarga instantânea em :5173
+./build.sh      # gera api/comandix-api com o site embutido (./build.sh windows gera também o .exe)
 ```
 
-Abra http://localhost:3000. Na primeira execução o banco é criado com 12 mesas, um cardápio de exemplo e o login **admin / admin123** (troque a senha na tela Equipe).
+Para usar de verdade, rode só o executável gerado:
+
+```bash
+cd api && ./comandix-api     # abre em http://localhost:8080
+```
+
+Na primeira execução o banco é criado com 100 mesas, um cardápio de exemplo e o login **admin / admin123**
+(troque a senha na tela Equipe).
 
 ### No celular
 
-Com o celular na mesma rede Wi-Fi, acesse `http://IP-DO-PC:3000` (descubra o IP com `ip addr`). Para instalar como app:
+Com o celular no mesmo Wi-Fi, acesse `http://IP-DO-PC:8080` (ou `:5173` no modo dev). Para instalar como app:
 - **Android/Chrome**: menu ⋮ → "Instalar app" / "Adicionar à tela inicial"
 - **iPhone/Safari**: Compartilhar → "Adicionar à Tela de Início"
+
+## Mesas
+
+O salão não tem cadastro de mesa por mesa: o gerente define a **quantidade** (padrão 100, até 9999) na tela
+Salão e as mesas são numeradas de 1 até ela. O garçom digita o número na tela inicial e já cai na comanda.
+Não é possível reduzir o salão abaixo de uma mesa que esteja aberta.
+
+## Cardápio e equipe
+
+- Produto **desativado** some na hora da lista dos garçons, e a API recusa lançá-lo mesmo que alguma tela
+  ainda esteja com a lista antiga. Itens já lançados guardam nome e preço do momento do pedido.
+- Funcionário **desativado** perde o acesso na hora: a API confere o cadastro a cada requisição.
 
 ## Funções
 
@@ -43,9 +66,10 @@ Todas as rotas (exceto login) pedem `Authorization: Bearer <token>`.
 | PUT | `/api/employees/{id}` | edita, troca senha, desativa |
 | GET/POST | `/api/products` | lista (`?all=1` inclui inativos) / cria |
 | PUT | `/api/products/{id}` | edita |
-| GET/POST | `/api/tables` | mesas com resumo da comanda aberta / cria |
-| PUT | `/api/tables/{id}` | edita |
-| POST | `/api/tables/{id}/open` | abre comanda (ou devolve a já aberta) |
+| GET/PUT | `/api/settings` | `{table_count}`: quantidade de mesas do salão (PUT só gerente) |
+| GET | `/api/tables` | `{count, open: [...]}`: total de mesas e as que estão em atendimento |
+| GET | `/api/tables/{n}` | mesa `n` com a comanda aberta (ou `order: null`) |
+| POST | `/api/tables/{n}/open` | abre comanda na mesa `n` (ou devolve a já aberta) |
 | GET | `/api/orders/{id}` | comanda com itens e total |
 | POST | `/api/orders/{id}/items` | `{items: [{product_id, quantity, notes}]}` |
 | PATCH | `/api/orders/{id}/items/{itemId}` | `{status}`: pendente, preparando, pronto, entregue, cancelado |
@@ -53,8 +77,7 @@ Todas as rotas (exceto login) pedem `Authorization: Bearer <token>`.
 
 ## Configuração
 
-| Variável | Padrão | Onde |
-|----------|--------|------|
-| `COMANDIX_ADDR` | `:8080` | API |
-| `COMANDIX_DB` | `comandix.db` | API |
-| `API_URL` | `http://localhost:8080` | web: para onde o Next repassa `/api/*`. **É lido no build**, então em produção defina antes de `npm run build`. |
+| Variável | Padrão | Descrição |
+|----------|--------|-----------|
+| `COMANDIX_ADDR` | `:8080` | endereço/porta do servidor |
+| `COMANDIX_DB` | `comandix.db` | arquivo do banco SQLite |

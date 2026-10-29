@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Gera o executável final com o frontend embutido: ./api/comandix-api (Linux) e, se pedir, comandix-api.exe (Windows).
+set -e
+cd "$(dirname "$0")"
+(cd web && npm run build)
+touch api/static/.gitkeep
+cd api
+CGO_ENABLED=0 go build -ldflags="-s -w" -o comandix-api .
+echo "pronto: api/comandix-api"
+if [ "$1" = "windows" ]; then
+  CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags="-s -w" -o comandix-api.exe .
+  echo "pronto: api/comandix-api.exe"
+fi

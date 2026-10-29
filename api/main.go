@@ -34,17 +34,21 @@ func main() {
 	mux.HandleFunc("POST /api/products", s.auth(s.createProduct, "admin"))
 	mux.HandleFunc("PUT /api/products/{id}", s.auth(s.updateProduct, "admin"))
 
+	mux.HandleFunc("GET /api/settings", s.auth(s.getSettings))
+	mux.HandleFunc("PUT /api/settings", s.auth(s.updateSettings, "admin"))
+
 	mux.HandleFunc("GET /api/tables", s.auth(s.listTables))
-	mux.HandleFunc("POST /api/tables", s.auth(s.createTable, "admin"))
-	mux.HandleFunc("PUT /api/tables/{id}", s.auth(s.updateTable, "admin"))
-	mux.HandleFunc("POST /api/tables/{id}/open", s.auth(s.openOrder, "garcom", "caixa"))
+	mux.HandleFunc("GET /api/tables/{number}", s.auth(s.getTable))
+	mux.HandleFunc("POST /api/tables/{number}/open", s.auth(s.openOrder, "garcom", "caixa"))
 
 	mux.HandleFunc("GET /api/orders/{id}", s.auth(s.getOrder))
 	mux.HandleFunc("POST /api/orders/{id}/items", s.auth(s.addItems, "garcom", "caixa"))
 	mux.HandleFunc("PATCH /api/orders/{id}/items/{itemId}", s.auth(s.updateItemStatus))
 	mux.HandleFunc("POST /api/orders/{id}/close", s.auth(s.closeOrder, "garcom", "caixa"))
 
-	log.Printf("Comandix API em %s", addr)
+	mux.Handle("/", spaHandler())
+
+	log.Printf("Comandix em http://localhost%s", addr)
 	log.Fatal(http.ListenAndServe(addr, logRequests(mux)))
 }
 

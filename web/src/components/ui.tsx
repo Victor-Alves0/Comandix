@@ -1,70 +1,152 @@
-"use client";
+import { CircleCheck, TriangleAlert, X } from "lucide-react";
+import { createContext, useCallback, useContext, useEffect, useId, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react";
 
-import { useEffect } from "react";
+export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
-const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
+/** Atraso da animação de entrada em cascata. */
+export const stagger = (i: number) => ({ "--i": i }) as CSSProperties;
 
-type ButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {
-  variant?: "solid" | "outline" | "ghost";
-  block?: boolean;
+// ---- Botão ----
+
+type ButtonProps = ComponentProps<"button"> & {
+  variant?: "primary" | "outline" | "ghost" | "danger";
+  size?: "md" | "lg";
+  loading?: boolean;
 };
 
-// Botões no padrão FIAP: cantos retos, caixa-alta espaçada, contorno ou preenchimento magenta.
-export function Button({ variant = "outline", block, className, ...props }: ButtonProps) {
+const variants = {
+  primary: "bg-accent text-white hover:bg-accent-hover hover:shadow-[0_0_28px_var(--color-accent-glow)]",
+  outline: "border border-accent text-accent hover:bg-accent hover:text-white",
+  ghost: "text-fg-muted hover:text-fg",
+  danger: "border border-line-strong text-fg-muted hover:border-accent hover:text-accent",
+};
+
+export function Button({ variant = "primary", size = "md", loading, className, children, disabled, ...rest }: ButtonProps) {
   return (
     <button
-      {...props}
+      {...rest}
+      disabled={disabled || loading}
+      aria-busy={loading || undefined}
       className={cx(
-        "kicker inline-flex items-center justify-center gap-2 whitespace-nowrap px-5 py-3.5 sm:px-6 text-[0.75rem] transition-colors duration-300",
-        "disabled:opacity-40 disabled:pointer-events-none active:scale-[0.98]",
-        variant === "solid" && "bg-magenta text-ink hover:bg-white",
-        variant === "outline" && "border-2 border-magenta text-magenta hover:bg-magenta hover:text-ink",
-        variant === "ghost" && "text-cadet hover:text-white",
-        block && "w-full",
+        "label inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap transition-[color,background-color,box-shadow,border-color,transform] duration-300 active:scale-[0.98]",
+        "disabled:pointer-events-none disabled:opacity-40",
+        size === "md" ? "h-11 px-5" : "h-14 px-7 text-[0.72rem]",
+        variants[variant],
+        className,
+      )}
+    >
+      {loading && <span className="size-3 animate-spin border-2 border-current border-t-transparent" aria-hidden />}
+      {children}
+    </button>
+  );
+}
+
+export function IconButton({ label, className, ...rest }: ComponentProps<"button"> & { label: string }) {
+  return (
+    <button
+      {...rest}
+      aria-label={label}
+      title={label}
+      className={cx(
+        "inline-flex size-10 shrink-0 items-center justify-center border border-line-strong text-fg-muted transition-colors duration-300 hover:border-accent hover:text-accent active:scale-95",
         className,
       )}
     />
   );
 }
 
-type FieldProps = { label: string; hint?: string; children: React.ReactNode };
+// ---- Campos ----
 
-export function Field({ label, hint, children }: FieldProps) {
+export const fieldBox = "flex h-12 items-center gap-3 border bg-surface-2 px-3.5 transition-colors duration-300";
+
+export function Field({ label, hint, children, htmlFor }: { label: string; hint?: string; children: ReactNode; htmlFor?: string }) {
   return (
-    <label className="block">
-      <span className="kicker text-slate">{label}</span>
-      <div className="mt-2">{children}</div>
-      {hint && <span className="mt-1 block text-xs text-slate">{hint}</span>}
-    </label>
+    <div>
+      <label htmlFor={htmlFor} className="label mb-2 block text-fg-faint">
+        {label}
+      </label>
+      {children}
+      {hint && <p className="mt-1.5 text-xs text-fg-faint">{hint}</p>}
+    </div>
   );
 }
 
-const inputCls =
-  "w-full bg-transparent border-b-2 border-outer px-0 py-2.5 text-lg font-light text-white placeholder:text-outer " +
-  "outline-none transition-colors focus:border-magenta";
-
-export function Input(props: React.InputHTMLAttributes<HTMLInputElement>) {
-  return <input {...props} className={cx(inputCls, props.className)} />;
-}
-
-export function Select(props: React.SelectHTMLAttributes<HTMLSelectElement>) {
-  return <select {...props} className={cx(inputCls, "bg-ink", props.className)} />;
-}
-
-export function PageHeader({ kicker, title, action }: { kicker: string; title: string; action?: React.ReactNode }) {
+export function Input({ className, ...props }: ComponentProps<"input">) {
   return (
-    <header className="rise mb-8 flex items-end justify-between gap-4">
-      <div className="min-w-0">
-        <p className="kicker text-magenta">{kicker}</p>
-        <h1 className="headline mt-2 text-[2.6rem] font-extrabold sm:text-7xl">{title}</h1>
+    <input
+      {...props}
+      className={cx(
+        "h-12 w-full border border-line bg-surface-2 px-3.5 text-fg outline-none transition-colors duration-300 placeholder:text-fg-faint focus:border-accent",
+        className,
+      )}
+    />
+  );
+}
+
+export function TextField({ label, hint, ...props }: ComponentProps<"input"> & { label: string; hint?: string }) {
+  const id = useId();
+  return (
+    <Field label={label} hint={hint} htmlFor={id}>
+      <Input id={id} {...props} />
+    </Field>
+  );
+}
+
+export function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      title={label}
+      onClick={(e) => {
+        e.stopPropagation();
+        onChange(!checked);
+      }}
+      className={cx("relative h-6 w-11 shrink-0 border transition-colors duration-300", checked ? "border-accent bg-accent/20" : "border-line-strong bg-surface-2")}
+    >
+      <span
+        className={cx("absolute top-1 left-1 size-3.5 transition-[transform,background-color] duration-300", checked ? "translate-x-5 bg-accent" : "bg-fg-faint")}
+        style={{ transitionTimingFunction: "var(--ease-out-soft)" }}
+      />
+    </button>
+  );
+}
+
+// ---- Títulos ----
+
+/** Rótulo magenta seguido de linha fina terminando num círculo: motivo gráfico da referência. */
+export function SectionTitle({ children, right }: { children: ReactNode; right?: ReactNode }) {
+  return (
+    <div className="mb-5 flex items-center gap-4">
+      <h2 className="label shrink-0 text-accent">{children}</h2>
+      <span className="relative h-px flex-1 bg-line">
+        <span className="absolute top-1/2 right-0 size-2 -translate-y-1/2 rounded-full border border-line-strong bg-ink" />
+      </span>
+      {right}
+    </div>
+  );
+}
+
+export function PageHeader({ kicker, title, action, children }: { kicker: string; title: ReactNode; action?: ReactNode; children?: ReactNode }) {
+  return (
+    <header className="entra mb-10">
+      <div className="flex items-end justify-between gap-4">
+        <div className="min-w-0">
+          <p className="label text-fg-faint">{kicker}</p>
+          <h1 className="display cursor-after mt-3 text-[2.75rem] sm:text-7xl">{title}</h1>
+        </div>
+        {action}
       </div>
-      {action && <div className="shrink-0">{action}</div>}
+      {children}
     </header>
   );
 }
 
-// No celular abre como folha de baixo para cima; no desktop, como painel central.
-export function Sheet({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: React.ReactNode }) {
+// ---- Folha (bottom sheet no celular, painel lateral no desktop) ----
+
+export function Sheet({ open, onClose, title, kicker, children, footer }: { open: boolean; onClose: () => void; title: string; kicker?: string; children: ReactNode; footer?: ReactNode }) {
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -78,42 +160,121 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
 
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/80 backdrop-blur-sm sm:items-center" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex items-end justify-end sm:items-stretch" role="dialog" aria-modal aria-label={title}>
+      <div className="absolute inset-0 bg-ink/75 backdrop-blur-sm" style={{ animation: "surge .3s ease both" }} onClick={onClose} />
       <div
-        className="rise pb-safe max-h-[92dvh] w-full overflow-y-auto border-t-4 border-magenta bg-gunmetal sm:max-w-lg sm:border-t-0 sm:border-l-4"
-        onClick={(e) => e.stopPropagation()}
+        className="relative flex max-h-[94dvh] w-full flex-col border-t border-accent bg-surface-1 sm:max-h-none sm:max-w-md sm:border-t-0 sm:border-l"
+        style={{ animation: "sobe .45s var(--ease-out-soft) both" }}
       >
-        <div className="flex items-center justify-between px-6 pt-6">
-          <h2 className="headline text-3xl font-extrabold">{title}</h2>
-          <button onClick={onClose} aria-label="Fechar" className="flex size-10 items-center justify-center border-2 border-magenta text-magenta transition-colors hover:bg-magenta hover:text-ink">
-            ✕
-          </button>
+        <div className="flex items-start justify-between gap-4 border-b border-line px-6 pt-6 pb-5">
+          <div>
+            {kicker && <p className="label text-accent">{kicker}</p>}
+            <h2 className="display mt-2 text-3xl">{title}</h2>
+          </div>
+          <IconButton label="Fechar" onClick={onClose}>
+            <X size={18} />
+          </IconButton>
         </div>
-        <div className="p-6">{children}</div>
+        <div className="flex-1 overflow-y-auto px-6 py-6">{children}</div>
+        {footer && <div className="pb-safe border-t border-line bg-surface-1 px-6 py-4">{footer}</div>}
       </div>
     </div>
   );
 }
 
-export function ErrorText({ children }: { children: React.ReactNode }) {
+// ---- Feedback ----
+
+export function Alert({ children }: { children: ReactNode }) {
   if (!children) return null;
-  return <p className="border-l-4 border-magenta bg-magenta/10 px-4 py-3 text-sm text-white">{children}</p>;
+  return (
+    <div role="alert" className="flex items-start gap-3 border-l-2 border-accent bg-accent/10 px-4 py-3 text-sm">
+      <TriangleAlert size={16} className="mt-0.5 shrink-0 text-accent" aria-hidden />
+      <div>{children}</div>
+    </div>
+  );
 }
 
-export function Badge({ children, tone = "slate" }: { children: React.ReactNode; tone?: "magenta" | "cyan" | "mint" | "tangerine" | "lemon" | "slate" }) {
-  const tones = {
-    magenta: "border-magenta text-magenta",
-    cyan: "border-cyan text-cyan",
-    mint: "border-mint text-mint",
-    tangerine: "border-tangerine text-tangerine",
-    lemon: "border-lemon text-lemon",
-    slate: "border-outer text-slate",
-  };
-  return <span className={cx("kicker inline-block border px-2 py-0.5 text-[0.6rem]", tones[tone])}>{children}</span>;
+type Tone = "accent" | "success" | "warning" | "info" | "orange" | "muted";
+const tones: Record<Tone, string> = {
+  accent: "bg-accent/15 text-accent",
+  success: "bg-success/12 text-success",
+  warning: "bg-warning/12 text-warning",
+  info: "bg-info/12 text-info",
+  orange: "bg-orange/12 text-orange",
+  muted: "bg-surface-3 text-fg-faint",
+};
+
+export function Tag({ tone = "muted", children }: { tone?: Tone; children: ReactNode }) {
+  return <span className={cx("label inline-flex items-center gap-1.5 px-2 py-1 text-[0.58rem]", tones[tone])}>{children}</span>;
 }
 
-export function Empty({ children }: { children: React.ReactNode }) {
-  return <p className="border border-dashed border-outer px-6 py-12 text-center text-slate">{children}</p>;
+export function Empty({ icon, title, children }: { icon?: ReactNode; title: string; children?: ReactNode }) {
+  return (
+    <div className="entra flex flex-col items-center border border-dashed border-line px-6 py-14 text-center">
+      {icon && <div className="mb-4 text-fg-faint">{icon}</div>}
+      <p className="label text-fg-muted">{title}</p>
+      {children && <p className="mt-2 max-w-xs text-sm text-fg-faint">{children}</p>}
+    </div>
+  );
 }
 
-export { cx };
+export function Loading() {
+  return (
+    <div className="flex items-center gap-3 py-10" aria-live="polite">
+      <span className="size-4 animate-spin border-2 border-accent border-t-transparent" />
+      <span className="label text-fg-faint">Carregando</span>
+    </div>
+  );
+}
+
+/** Abas com sublinhado magenta. */
+export function Tabs<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: { value: T; label: string; count?: number }[] }) {
+  return (
+    <div role="tablist" className="sem-barra flex gap-6 overflow-x-auto border-b border-line">
+      {options.map((o) => (
+        <button
+          key={o.value}
+          role="tab"
+          aria-selected={value === o.value}
+          onClick={() => onChange(o.value)}
+          className={cx(
+            "label -mb-px flex shrink-0 items-center gap-2 border-b-2 pb-3 transition-colors duration-300",
+            value === o.value ? "border-accent text-fg" : "border-transparent text-fg-faint hover:text-fg-muted",
+          )}
+        >
+          {o.label}
+          {o.count !== undefined && <span className={cx("tabular-nums", value === o.value ? "text-accent" : "")}>{o.count}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// ---- Avisos rápidos ----
+
+type Toast = { id: number; text: string };
+const ToastContext = createContext<(text: string) => void>(() => {});
+
+export function ToastProvider({ children }: { children: ReactNode }) {
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const show = useCallback((text: string) => {
+    const id = Date.now() + Math.random();
+    setToasts((t) => [...t, { id, text }]);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 2800);
+  }, []);
+  return (
+    <ToastContext value={show}>
+      {children}
+      <div className="pointer-events-none fixed inset-x-0 top-20 z-[70] flex flex-col items-center gap-2 px-4" aria-live="polite">
+        {toasts.map((t) => (
+          <div key={t.id} className="flex items-center gap-3 border border-success/40 bg-surface-2 px-4 py-3 text-sm shadow-[0_20px_40px_-12px_rgb(0_0_0/0.8)]" style={{ animation: "entra .4s var(--ease-out-soft) both" }}>
+            <CircleCheck size={16} className="text-success" />
+            {t.text}
+          </div>
+        ))}
+      </div>
+    </ToastContext>
+  );
+}
+
+export const useToast = () => useContext(ToastContext);

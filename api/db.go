@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
+	"fmt"
 	"log"
 
 	"golang.org/x/crypto/bcrypt"
@@ -36,22 +37,16 @@ CREATE TABLE IF NOT EXISTS products (
 	created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE TABLE IF NOT EXISTS tables (
-	id     INTEGER PRIMARY KEY AUTOINCREMENT,
-	number INTEGER NOT NULL UNIQUE,
-	seats  INTEGER NOT NULL DEFAULT 4,
-	active INTEGER NOT NULL DEFAULT 1
-);
-
+-- As mesas não são cadastradas uma a uma: o salão tem N mesas (settings.table_count), numeradas de 1 a N.
 CREATE TABLE IF NOT EXISTS orders (
-	id         INTEGER PRIMARY KEY AUTOINCREMENT,
-	table_id   INTEGER NOT NULL REFERENCES tables(id),
-	waiter_id  INTEGER NOT NULL REFERENCES employees(id),
-	status     TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','closed')),
-	opened_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-	closed_at  DATETIME
+	id           INTEGER PRIMARY KEY AUTOINCREMENT,
+	table_number INTEGER NOT NULL CHECK (table_number > 0),
+	waiter_id    INTEGER NOT NULL REFERENCES employees(id),
+	status       TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','closed')),
+	opened_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	closed_at    DATETIME
 );
-CREATE UNIQUE INDEX IF NOT EXISTS one_open_order_per_table ON orders(table_id) WHERE status = 'open';
+CREATE UNIQUE INDEX IF NOT EXISTS one_open_order_per_table ON orders(table_number) WHERE status = 'open';
 
 CREATE TABLE IF NOT EXISTS order_items (
 	id               INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -74,6 +69,7 @@ func openDB(path string) *sql.DB {
 	}
 	// SQLite só aceita um escritor por vez; uma conexão evita "database is locked".
 	db.SetMaxOpenConns(1)
+	migrate(db)
 	if _, err := db.Exec(schema); err != nil {
 		log.Fatal("schema: ", err)
 	}
@@ -91,9 +87,6 @@ func seed(db *sql.DB) {
 	hash, _ := bcrypt.GenerateFromPassword([]byte("admin123"), bcrypt.DefaultCost)
 	db.Exec(`INSERT INTO employees (name, username, password_hash, role) VALUES ('Administrador', 'admin', ?, 'admin')`, string(hash))
 
-	for i := 1; i <= 12; i++ {
-		db.Exec(`INSERT INTO tables (number, seats) VALUES (?, 4)`, i)
-	}
 	products := []struct {
 		name, desc, cat string
 		price           int
@@ -112,6 +105,33 @@ func seed(db *sql.DB) {
 		db.Exec(`INSERT INTO products (name, description, category, price_cents) VALUES (?, ?, ?, ?)`, p.name, p.desc, p.cat, p.price)
 	}
 	log.Println("banco inicializado — login: admin / admin123")
+}
+
+const defaultTableCount = 100
+
+// migrate converte bancos da primeira versão, que tinham a tabela "tables" com uma linha por mesa.
+// Funcionários e produtos ficam; as comandas antigas eram só de teste e são descartadas.
+func migrate(db *sql.DB) {
+	var n int
+	db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'tables'`).Scan(&n)
+	if n == 0 {
+		return
+	}
+	for _, stmt := range []string{`DROP TABLE IF EXISTS order_items`, `DROP TABLE IF EXISTS orders`, `DROP TABLE tables`} {
+		if _, err := db.Exec(stmt); err != nil {
+			log.Fatal("migração: ", err)
+		}
+	}
+	log.Println("banco migrado: mesas agora são uma quantidade configurável")
+}
+
+func (s *Server) tableCount() int {
+	n := defaultTableCount
+	var v string
+	if s.db.QueryRow(`SELECT value FROM settings WHERE key = 'table_count'`).Scan(&v) == nil {
+		fmt.Sscan(v, &n)
+	}
+	return n
 }
 
 // loadSecret devolve a chave de assinatura dos tokens, gerando e persistindo uma na primeira vez.

@@ -1,10 +1,12 @@
 # Go
 api/comandix-api
+api/comandix-api.exe
 api/*.db
 api/*.db-*
+# Build do frontend embutido na API (gerado por `npm run build` em web/)
+api/static/*
+!api/static/.gitkeep
 
-# Next
+# Web
 web/node_modules
-web/.next
-web/next-env.d.ts
-web/.env*.local
+web/*.tsbuildinfo

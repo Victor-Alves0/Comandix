@@ -4,94 +4,111 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 )
 
+// ---- Salão ----
+
+const maxTables = 9999
+
+type Settings struct {
+	TableCount int `json:"table_count"`
+}
+
+func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, Settings{TableCount: s.tableCount()})
+}
+
+func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request) {
+	var in Settings
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if in.TableCount < 1 || in.TableCount > maxTables {
+		writeErr(w, http.StatusBadRequest, "a quantidade de mesas vai de 1 a 9999")
+		return
+	}
+	var highest int
+	s.db.QueryRow(`SELECT COALESCE(MAX(table_number), 0) FROM orders WHERE status = 'open'`).Scan(&highest)
+	if in.TableCount < highest {
+		writeErr(w, http.StatusConflict, "a mesa "+strconv.Itoa(highest)+" está aberta; feche-a antes de reduzir o salão")
+		return
+	}
+	_, err := s.db.Exec(`INSERT INTO settings (key, value) VALUES ('table_count', ?)
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value`, strconv.Itoa(in.TableCount))
+	if err != nil {
+		serverErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, in)
+}
+
 // ---- Mesas ----
 
-type Table struct {
-	ID     int64 `json:"id"`
-	Number int   `json:"number"`
-	Seats  int   `json:"seats"`
-	Active bool  `json:"active"`
-	// Preenchidos quando a mesa tem comanda aberta.
-	OrderID    *int64  `json:"order_id"`
-	WaiterName *string `json:"waiter_name"`
-	OpenedAt   *string `json:"opened_at"`
-	TotalCents int64   `json:"total_cents"`
-	ItemCount  int     `json:"item_count"`
+// OpenTable resume uma mesa em atendimento; mesas livres não aparecem, só a contagem total.
+type OpenTable struct {
+	Number     int    `json:"number"`
+	OrderID    int64  `json:"order_id"`
+	WaiterID   int64  `json:"waiter_id"`
+	WaiterName string `json:"waiter_name"`
+	OpenedAt   string `json:"opened_at"`
+	TotalCents int64  `json:"total_cents"`
+	ItemCount  int    `json:"item_count"`
+	ReadyCount int    `json:"ready_count"`
 }
 
 func (s *Server) listTables(w http.ResponseWriter, r *http.Request) {
-	q := `
-		SELECT t.id, t.number, t.seats, t.active, o.id, e.name, o.opened_at,
+	rows, err := s.db.Query(`
+		SELECT o.table_number, o.id, o.waiter_id, e.name, o.opened_at,
 		       COALESCE(SUM(CASE WHEN i.status != 'cancelado' THEN i.quantity * i.unit_price_cents END), 0),
-		       COALESCE(SUM(CASE WHEN i.status != 'cancelado' THEN i.quantity END), 0)
-		FROM tables t
-		LEFT JOIN orders o ON o.table_id = t.id AND o.status = 'open'
-		LEFT JOIN employees e ON e.id = o.waiter_id
-		LEFT JOIN order_items i ON i.order_id = o.id`
-	if r.URL.Query().Get("all") != "1" {
-		q += ` WHERE t.active = 1`
-	}
-	rows, err := s.db.Query(q + ` GROUP BY t.id ORDER BY t.number`)
+		       COALESCE(SUM(CASE WHEN i.status != 'cancelado' THEN i.quantity END), 0),
+		       COUNT(CASE WHEN i.status = 'pronto' THEN 1 END)
+		FROM orders o
+		JOIN employees e ON e.id = o.waiter_id
+		LEFT JOIN order_items i ON i.order_id = o.id
+		WHERE o.status = 'open'
+		GROUP BY o.id ORDER BY o.table_number`)
 	if err != nil {
 		serverErr(w, err)
 		return
 	}
 	defer rows.Close()
-	list := []Table{}
+	open := []OpenTable{}
 	for rows.Next() {
-		var t Table
-		rows.Scan(&t.ID, &t.Number, &t.Seats, &t.Active, &t.OrderID, &t.WaiterName, &t.OpenedAt, &t.TotalCents, &t.ItemCount)
-		list = append(list, t)
+		var t OpenTable
+		rows.Scan(&t.Number, &t.OrderID, &t.WaiterID, &t.WaiterName, &t.OpenedAt, &t.TotalCents, &t.ItemCount, &t.ReadyCount)
+		open = append(open, t)
 	}
-	writeJSON(w, http.StatusOK, list)
+	writeJSON(w, http.StatusOK, map[string]any{"count": s.tableCount(), "open": open})
 }
 
-func (s *Server) createTable(w http.ResponseWriter, r *http.Request) {
-	var t Table
-	if !readJSON(w, r, &t) {
-		return
+func (s *Server) tableNumber(w http.ResponseWriter, r *http.Request) (int, bool) {
+	n, err := strconv.Atoi(r.PathValue("number"))
+	if err != nil || n < 1 || n > s.tableCount() {
+		writeErr(w, http.StatusNotFound, "mesa não existe neste salão")
+		return 0, false
 	}
-	if t.Number <= 0 || t.Seats <= 0 {
-		writeErr(w, http.StatusBadRequest, "número e lugares precisam ser maiores que zero")
-		return
-	}
-	res, err := s.db.Exec(`INSERT INTO tables (number, seats) VALUES (?, ?)`, t.Number, t.Seats)
-	if isUnique(err) {
-		writeErr(w, http.StatusConflict, "já existe uma mesa com esse número")
-		return
-	} else if err != nil {
-		serverErr(w, err)
-		return
-	}
-	id, _ := res.LastInsertId()
-	writeJSON(w, http.StatusCreated, map[string]int64{"id": id})
+	return n, true
 }
 
-func (s *Server) updateTable(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(w, r, "id")
+// getTable devolve a mesa com a comanda aberta, se houver.
+func (s *Server) getTable(w http.ResponseWriter, r *http.Request) {
+	n, ok := s.tableNumber(w, r)
 	if !ok {
 		return
 	}
-	var t Table
-	if !readJSON(w, r, &t) {
-		return
+	resp := map[string]any{"number": n, "order": nil}
+	var id int64
+	if err := s.db.QueryRow(`SELECT id FROM orders WHERE table_number = ? AND status = 'open'`, n).Scan(&id); err == nil {
+		o, err := s.loadOrder(id)
+		if err != nil {
+			serverErr(w, err)
+			return
+		}
+		resp["order"] = o
 	}
-	if t.Number <= 0 || t.Seats <= 0 {
-		writeErr(w, http.StatusBadRequest, "número e lugares precisam ser maiores que zero")
-		return
-	}
-	_, err := s.db.Exec(`UPDATE tables SET number = ?, seats = ?, active = ? WHERE id = ?`, t.Number, t.Seats, t.Active, id)
-	if isUnique(err) {
-		writeErr(w, http.StatusConflict, "já existe uma mesa com esse número")
-		return
-	} else if err != nil {
-		serverErr(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
+	writeJSON(w, http.StatusOK, resp)
 }
 
 // ---- Comandas ----
@@ -110,7 +127,6 @@ type OrderItem struct {
 
 type Order struct {
 	ID          int64       `json:"id"`
-	TableID     int64       `json:"table_id"`
 	TableNumber int         `json:"table_number"`
 	WaiterName  string      `json:"waiter_name"`
 	Status      string      `json:"status"`
@@ -122,36 +138,32 @@ type Order struct {
 
 // openOrder abre uma comanda na mesa; se já houver uma aberta, devolve a existente.
 func (s *Server) openOrder(w http.ResponseWriter, r *http.Request) {
-	tableID, ok := pathID(w, r, "id")
+	n, ok := s.tableNumber(w, r)
 	if !ok {
 		return
 	}
 	var existing int64
-	err := s.db.QueryRow(`SELECT id FROM orders WHERE table_id = ? AND status = 'open'`, tableID).Scan(&existing)
-	if err == nil {
-		writeJSON(w, http.StatusOK, map[string]int64{"id": existing})
+	if err := s.db.QueryRow(`SELECT id FROM orders WHERE table_number = ? AND status = 'open'`, n).Scan(&existing); err == nil {
+		o, _ := s.loadOrder(existing)
+		writeJSON(w, http.StatusOK, o)
 		return
 	}
-	var active bool
-	if err := s.db.QueryRow(`SELECT active FROM tables WHERE id = ?`, tableID).Scan(&active); err != nil || !active {
-		writeErr(w, http.StatusNotFound, "mesa não encontrada")
-		return
-	}
-	res, err := s.db.Exec(`INSERT INTO orders (table_id, waiter_id) VALUES (?, ?)`, tableID, userFrom(r).ID)
+	res, err := s.db.Exec(`INSERT INTO orders (table_number, waiter_id) VALUES (?, ?)`, n, userFrom(r).ID)
 	if err != nil {
 		serverErr(w, err)
 		return
 	}
 	id, _ := res.LastInsertId()
-	writeJSON(w, http.StatusCreated, map[string]int64{"id": id})
+	o, _ := s.loadOrder(id)
+	writeJSON(w, http.StatusCreated, o)
 }
 
 func (s *Server) loadOrder(id int64) (*Order, error) {
 	o := &Order{Items: []OrderItem{}}
 	err := s.db.QueryRow(`
-		SELECT o.id, o.table_id, t.number, e.name, o.status, o.opened_at, o.closed_at
-		FROM orders o JOIN tables t ON t.id = o.table_id JOIN employees e ON e.id = o.waiter_id
-		WHERE o.id = ?`, id).Scan(&o.ID, &o.TableID, &o.TableNumber, &o.WaiterName, &o.Status, &o.OpenedAt, &o.ClosedAt)
+		SELECT o.id, o.table_number, e.name, o.status, o.opened_at, o.closed_at
+		FROM orders o JOIN employees e ON e.id = o.waiter_id
+		WHERE o.id = ?`, id).Scan(&o.ID, &o.TableNumber, &o.WaiterName, &o.Status, &o.OpenedAt, &o.ClosedAt)
 	if err != nil {
 		return nil, err
 	}
