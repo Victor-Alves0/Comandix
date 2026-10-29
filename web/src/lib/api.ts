@@ -21,12 +21,22 @@ export type OpenTable = {
   waiter_id: number;
   waiter_name: string;
   opened_at: string;
+  bill_requested_at: string | null;
+  last_item_at: string;
   total_cents?: number; // só chega para gerente e caixa
   item_count: number;
   ready_count: number;
 };
 
-export type Floor = { count: number; open: OpenTable[] };
+export type Floor = { count: number; idle_minutes: number; open: OpenTable[] };
+
+export type TableState = "livre" | "consumo" | "conta" | "ociosa";
+
+/** Conta pedida vence ociosa; ociosa = sem pedido novo há `idle` minutos. */
+export const tableState = (t: OpenTable | undefined, idle: number): TableState =>
+  !t ? "livre" : t.bill_requested_at ? "conta" : minutesSince(t.last_item_at || t.opened_at) >= idle ? "ociosa" : "consumo";
+
+export const STATE_LABEL: Record<TableState, string> = { livre: "Livre", consumo: "Consumo", conta: "Conta", ociosa: "Ociosa" };
 
 export type ItemStatus = "pendente" | "preparando" | "pronto" | "entregue" | "cancelado";
 
@@ -35,12 +45,22 @@ export type OrderItem = {
   product_id: number;
   product_name: string;
   quantity: number;
+  canceled_qty: number;
   unit_price_cents?: number;
   notes: string;
   status: ItemStatus;
   created_by: string;
   created_at: string;
+  cancel_reason?: string;
+  canceled_by?: string;
+  canceled_at?: string;
 };
+
+export type Payment = { method_id: number | null; method_name: string; amount_cents: number };
+
+export type PaymentMethod = { id: number; name: string; kind: "dinheiro" | "outro"; active: boolean; position: number };
+
+export type Settings = { table_count: number; service_percent: number; idle_minutes: number };
 
 export type Order = {
   id: number;
@@ -49,8 +69,14 @@ export type Order = {
   status: "open" | "closed";
   opened_at: string;
   closed_at: string | null;
-  payment_method: PaymentMethod | null;
+  closed_by?: string;
+  payment_method: string | null;
+  bill_requested_at: string | null;
+  subtotal_cents?: number;
+  discount_cents?: number;
+  service_cents?: number;
   total_cents?: number;
+  payments?: Payment[];
   items: OrderItem[];
 };
 
@@ -67,14 +93,15 @@ export type ActiveItem = {
   created_at: string;
 };
 
-export type PaymentMethod = "dinheiro" | "pix" | "credito" | "debito";
+// Contas fechadas antes das formas de pagamento configuráveis guardavam só a chave.
 export const PAYMENT_LABEL: Record<string, string> = { dinheiro: "Dinheiro", pix: "Pix", credito: "Crédito", debito: "Débito", outro: "Outro" };
+export const paymentLabel = (k: string | null) => (k ? (PAYMENT_LABEL[k] ?? k) : "");
 
 export type ClosedOrder = {
   id: number;
   table_number: number;
   waiter_name: string;
-  payment_method: PaymentMethod | null;
+  payment_method: string | null;
   opened_at: string;
   closed_at: string;
   total_cents: number;

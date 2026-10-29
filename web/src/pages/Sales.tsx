@@ -2,7 +2,7 @@ import { ChartColumn } from "lucide-react";
 import { useEffect, useState } from "react";
 import { PRESETS, PeriodPicker, rangeQuery, shortDate, type Range } from "../components/Period";
 import { Alert, Empty, Loading, PageHeader, SectionTitle, cx, stagger } from "../components/ui";
-import { PAYMENT_LABEL, api, money, type Bucket, type Sales as SalesData } from "../lib/api";
+import { api, paymentLabel, money, type Bucket, type Sales as SalesData } from "../lib/api";
 
 export function Sales() {
   const [range, setRange] = useState<Range>(PRESETS[0].range());
@@ -67,7 +67,7 @@ export function Sales() {
               </section>
               <section className="entra" style={stagger(4)}>
                 <SectionTitle>Por forma de pagamento</SectionTitle>
-                <Ranking rows={data.by_payment.map((b) => ({ ...b, key: PAYMENT_LABEL[b.key] ?? b.key }))} detail={(b) => `${b.count} ${b.count === 1 ? "conta" : "contas"}`} share={data.total_cents} />
+                <Ranking rows={data.by_payment.map((b) => ({ ...b, key: paymentLabel(b.key) }))} detail={(b) => `${b.count} ${b.count === 1 ? "conta" : "contas"}`} share={data.total_cents} />
               </section>
             </div>
           </div>

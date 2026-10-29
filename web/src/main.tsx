@@ -12,6 +12,7 @@ import { Kitchen } from "./pages/Kitchen";
 import { Login } from "./pages/Login";
 import { Menu } from "./pages/Menu";
 import { Orders } from "./pages/Orders";
+import { Payments } from "./pages/Payments";
 import { Printers } from "./pages/Printers";
 import { Sales } from "./pages/Sales";
 import { Settings } from "./pages/Settings";
@@ -36,6 +37,7 @@ const router = createBrowserRouter([
       { path: "gestao/produtos", element: only(["admin"], <Menu />) },
       { path: "gestao/funcionarios", element: only(["admin"], <Team />) },
       { path: "gestao/impressoras", element: only(["admin"], <Printers />) },
+      { path: "gestao/pagamentos", element: only(["admin"], <Payments />) },
       { path: "gestao/salao", element: only(["admin"], <Settings />) },
       // Relatórios
       { path: "relatorios/vendas", element: only(["admin"], <Sales />) },

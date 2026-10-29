@@ -2,7 +2,7 @@ import { ChevronDown, History, Search, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { PRESETS, PeriodPicker, rangeQuery, shortDate, type Range } from "../components/Period";
 import { Alert, Empty, Loading, PageHeader, Tag, cx } from "../components/ui";
-import { PAYMENT_LABEL, api, clock, isoDay, money, normalize, pad, parseDate, type ClosedOrder, type Order } from "../lib/api";
+import { api, paymentLabel, clock, isoDay, money, normalize, pad, parseDate, type ClosedOrder, type Order } from "../lib/api";
 
 export function HistoryPage() {
   const [range, setRange] = useState<Range>(PRESETS[0].range());
@@ -72,7 +72,7 @@ export function HistoryPage() {
                       {o.waiter_name}
                       <span className="text-fg-faint sm:hidden"> · {clock(o.closed_at)}</span>
                     </span>
-                    <span className="hidden sm:block">{o.payment_method && <Tag>{PAYMENT_LABEL[o.payment_method]}</Tag>}</span>
+                    <span className="hidden sm:block">{o.payment_method && <Tag>{paymentLabel(o.payment_method)}</Tag>}</span>
                     <span className="text-right font-display tabular-nums">{money(o.total_cents)}</span>
                     <ChevronDown size={16} className={cx("text-fg-faint transition-transform duration-300", isOpen && "rotate-180 text-accent")} />
                   </button>
@@ -82,19 +82,24 @@ export function HistoryPage() {
                         <Loading />
                       ) : (
                         <ul className="space-y-1.5 text-sm">
-                          {detail[o.id].items.map((it) => (
-                            <li key={it.id} className={cx("flex justify-between gap-4", it.status === "cancelado" && "text-fg-faint line-through")}>
-                              <span>
-                                <span className="text-fg-faint tabular-nums">{it.quantity}×</span> {it.product_name}
-                                {it.notes && <span className="text-orange"> · {it.notes}</span>}
-                              </span>
-                              <span className="tabular-nums">{money(it.quantity * (it.unit_price_cents ?? 0))}</span>
-                            </li>
-                          ))}
+                          {detail[o.id].items.map((it) => {
+                            const q = it.quantity - it.canceled_qty;
+                            return (
+                              <li key={it.id} className={cx("flex justify-between gap-4", q === 0 && "text-fg-faint line-through")}>
+                                <span>
+                                  <span className="text-fg-faint tabular-nums">{q || it.quantity}×</span> {it.product_name}
+                                  {it.notes && <span className="text-orange"> · {it.notes}</span>}
+                                  {it.canceled_qty > 0 && q > 0 && <span className="text-accent"> · {it.canceled_qty} cancelado</span>}
+                                </span>
+                                <span className="tabular-nums">{money(q * (it.unit_price_cents ?? 0))}</span>
+                              </li>
+                            );
+                          })}
                         </ul>
                       )}
+                      {detail[o.id] && <Breakdown o={detail[o.id]} />}
                       <p className="mt-3 text-xs text-fg-faint">
-                        Aberta às {clock(o.opened_at)} · fechada às {clock(o.closed_at)} · {o.item_count} itens
+                        Aberta às {clock(o.opened_at)} · fechada às {clock(o.closed_at)}{detail[o.id]?.closed_by ? ` por ${detail[o.id].closed_by}` : ""} · {o.item_count} itens
                       </p>
                     </div>
                   )}
@@ -105,5 +110,27 @@ export function HistoryPage() {
         </>
       )}
     </>
+  );
+}
+
+/** Desconto, serviço e como a conta foi paga. */
+function Breakdown({ o }: { o: Order }) {
+  const rows: [string, string, string?][] = [];
+  if (o.discount_cents || o.service_cents) {
+    rows.push(["Subtotal", money(o.subtotal_cents ?? 0)]);
+    if (o.discount_cents) rows.push(["Desconto", "− " + money(o.discount_cents), "text-accent"]);
+    if (o.service_cents) rows.push(["Serviço", money(o.service_cents)]);
+  }
+  for (const p of o.payments ?? []) rows.push([p.method_name, money(p.amount_cents), "text-fg"]);
+  if (!rows.length) return null;
+  return (
+    <dl className="mt-3 space-y-1 border-t border-line pt-3 text-sm">
+      {rows.map(([k, v, tone]) => (
+        <div key={k} className="flex justify-between gap-4 text-fg-muted">
+          <dt>{k}</dt>
+          <dd className={cx("tabular-nums", tone)}>{v}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }

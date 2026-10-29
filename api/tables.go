@@ -13,16 +13,26 @@ import (
 const maxTables = 9999
 
 type Settings struct {
-	TableCount int `json:"table_count"`
+	TableCount     int `json:"table_count"`
+	ServicePercent int `json:"service_percent"` // taxa de serviço sugerida no fechamento (0 desliga)
+	IdleMinutes    int `json:"idle_minutes"`    // mesa sem pedido novo há esse tempo fica "Ociosa"
+}
+
+func (s *Server) settings() Settings {
+	return Settings{TableCount: s.tableCount(), ServicePercent: s.settingInt("service_percent", 10), IdleMinutes: s.settingInt("idle_minutes", 40)}
 }
 
 func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, Settings{TableCount: s.tableCount()})
+	writeJSON(w, http.StatusOK, s.settings())
 }
 
 func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request) {
 	var in Settings
 	if !readJSON(w, r, &in) {
+		return
+	}
+	if in.ServicePercent < 0 || in.ServicePercent > 30 || in.IdleMinutes < 5 || in.IdleMinutes > 600 {
+		writeErr(w, http.StatusBadRequest, "taxa de serviço vai de 0 a 30% e o tempo de mesa ociosa de 5 a 600 minutos")
 		return
 	}
 	if in.TableCount < 1 || in.TableCount > maxTables {
@@ -35,33 +45,38 @@ func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "a mesa "+strconv.Itoa(highest)+" está aberta; feche-a antes de reduzir o salão")
 		return
 	}
-	if err := s.setSetting("table_count", in.TableCount); err != nil {
-		serverErr(w, err)
-		return
+	for key, v := range map[string]int{"table_count": in.TableCount, "service_percent": in.ServicePercent, "idle_minutes": in.IdleMinutes} {
+		if err := s.setSetting(key, v); err != nil {
+			serverErr(w, err)
+			return
+		}
 	}
-	writeJSON(w, http.StatusOK, in)
+	writeJSON(w, http.StatusOK, s.settings())
 }
 
 // ---- Mesas ----
 
 // OpenTable resume uma mesa em atendimento; mesas livres não aparecem, só a contagem total.
 type OpenTable struct {
-	Number     int    `json:"number"`
-	OrderID    int64  `json:"order_id"`
-	WaiterID   int64  `json:"waiter_id"`
-	WaiterName string `json:"waiter_name"`
-	OpenedAt   string `json:"opened_at"`
-	TotalCents *int64 `json:"total_cents,omitempty"` // só para gerente e caixa
-	ItemCount  int    `json:"item_count"`
-	ReadyCount int    `json:"ready_count"`
+	Number          int     `json:"number"`
+	OrderID         int64   `json:"order_id"`
+	WaiterID        int64   `json:"waiter_id"`
+	WaiterName      string  `json:"waiter_name"`
+	OpenedAt        string  `json:"opened_at"`
+	BillRequestedAt *string `json:"bill_requested_at"`
+	LastItemAt      string  `json:"last_item_at"`
+	TotalCents      *int64  `json:"total_cents,omitempty"` // só para gerente e caixa
+	ItemCount       int     `json:"item_count"`
+	ReadyCount      int     `json:"ready_count"`
 }
 
 func (s *Server) listTables(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.db.Query(`
-		SELECT o.table_number, o.id, o.waiter_id, e.name, o.opened_at,
-		       COALESCE(SUM(CASE WHEN i.status != 'cancelado' THEN i.quantity * i.unit_price_cents END), 0),
-		       COALESCE(SUM(CASE WHEN i.status != 'cancelado' THEN i.quantity END), 0),
-		       COUNT(CASE WHEN i.status = 'pronto' THEN 1 END)
+		SELECT o.table_number, o.id, o.waiter_id, e.name, o.opened_at, o.bill_requested_at,
+		       COALESCE(SUM((i.quantity - i.canceled_qty) * i.unit_price_cents), 0),
+		       COALESCE(SUM(i.quantity - i.canceled_qty), 0),
+		       COUNT(CASE WHEN i.status = 'pronto' THEN 1 END),
+		       COALESCE(MAX(i.created_at), o.opened_at)
 		FROM orders o
 		JOIN employees e ON e.id = o.waiter_id
 		LEFT JOIN order_items i ON i.order_id = o.id
@@ -77,13 +92,13 @@ func (s *Server) listTables(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var t OpenTable
 		var total int64
-		rows.Scan(&t.Number, &t.OrderID, &t.WaiterID, &t.WaiterName, &t.OpenedAt, &total, &t.ItemCount, &t.ReadyCount)
+		rows.Scan(&t.Number, &t.OrderID, &t.WaiterID, &t.WaiterName, &t.OpenedAt, &t.BillRequestedAt, &total, &t.ItemCount, &t.ReadyCount, &t.LastItemAt)
 		if showMoney {
 			t.TotalCents = &total
 		}
 		open = append(open, t)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"count": s.tableCount(), "open": open})
+	writeJSON(w, http.StatusOK, map[string]any{"count": s.tableCount(), "idle_minutes": s.settingInt("idle_minutes", 40), "open": open})
 }
 
 func (s *Server) tableNumber(w http.ResponseWriter, r *http.Request) (int, bool) {
@@ -117,27 +132,43 @@ func (s *Server) getTable(w http.ResponseWriter, r *http.Request) {
 // ---- Comandas ----
 
 type OrderItem struct {
-	ID             int64  `json:"id"`
-	ProductID      int64  `json:"product_id"`
-	ProductName    string `json:"product_name"`
-	Quantity       int    `json:"quantity"`
-	UnitPriceCents *int64 `json:"unit_price_cents,omitempty"`
-	Notes          string `json:"notes"`
-	Status         string `json:"status"`
-	CreatedBy      string `json:"created_by"`
-	CreatedAt      string `json:"created_at"`
+	ID             int64   `json:"id"`
+	ProductID      int64   `json:"product_id"`
+	ProductName    string  `json:"product_name"`
+	Quantity       int     `json:"quantity"`     // quantidade lançada
+	CanceledQty    int     `json:"canceled_qty"` // quanto disso foi cancelado
+	UnitPriceCents *int64  `json:"unit_price_cents,omitempty"`
+	Notes          string  `json:"notes"`
+	Status         string  `json:"status"`
+	CreatedBy      string  `json:"created_by"`
+	CreatedAt      string  `json:"created_at"`
+	CancelReason   string  `json:"cancel_reason,omitempty"`
+	CanceledBy     *string `json:"canceled_by,omitempty"`
+	CanceledAt     *string `json:"canceled_at,omitempty"`
+}
+
+type Payment struct {
+	MethodID    *int64 `json:"method_id"`
+	MethodName  string `json:"method_name"`
+	AmountCents int64  `json:"amount_cents"`
 }
 
 type Order struct {
-	ID          int64       `json:"id"`
-	TableNumber int         `json:"table_number"`
-	WaiterName  string      `json:"waiter_name"`
-	Status      string      `json:"status"`
-	OpenedAt    string      `json:"opened_at"`
-	ClosedAt    *string     `json:"closed_at"`
-	Payment     *string     `json:"payment_method"`
-	TotalCents  *int64      `json:"total_cents,omitempty"`
-	Items       []OrderItem `json:"items"`
+	ID              int64       `json:"id"`
+	TableNumber     int         `json:"table_number"`
+	WaiterName      string      `json:"waiter_name"`
+	Status          string      `json:"status"`
+	OpenedAt        string      `json:"opened_at"`
+	ClosedAt        *string     `json:"closed_at"`
+	ClosedBy        *string     `json:"closed_by,omitempty"`
+	Payment         *string     `json:"payment_method"`
+	BillRequestedAt *string     `json:"bill_requested_at"`
+	SubtotalCents   *int64      `json:"subtotal_cents,omitempty"`
+	DiscountCents   *int64      `json:"discount_cents,omitempty"`
+	ServiceCents    *int64      `json:"service_cents,omitempty"`
+	TotalCents      *int64      `json:"total_cents,omitempty"`
+	Payments        []Payment   `json:"payments,omitempty"`
+	Items           []OrderItem `json:"items"`
 }
 
 // redact tira os valores da comanda para quem não lida com dinheiro (garçom e cozinha).
@@ -145,7 +176,7 @@ func redact(o *Order, u User) *Order {
 	if o == nil || financial(u) {
 		return o
 	}
-	o.TotalCents = nil
+	o.TotalCents, o.SubtotalCents, o.DiscountCents, o.ServiceCents, o.Payments = nil, nil, nil, nil, nil
 	for i := range o.Items {
 		o.Items[i].UnitPriceCents = nil
 	}
@@ -183,32 +214,47 @@ func (s *Server) openOrder(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) loadOrder(id int64) (*Order, error) {
-	var total int64
-	o := &Order{Items: []OrderItem{}, TotalCents: &total}
+	var subtotal, discount, service int64
+	o := &Order{Items: []OrderItem{}, SubtotalCents: &subtotal, DiscountCents: &discount, ServiceCents: &service}
 	err := s.db.QueryRow(`
-		SELECT o.id, o.table_number, e.name, o.status, o.opened_at, o.closed_at, o.payment_method
-		FROM orders o JOIN employees e ON e.id = o.waiter_id
-		WHERE o.id = ?`, id).Scan(&o.ID, &o.TableNumber, &o.WaiterName, &o.Status, &o.OpenedAt, &o.ClosedAt, &o.Payment)
+		SELECT o.id, o.table_number, e.name, o.status, o.opened_at, o.closed_at, c.name, o.payment_method,
+		       o.bill_requested_at, o.discount_cents, o.service_cents
+		FROM orders o JOIN employees e ON e.id = o.waiter_id LEFT JOIN employees c ON c.id = o.closed_by
+		WHERE o.id = ?`, id).Scan(&o.ID, &o.TableNumber, &o.WaiterName, &o.Status, &o.OpenedAt, &o.ClosedAt, &o.ClosedBy,
+		&o.Payment, &o.BillRequestedAt, &discount, &service)
 	if err != nil {
 		return nil, err
 	}
 	rows, err := s.db.Query(`
-		SELECT i.id, i.product_id, i.product_name, i.quantity, i.unit_price_cents, i.notes, i.status, e.name, i.created_at
-		FROM order_items i JOIN employees e ON e.id = i.created_by
+		SELECT i.id, i.product_id, i.product_name, i.quantity, i.canceled_qty, i.unit_price_cents, i.notes, i.status,
+		       e.name, i.created_at, i.cancel_reason, c.name, i.canceled_at
+		FROM order_items i JOIN employees e ON e.id = i.created_by LEFT JOIN employees c ON c.id = i.canceled_by
 		WHERE i.order_id = ? ORDER BY i.id`, id)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	for rows.Next() {
 		var it OrderItem
 		var price int64
-		rows.Scan(&it.ID, &it.ProductID, &it.ProductName, &it.Quantity, &price, &it.Notes, &it.Status, &it.CreatedBy, &it.CreatedAt)
+		rows.Scan(&it.ID, &it.ProductID, &it.ProductName, &it.Quantity, &it.CanceledQty, &price, &it.Notes, &it.Status,
+			&it.CreatedBy, &it.CreatedAt, &it.CancelReason, &it.CanceledBy, &it.CanceledAt)
 		it.UnitPriceCents = &price
-		if it.Status != "cancelado" {
-			total += int64(it.Quantity) * price
-		}
+		subtotal += int64(it.Quantity-it.CanceledQty) * price
 		o.Items = append(o.Items, it)
+	}
+	rows.Close()
+	total := subtotal - discount + service
+	o.TotalCents = &total
+
+	pays, err := s.db.Query(`SELECT method_id, method_name, amount_cents FROM order_payments WHERE order_id = ? ORDER BY id`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer pays.Close()
+	for pays.Next() {
+		var p Payment
+		pays.Scan(&p.MethodID, &p.MethodName, &p.AmountCents)
+		o.Payments = append(o.Payments, p)
 	}
 	return o, nil
 }
@@ -285,6 +331,7 @@ func (s *Server) addItems(w http.ResponseWriter, r *http.Request) {
 		itemID, _ := res.LastInsertId()
 		itemIDs = append(itemIDs, itemID)
 	}
+	tx.Exec(`UPDATE orders SET bill_requested_at = NULL WHERE id = ?`, id)
 	if err := tx.Commit(); err != nil {
 		serverErr(w, err)
 		return
@@ -299,7 +346,7 @@ func (s *Server) addItems(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{"order": redact(o, userFrom(r)), "prints": prints})
 }
 
-var itemStatuses = []string{"pendente", "preparando", "pronto", "entregue", "cancelado"}
+var itemStatuses = []string{"pendente", "preparando", "pronto", "entregue"}
 
 func (s *Server) updateItemStatus(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r, "id")
@@ -320,7 +367,7 @@ func (s *Server) updateItemStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := s.db.Exec(`
 		UPDATE order_items SET status = ?
-		WHERE id = ? AND order_id = ? AND order_id IN (SELECT id FROM orders WHERE status = 'open')`,
+		WHERE id = ? AND order_id = ? AND status != 'cancelado' AND order_id IN (SELECT id FROM orders WHERE status = 'open')`,
 		in.Status, itemID, id)
 	if err != nil {
 		serverErr(w, err)
@@ -331,40 +378,4 @@ func (s *Server) updateItemStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.sendOrder(w, r, http.StatusOK, id)
-}
-
-var paymentMethods = []string{"dinheiro", "pix", "credito", "debito"}
-
-func (s *Server) closeOrder(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(w, r, "id")
-	if !ok {
-		return
-	}
-	var in struct {
-		PaymentMethod string `json:"payment_method"`
-	}
-	if !readJSON(w, r, &in) {
-		return
-	}
-	if !contains(paymentMethods, in.PaymentMethod) {
-		writeErr(w, http.StatusBadRequest, "escolha a forma de pagamento")
-		return
-	}
-	res, err := s.db.Exec(`UPDATE orders SET status = 'closed', closed_at = CURRENT_TIMESTAMP, closed_by = ?, payment_method = ?
-		WHERE id = ? AND status = 'open'`, userFrom(r).ID, in.PaymentMethod, id)
-	if err != nil {
-		serverErr(w, err)
-		return
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		writeErr(w, http.StatusConflict, "comanda já está fechada")
-		return
-	}
-	prints := s.printBill(id, in.PaymentMethod, userFrom(r))
-	o, err := s.loadOrder(id)
-	if err != nil {
-		serverErr(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"order": o, "prints": prints})
 }

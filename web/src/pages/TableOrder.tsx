@@ -1,8 +1,24 @@
-import { ArrowLeft, Banknote, Check, CreditCard, Minus, Plus, Printer, QrCode, Receipt, RotateCcw, Search, X } from "lucide-react";
+import { ArrowLeft, ArrowRightLeft, Ban, Banknote, BellRing, Check, Minus, Plus, Printer, Receipt, RotateCcw, Search, Trash2, Wallet, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { Alert, Button, Empty, IconButton, Loading, Sheet, Tag, cx, stagger, useToast } from "../components/ui";
-import { api, isFinancial, money, normalize, pad, since, type ItemStatus, type Order, type PaymentMethod, type PrintResult, type Product } from "../lib/api";
+import { Alert, Button, Empty, IconButton, Loading, Sheet, Switch, Tag, cx, stagger, useToast } from "../components/ui";
+import {
+  api,
+  clock,
+  isFinancial,
+  money,
+  normalize,
+  pad,
+  parseDate,
+  since,
+  type ItemStatus,
+  type Order,
+  type OrderItem,
+  type PaymentMethod,
+  type PrintResult,
+  type Product,
+  type Settings,
+} from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { usePolling } from "../lib/usePolling";
 
@@ -14,7 +30,13 @@ const STATUS: Record<ItemStatus, { tone: "warning" | "info" | "success" | "muted
   cancelado: { tone: "accent", label: "Cancelado" },
 };
 
-type TableState = { number: number; order: Order | null };
+type TableData = { number: number; order: Order | null };
+
+const left = (i: OrderItem) => i.quantity - i.canceled_qty;
+
+/** "12,50" ou "12.50" → centavos. */
+const cents = (s: string) => Math.round(parseFloat(s.replace(/\./g, "").replace(",", ".")) * 100) || 0;
+const typed = (c: number) => (c / 100).toFixed(2).replace(".", ",");
 
 export function TableOrder() {
   const { number } = useParams();
@@ -22,27 +44,25 @@ export function TableOrder() {
   const toast = useToast();
   const { user } = useAuth();
   const canOrder = user?.role !== "cozinha";
-  // Valores e fechamento de conta ficam com gerente e caixa; o garçom só lança e acompanha.
+  // Valores, cancelamento e recebimento ficam com gerente e caixa; o garçom lança, pede a conta e acompanha.
   const showMoney = isFinancial(user);
-  const [payment, setPayment] = useState<PaymentMethod | null>(null);
   // Impressões que falharam no último envio: o pedido já está salvo, falta só o papel.
   const [failed, setFailed] = useState<PrintResult[]>([]);
-  const [received, setReceived] = useState("");
 
-  const { data, setData, error, refresh } = usePolling(() => api<TableState>(`/tables/${number}`));
-  const [adding, setAdding] = useState(false);
-  const [closing, setClosing] = useState(false);
+  const { data, setData, error, refresh } = usePolling(() => api<TableData>(`/tables/${number}`));
+  const [sheet, setSheet] = useState<"add" | "receive" | "transfer" | null>(null);
+  const [detail, setDetail] = useState<number | null>(null);
   const [actionError, setActionError] = useState("");
   const [busy, setBusy] = useState(false);
   const order = data?.order ?? null;
+  const setOrder = (o: Order) => setData({ number: Number(number), order: o });
 
   async function openTable() {
     setBusy(true);
     setActionError("");
     try {
-      const o = await api<Order>(`/tables/${number}/open`, { method: "POST" });
-      setData({ number: Number(number), order: o });
-      setAdding(true);
+      setOrder(await api<Order>(`/tables/${number}/open`, { method: "POST" }));
+      setSheet("add");
     } catch (e) {
       setActionError((e as Error).message);
     } finally {
@@ -53,23 +73,23 @@ export function TableOrder() {
   async function setStatus(itemId: number, status: ItemStatus) {
     if (!order) return;
     try {
-      const o = await api<Order>(`/orders/${order.id}/items/${itemId}`, { method: "PATCH", body: { status } });
-      setData({ number: Number(number), order: o });
+      setOrder(await api<Order>(`/orders/${order.id}/items/${itemId}`, { method: "PATCH", body: { status } }));
     } catch (e) {
       setActionError((e as Error).message);
     }
   }
 
-  async function closeOrder() {
-    if (!order || !payment) return;
+  async function requestBill() {
+    if (!order) return;
     setBusy(true);
     try {
-      const res = await api<{ prints: PrintResult[] }>(`/orders/${order.id}/close`, { method: "POST", body: { payment_method: payment } });
-      toast(`Mesa ${number} fechada · ${money(order.total_cents ?? 0)}`);
+      const res = await api<{ order: Order; prints: PrintResult[] }>(`/orders/${order.id}/request-bill`, { method: "POST" });
+      setOrder(res.order);
+      toast(`Mesa ${pad(Number(number))} pediu a conta`);
       announcePrints(res.prints);
-      navigate("/");
     } catch (e) {
       setActionError((e as Error).message);
+    } finally {
       setBusy(false);
     }
   }
@@ -97,7 +117,10 @@ export function TableOrder() {
 
   if (!data) return error ? <Alert>{error}</Alert> : <Loading />;
 
-  const live = order?.items.filter((i) => i.status !== "cancelado") ?? [];
+  const live = order?.items.filter((i) => left(i) > 0) ?? [];
+  const units = live.reduce((s, i) => s + left(i), 0);
+  const lastAt = order?.items.reduce((m, i) => (i.created_at > m ? i.created_at : m), order.opened_at);
+  const item = order?.items.find((i) => i.id === detail);
 
   return (
     <>
@@ -105,25 +128,35 @@ export function TableOrder() {
         <ArrowLeft size={14} /> Mesas
       </Link>
 
-      <header className="entra mt-6 mb-10 flex flex-wrap items-end justify-between gap-6">
+      <header className="entra mt-6 mb-8 flex flex-wrap items-end justify-between gap-6">
         <div>
           <p className="label flex items-center gap-2 text-fg-faint">
-            <span className={cx("size-1.5 rounded-full", order ? "bg-accent" : "bg-success")} />
-            {order ? `Aberta há ${since(order.opened_at)} · ${order.waiter_name}` : "Livre"}
+            <span className={cx("size-1.5 rounded-full", !order ? "bg-success" : order.bill_requested_at ? "bg-warning" : "bg-accent")} />
+            {!order ? "Livre" : order.bill_requested_at ? `Conta pedida há ${since(order.bill_requested_at)}` : `Em consumo · ${order.waiter_name}`}
           </p>
           <h1 className="display mt-3 text-7xl sm:text-9xl">
             <span className="text-fg-faint">Mesa </span>
-            <span className={order ? "text-accent" : "text-fg"}>{pad(data.number)}</span>
+            <span className={!order ? "text-fg" : order.bill_requested_at ? "text-warning" : "text-accent"}>{pad(data.number)}</span>
           </h1>
         </div>
         {order && (
           <div className="text-right">
             <p className="label text-fg-faint">{showMoney ? "Total" : "Itens"}</p>
-            <p className="mt-2 font-display text-4xl font-light tabular-nums sm:text-5xl">{showMoney ? money(order.total_cents ?? 0) : live.reduce((s, i) => s + i.quantity, 0)}</p>
-            {showMoney && <p className="mt-1 text-xs text-fg-faint">{live.reduce((s, i) => s + i.quantity, 0)} itens</p>}
+            <p className="mt-2 font-display text-4xl font-light tabular-nums sm:text-5xl">{showMoney ? money(order.total_cents ?? 0) : units}</p>
+            {showMoney && <p className="mt-1 text-xs text-fg-faint">{units} itens</p>}
           </div>
         )}
       </header>
+
+      {/* Dados da comanda, como no caixa: quem abriu, quando, há quanto tempo sem pedido e quando pediu a conta. */}
+      {order && (
+        <dl className="entra mb-8 grid grid-cols-2 border border-line bg-surface-0/60 sm:grid-cols-4" style={stagger(1)}>
+          <Info label="Comanda" value={`#${order.id}`} detail={order.waiter_name} />
+          <Info label="Abertura" value={clock(order.opened_at)} detail={`há ${since(order.opened_at)}`} />
+          <Info label="Último pedido" value={lastAt ? clock(lastAt) : "—"} detail={lastAt && lastAt !== order.opened_at ? `há ${since(lastAt)}` : "nenhum ainda"} />
+          <Info label="Conta pedida" value={order.bill_requested_at ? clock(order.bill_requested_at) : "—"} detail={order.bill_requested_at ? `há ${since(order.bill_requested_at)}` : "ainda não"} tone={order.bill_requested_at ? "text-warning" : undefined} />
+        </dl>
+      )}
 
       <div className="mb-6 space-y-2">
         <Alert>{actionError}</Alert>
@@ -158,60 +191,44 @@ export function TableOrder() {
           Lance o primeiro pedido desta mesa.
         </Empty>
       ) : (
-        <ul className="border-t border-line">
-          {order.items.map((it, i) => (
-            <li key={it.id} className={cx("entra flex items-start gap-4 border-b border-line py-4", it.status === "cancelado" && "opacity-40")} style={stagger(i)}>
-              <span className="w-10 shrink-0 font-display text-2xl font-light text-accent tabular-nums">{it.quantity}×</span>
-              <div className="min-w-0 flex-1">
-                <p className={cx("text-[0.95rem]", it.status === "cancelado" && "line-through")}>{it.product_name}</p>
-                {it.notes && <p className="mt-1 border-l border-orange pl-2 text-sm text-orange">{it.notes}</p>}
-                <div className="mt-2 flex flex-wrap items-center gap-2">
-                  <Tag tone={STATUS[it.status].tone}>{STATUS[it.status].label}</Tag>
-                  <span className="text-xs text-fg-faint">
-                    {it.created_by.split(" ")[0]} · {since(it.created_at)}
-                  </span>
-                </div>
-              </div>
-              <div className="flex shrink-0 flex-col items-end gap-2">
-                {it.unit_price_cents !== undefined && <span className="font-display text-sm tabular-nums">{money(it.quantity * it.unit_price_cents)}</span>}
-                {it.status !== "cancelado" && it.status !== "entregue" && (
-                  <div className="flex gap-1.5">
-                    <IconButton label="Marcar como entregue" onClick={() => setStatus(it.id, "entregue")} className="size-9 border-success/40 text-success hover:border-success hover:text-success">
-                      <Check size={16} />
-                    </IconButton>
-                    {canOrder && (
-                      <IconButton label="Cancelar item" onClick={() => setStatus(it.id, "cancelado")} className="size-9">
-                        <X size={16} />
-                      </IconButton>
-                    )}
-                  </div>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
+        <div className="border-t border-line">
+          {/* Cabeçalho da tabela só no computador; no celular cada item vira um bloco. */}
+          <div className={cx("label hidden gap-4 border-b border-line py-3 text-[0.56rem] text-fg-faint md:grid", showMoney ? "md:grid-cols-[3rem_minmax(0,1fr)_6rem_6.5rem_8rem_7rem_6rem]" : "md:grid-cols-[3rem_minmax(0,1fr)_8rem_7rem_6rem]")}>
+            <span>Qtd</span>
+            <span>Produto · observação</span>
+            {showMoney && <span className="text-right">Unitário</span>}
+            {showMoney && <span className="text-right">Total</span>}
+            <span>Atendente</span>
+            <span>Hora</span>
+            <span className="text-right">Status</span>
+          </div>
+          <ul>
+            {order.items.map((it, i) => (
+              <ItemRow key={it.id} it={it} i={i} showMoney={showMoney} onOpen={() => setDetail(it.id)} onDeliver={canOrder ? () => setStatus(it.id, "entregue") : undefined} />
+            ))}
+          </ul>
+        </div>
       )}
 
       {order && canOrder && (
         <>
           <div className="h-20 sm:hidden" />
           <div className="fixed inset-x-0 bottom-[4.4rem] z-30 border-t border-line bg-ink/85 px-5 py-3 backdrop-blur-xl sm:static sm:mt-10 sm:border-0 sm:bg-transparent sm:p-0 sm:backdrop-blur-none">
-            <div className="mx-auto flex max-w-6xl gap-3">
-              <Button size="lg" className="flex-1 sm:flex-none" onClick={() => setAdding(true)}>
+            <div className="mx-auto flex max-w-6xl gap-2 sm:mx-0 sm:max-w-none sm:gap-3">
+              <Button size="lg" className="flex-1 sm:flex-none" onClick={() => setSheet("add")}>
                 <Plus size={16} /> Pedido
               </Button>
+              {!order.bill_requested_at && (
+                <Button size="lg" variant="outline" onClick={requestBill} loading={busy} disabled={live.length === 0} className="px-4">
+                  <BellRing size={16} /> <span className="hidden sm:inline">Pedir conta</span>
+                </Button>
+              )}
+              <Button size="lg" variant="danger" onClick={() => setSheet("transfer")} className="px-4" title="Transferir ou juntar mesas">
+                <ArrowRightLeft size={16} /> <span className="hidden sm:inline">Transferir</span>
+              </Button>
               {showMoney && (
-                <Button
-                  size="lg"
-                  variant="outline"
-                  onClick={() => {
-                    setPayment(null);
-                    setReceived("");
-                    setClosing(true);
-                  }}
-                  disabled={live.length === 0}
-                >
-                  Fechar conta
+                <Button size="lg" variant="outline" onClick={() => setSheet("receive")} disabled={live.length === 0} className="px-4 sm:ml-auto">
+                  <Wallet size={16} /> Receber
                 </Button>
               )}
             </div>
@@ -219,15 +236,15 @@ export function TableOrder() {
         </>
       )}
 
-      {order && adding && (
+      {order && sheet === "add" && (
         <AddItems
           orderId={order.id}
           tableNumber={data.number}
           showMoney={showMoney}
-          onClose={() => setAdding(false)}
+          onClose={() => setSheet(null)}
           onSent={(o, n, prints) => {
-            setData({ number: Number(number), order: o });
-            setAdding(false);
+            setOrder(o);
+            setSheet(null);
             toast(`${n} ${n === 1 ? "item enviado" : "itens enviados"} para a mesa ${pad(data.number)}`);
             announcePrints(prints);
             refresh();
@@ -235,17 +252,38 @@ export function TableOrder() {
         />
       )}
 
-      {order && showMoney && (
-        <CloseSheet
-          open={closing}
-          onClose={() => setClosing(false)}
+      {order && item && (
+        <ItemSheet
           order={order}
-          tableNumber={data.number}
-          payment={payment}
-          setPayment={setPayment}
-          received={received}
-          setReceived={setReceived}
-          onConfirm={closeOrder}
+          item={item}
+          canCancel={showMoney}
+          onClose={() => setDetail(null)}
+          onCanceled={(o, prints) => {
+            setOrder(o);
+            setDetail(null);
+            toast(`Item cancelado na mesa ${pad(data.number)}`);
+            announcePrints(prints);
+          }}
+        />
+      )}
+
+      {order && sheet === "transfer" && (
+        <TransferSheet
+          order={order}
+          onClose={() => setSheet(null)}
+          onDone={(to, whole) => {
+            toast(whole ? `Mesa ${pad(data.number)} passou para a ${pad(to)}` : `Itens passados para a mesa ${pad(to)}`);
+            setSheet(null);
+            if (whole) navigate(`/mesa/${to}`);
+            else refresh();
+          }}
+        />
+      )}
+
+      {order && showMoney && sheet === "receive" && (
+        <ReceiveSheet
+          order={order}
+          onClose={() => setSheet(null)}
           onPrintBill={async () => {
             try {
               announcePrints((await api<{ prints: PrintResult[] }>(`/orders/${order.id}/print-bill`, { method: "POST" })).prints);
@@ -253,127 +291,451 @@ export function TableOrder() {
               toast((e as Error).message, "error");
             }
           }}
-          busy={busy}
+          onClosed={(change, prints) => {
+            toast(`Mesa ${pad(data.number)} fechada${change > 0 ? ` · troco ${money(change)}` : ""}`);
+            announcePrints(prints);
+            navigate("/");
+          }}
         />
       )}
     </>
   );
 }
 
-const PAYMENTS: { value: PaymentMethod; label: string; icon: typeof Banknote }[] = [
-  { value: "dinheiro", label: "Dinheiro", icon: Banknote },
-  { value: "pix", label: "Pix", icon: QrCode },
-  { value: "credito", label: "Crédito", icon: CreditCard },
-  { value: "debito", label: "Débito", icon: CreditCard },
-];
+function Info({ label, value, detail, tone }: { label: string; value: string; detail?: string; tone?: string }) {
+  return (
+    <div className="border-line p-3 not-last:border-r max-sm:nth-2:border-r-0 max-sm:nth-[-n+2]:border-b sm:p-4">
+      <dt className="label text-[0.56rem] text-fg-faint">{label}</dt>
+      <dd className={cx("mt-1 font-display text-lg font-light tabular-nums sm:mt-1.5 sm:text-xl", tone ?? "text-fg")}>{value}</dd>
+      {detail && <dd className="mt-0.5 truncate text-[0.7rem] text-fg-faint">{detail}</dd>}
+    </div>
+  );
+}
 
-function CloseSheet({
-  open,
-  onClose,
-  order,
-  tableNumber,
-  payment,
-  setPayment,
-  received,
-  setReceived,
-  onConfirm,
-  onPrintBill,
-  busy,
-}: {
-  open: boolean;
-  onClose: () => void;
-  order: Order;
-  tableNumber: number;
-  payment: PaymentMethod | null;
-  setPayment: (p: PaymentMethod) => void;
-  received: string;
-  setReceived: (v: string) => void;
-  onConfirm: () => void;
-  onPrintBill: () => void;
-  busy: boolean;
-}) {
-  const total = order.total_cents ?? 0;
-  const live = order.items.filter((i) => i.status !== "cancelado");
-  const receivedCents = Math.round(parseFloat(received.replace(/\./g, "").replace(",", ".")) * 100) || 0;
-  const change = receivedCents - total;
-  const cashShort = payment === "dinheiro" && received !== "" && change < 0;
+function ItemRow({ it, i, showMoney, onOpen, onDeliver }: { it: OrderItem; i: number; showMoney: boolean; onOpen: () => void; onDeliver?: () => void }) {
+  const q = left(it);
+  const gone = q === 0;
+  return (
+    <li className="entra border-b border-line" style={stagger(i)}>
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={onOpen}
+        onKeyDown={(e) => e.key === "Enter" && onOpen()}
+        className={cx(
+          "grid cursor-pointer grid-cols-[2.5rem_minmax(0,1fr)_auto] items-start gap-x-4 gap-y-1 py-4 transition-colors hover:bg-surface-1/70 md:items-center md:px-0",
+          showMoney ? "md:grid-cols-[3rem_minmax(0,1fr)_6rem_6.5rem_8rem_7rem_6rem]" : "md:grid-cols-[3rem_minmax(0,1fr)_8rem_7rem_6rem]",
+          gone && "opacity-45",
+        )}
+      >
+        <span className="font-display text-2xl font-light text-accent tabular-nums">{gone ? it.quantity : q}×</span>
+        <div className="min-w-0">
+          <p className={cx("text-[0.95rem]", gone && "line-through")}>{it.product_name}</p>
+          {it.notes && <p className="mt-1 border-l border-orange pl-2 text-sm text-orange">{it.notes}</p>}
+          {it.canceled_qty > 0 && (
+            <p className="mt-1 flex items-center gap-1.5 text-xs text-accent">
+              <Ban size={11} />
+              {gone ? "Cancelado" : `${it.canceled_qty} de ${it.quantity} cancelado${it.canceled_qty > 1 ? "s" : ""}`}
+              {it.cancel_reason && ` · ${it.cancel_reason}`}
+            </p>
+          )}
+          {/* No celular, atendente e hora vão embaixo do nome. */}
+          <p className="mt-1.5 text-xs text-fg-faint md:hidden">
+            {it.created_by.split(" ")[0]} · {clock(it.created_at)} · {since(it.created_at)}
+          </p>
+        </div>
+        {showMoney && <span className="hidden text-right text-sm text-fg-muted tabular-nums md:block">{money(it.unit_price_cents ?? 0)}</span>}
+        {showMoney && <span className="hidden text-right font-display text-sm tabular-nums md:block">{money(q * (it.unit_price_cents ?? 0))}</span>}
+        <span className="hidden truncate text-sm text-fg-muted md:block">{it.created_by}</span>
+        <span className="hidden text-sm tabular-nums md:block">
+          {clock(it.created_at)} <span className="text-xs text-fg-faint">· {since(it.created_at)}</span>
+        </span>
+        <div className="flex flex-col items-end gap-2">
+          {showMoney && <span className="font-display text-sm tabular-nums md:hidden">{money(q * (it.unit_price_cents ?? 0))}</span>}
+          <div className="flex items-center gap-1.5">
+            <Tag tone={STATUS[it.status].tone}>{STATUS[it.status].label}</Tag>
+            {onDeliver && !gone && it.status !== "entregue" && (
+              <IconButton
+                label="Marcar como entregue"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDeliver();
+                }}
+                className="size-8 border-success/40 text-success hover:border-success hover:text-success md:hidden"
+              >
+                <Check size={15} />
+              </IconButton>
+            )}
+          </div>
+        </div>
+      </div>
+    </li>
+  );
+}
+
+const CANCEL_REASONS = ["Cliente desistiu", "Lançado errado", "Demorou demais", "Em falta", "Cortesia"];
+
+/** Tudo sobre o item lançado e, para o caixa, o cancelamento (total ou parcial) com motivo. */
+function ItemSheet({ order, item, canCancel, onClose, onCanceled }: { order: Order; item: OrderItem; canCancel: boolean; onClose: () => void; onCanceled: (o: Order, prints: PrintResult[] | null) => void }) {
+  const q = left(item);
+  const [qty, setQty] = useState(1);
+  const [reason, setReason] = useState("");
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function cancel() {
+    setBusy(true);
+    setError("");
+    try {
+      const res = await api<{ order: Order; prints: PrintResult[] | null }>(`/orders/${order.id}/items/${item.id}/cancel`, { method: "POST", body: { quantity: qty, reason } });
+      onCanceled(res.order, res.prints);
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  }
+
+  const rows: [string, string][] = [
+    ["Lançado por", item.created_by],
+    ["Hora do pedido", `${parseDate(item.created_at).toLocaleDateString("pt-BR")} ${clock(item.created_at)} · há ${since(item.created_at)}`],
+    ["Quantidade", item.canceled_qty ? `${item.quantity} lançados · ${item.canceled_qty} cancelados · ${q} na conta` : `${item.quantity}`],
+  ];
+  if (item.unit_price_cents !== undefined) rows.push(["Valor", `${money(item.unit_price_cents)} cada · ${money(q * item.unit_price_cents)} na conta`]);
+  if (item.canceled_qty && item.canceled_at) rows.push(["Cancelamento", `${item.canceled_by ?? ""} · ${clock(item.canceled_at)}${item.cancel_reason ? ` · ${item.cancel_reason}` : ""}`]);
 
   return (
     <Sheet
-      open={open}
+      open
       onClose={onClose}
-      kicker={`Mesa ${pad(tableNumber)}`}
-      title="Fechar conta"
+      kicker={`Mesa ${pad(order.table_number)} · item`}
+      title={item.product_name}
       footer={
-        <div className="flex gap-2">
-          <Button size="lg" variant="outline" onClick={onPrintBill} className="px-4" title="Imprimir pré-conta para o cliente conferir">
-            <Printer size={16} /> <span className="hidden sm:inline">Pré-conta</span>
+        canCancel &&
+        q > 0 &&
+        (confirming ? (
+          <div className="flex gap-2">
+            <Button size="lg" variant="ghost" onClick={() => setConfirming(false)}>
+              Voltar
+            </Button>
+            <Button size="lg" className="flex-1" onClick={cancel} loading={busy}>
+              <Trash2 size={16} /> Cancelar {qty} {qty === 1 ? "unidade" : "unidades"}
+            </Button>
+          </div>
+        ) : (
+          <Button size="lg" variant="danger" className="w-full" onClick={() => setConfirming(true)}>
+            <Ban size={16} /> Cancelar item
           </Button>
-          <Button size="lg" className="flex-1 justify-between" onClick={onConfirm} loading={busy} disabled={!payment || cashShort}>
-            <span>{payment ? "Confirmar e liberar" : "Escolha o pagamento"}</span>
-            <span className="tabular-nums">{money(total)}</span>
-          </Button>
-        </div>
+        ))
       }
     >
-      <ul className="space-y-2.5 text-sm">
-        {live.map((i) => (
-          <li key={i.id} className="flex justify-between gap-4">
-            <span className="text-fg-muted">
-              <span className="text-fg-faint tabular-nums">{i.quantity}×</span> {i.product_name}
-            </span>
-            <span className="tabular-nums">{money(i.quantity * (i.unit_price_cents ?? 0))}</span>
-          </li>
-        ))}
-      </ul>
-      <div className="mt-6 flex items-end justify-between border-t border-line-strong pt-5">
-        <span className="label text-fg-faint">Total</span>
-        <span className="font-display text-5xl font-light text-accent tabular-nums">{money(total)}</span>
+      <div className="mb-6 flex items-center gap-2">
+        <Tag tone={STATUS[item.status].tone}>{STATUS[item.status].label}</Tag>
       </div>
-
-      <p className="label mt-8 mb-3 text-fg-faint">Forma de pagamento</p>
-      <div className="grid grid-cols-2 gap-2">
-        {PAYMENTS.map(({ value, label, icon: Icon }) => (
-          <button
-            key={value}
-            type="button"
-            onClick={() => setPayment(value)}
-            aria-pressed={payment === value}
-            className={cx(
-              "flex h-14 items-center gap-3 border px-4 transition-colors duration-300",
-              payment === value ? "border-accent bg-accent/10 text-fg" : "border-line text-fg-muted hover:border-line-strong",
-            )}
-          >
-            <Icon size={18} strokeWidth={1.5} className={payment === value ? "text-accent" : ""} />
-            <span className="label text-[0.68rem]">{label}</span>
-          </button>
-        ))}
-      </div>
-
-      {payment === "dinheiro" && (
-        <div className="mt-6 grid grid-cols-2 gap-4" style={{ animation: "entra .35s var(--ease-out-soft) both" }}>
-          <label className="block">
-            <span className="label mb-2 block text-fg-faint">Recebido (R$)</span>
-            <input
-              inputMode="decimal"
-              autoFocus
-              value={received}
-              onChange={(e) => setReceived(e.target.value)}
-              placeholder="0,00"
-              className="h-12 w-full border border-line bg-surface-2 px-3.5 text-lg tabular-nums outline-none focus:border-accent"
-            />
-          </label>
-          <div>
-            <span className="label mb-2 block text-fg-faint">Troco</span>
-            <p className={cx("flex h-12 items-center font-display text-2xl font-light tabular-nums", cashShort ? "text-accent" : "text-success")}>
-              {received === "" ? "—" : cashShort ? "Falta " + money(-change) : money(change)}
-            </p>
+      {item.notes && (
+        <div className="mb-6 border-l-2 border-orange bg-orange/10 px-4 py-3">
+          <p className="label text-[0.56rem] text-orange">Observação</p>
+          <p className="mt-1 text-orange">{item.notes}</p>
+        </div>
+      )}
+      <dl className="divide-y divide-line border-y border-line">
+        {rows.map(([k, v]) => (
+          <div key={k} className="flex justify-between gap-6 py-3 text-sm">
+            <dt className="text-fg-faint">{k}</dt>
+            <dd className="text-right">{v}</dd>
           </div>
+        ))}
+      </dl>
+
+      {confirming && (
+        <div className="mt-8" style={{ animation: "entra .35s var(--ease-out-soft) both" }}>
+          <Alert>{error}</Alert>
+          {q > 1 && (
+            <>
+              <p className="label mt-4 mb-3 text-fg-faint">Quantas cancelar</p>
+              <div className="flex items-center border border-line">
+                <button onClick={() => setQty(Math.max(1, qty - 1))} aria-label="Menos" className="flex size-12 items-center justify-center border-r border-line text-fg-muted hover:text-accent">
+                  <Minus size={16} />
+                </button>
+                <span className="flex-1 text-center font-display text-2xl font-light tabular-nums">
+                  {qty} <span className="text-sm text-fg-faint">de {q}</span>
+                </span>
+                <button onClick={() => setQty(Math.min(q, qty + 1))} aria-label="Mais" className="flex size-12 items-center justify-center border-l border-line text-fg-muted hover:text-accent">
+                  <Plus size={16} />
+                </button>
+              </div>
+            </>
+          )}
+          <p className="label mt-6 mb-3 text-fg-faint">Motivo</p>
+          <div className="flex flex-wrap gap-1.5">
+            {CANCEL_REASONS.map((r) => (
+              <button key={r} onClick={() => setReason(r)} className={cx("border px-2.5 py-1.5 text-xs transition-colors", reason === r ? "border-accent bg-accent/15 text-accent" : "border-line text-fg-faint hover:text-fg-muted")}>
+                {r}
+              </button>
+            ))}
+          </div>
+          <input
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="Ou escreva o motivo"
+            className="mt-3 h-11 w-full border-b border-line bg-transparent px-1 text-sm outline-none placeholder:text-fg-faint focus:border-accent"
+          />
+          {(item.status === "pendente" || item.status === "preparando") && <p className="mt-4 text-xs text-fg-faint">A produção recebe um aviso impresso de cancelamento.</p>}
         </div>
       )}
     </Sheet>
   );
 }
+
+/** Leva a comanda (ou só alguns itens) para outra mesa; se ela estiver aberta, junta as contas. */
+function TransferSheet({ order, onClose, onDone }: { order: Order; onClose: () => void; onDone: (to: number, whole: boolean) => void }) {
+  const items = order.items.filter((i) => left(i) > 0);
+  const [to, setTo] = useState("");
+  const [picked, setPicked] = useState<Set<number>>(() => new Set(items.map((i) => i.id)));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const whole = picked.size === items.length;
+
+  async function send() {
+    setBusy(true);
+    setError("");
+    try {
+      await api(`/orders/${order.id}/transfer`, { method: "POST", body: { table_number: Number(to), item_ids: whole ? [] : [...picked] } });
+      onDone(Number(to), whole);
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  }
+
+  const toggle = (id: number) =>
+    setPicked((p) => {
+      const n = new Set(p);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      kicker={`Mesa ${pad(order.table_number)}`}
+      title="Transferir"
+      footer={
+        <Button size="lg" className="w-full justify-between" onClick={send} loading={busy} disabled={!to || picked.size === 0}>
+          <span>{whole ? "Transferir a mesa" : `Transferir ${picked.size} ${picked.size === 1 ? "item" : "itens"}`}</span>
+          <span className="tabular-nums">{to ? `→ ${pad(Number(to))}` : ""}</span>
+        </Button>
+      }
+    >
+      <Alert>{error}</Alert>
+      <label className="card mt-2 flex flex-col px-5 py-4">
+        <span className="label text-accent">Para a mesa nº</span>
+        <input
+          inputMode="numeric"
+          autoFocus
+          value={to}
+          onChange={(e) => setTo(e.target.value.replace(/\D/g, "").slice(0, 4))}
+          placeholder="—"
+          className="display mt-1 w-full bg-transparent text-6xl outline-none placeholder:text-line-strong"
+        />
+      </label>
+      <p className="mt-3 text-xs text-fg-faint">Se a mesa de destino já estiver aberta, os itens entram na conta dela.</p>
+
+      <div className="mt-8 mb-3 flex items-center justify-between">
+        <p className="label text-fg-faint">Itens</p>
+        <button onClick={() => setPicked(whole ? new Set() : new Set(items.map((i) => i.id)))} className="label text-[0.58rem] text-fg-faint hover:text-accent">
+          {whole ? "Desmarcar todos" : "Marcar todos"}
+        </button>
+      </div>
+      <ul className="divide-y divide-line border-y border-line">
+        {items.map((i) => (
+          <li key={i.id}>
+            <button onClick={() => toggle(i.id)} className="flex w-full items-center gap-3 py-3 text-left text-sm">
+              <span className={cx("flex size-5 shrink-0 items-center justify-center border transition-colors", picked.has(i.id) ? "border-accent bg-accent text-white" : "border-line-strong")}>
+                {picked.has(i.id) && <Check size={13} />}
+              </span>
+              <span className="text-fg-faint tabular-nums">{left(i)}×</span>
+              <span className="min-w-0 flex-1 truncate">{i.product_name}</span>
+              <span className="text-xs text-fg-faint">{clock(i.created_at)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </Sheet>
+  );
+}
+
+type PayLine = { key: number; method: PaymentMethod; amount: string };
+let payKey = 1;
+
+/** Receber conta: desconto, taxa de serviço e uma ou mais formas de pagamento, com troco em dinheiro. */
+function ReceiveSheet({ order, onClose, onPrintBill, onClosed }: { order: Order; onClose: () => void; onPrintBill: () => void; onClosed: (change: number, prints: PrintResult[] | null) => void }) {
+  const [methods, setMethods] = useState<PaymentMethod[] | null>(null);
+  const [servicePct, setServicePct] = useState(0);
+  const [service, setService] = useState(false);
+  const [discount, setDiscount] = useState("");
+  const [percent, setPercent] = useState(false);
+  const [lines, setLines] = useState<PayLine[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    api<PaymentMethod[]>("/payment-methods").then(setMethods, (e) => setError(e.message));
+    api<Settings>("/settings").then((s) => {
+      setServicePct(s.service_percent);
+      setService(s.service_percent > 0);
+    });
+  }, []);
+
+  const subtotal = order.subtotal_cents ?? 0;
+  const discountCents = Math.min(subtotal, percent ? Math.round((subtotal * (parseFloat(discount.replace(",", ".")) || 0)) / 100) : cents(discount));
+  const serviceCents = service ? Math.round((subtotal * servicePct) / 100) : 0;
+  const total = subtotal - discountCents + serviceCents;
+  const paid = lines.reduce((s, l) => s + cents(l.amount), 0);
+  const cash = lines.filter((l) => l.method.kind === "dinheiro").reduce((s, l) => s + cents(l.amount), 0);
+  const rest = total - paid;
+  const change = Math.max(0, -rest);
+  const overNoCash = change > cash;
+  const ready = lines.length > 0 && rest <= 0 && !overNoCash;
+
+  // Um toque na forma de pagamento já lança o que falta pagar; o valor pode ser editado (dividir a conta).
+  const add = (m: PaymentMethod) => setLines((ls) => [...ls, { key: payKey++, method: m, amount: typed(Math.max(0, total - ls.reduce((s, l) => s + cents(l.amount), 0))) }]);
+
+  async function confirm() {
+    setBusy(true);
+    setError("");
+    try {
+      const res = await api<{ change_cents: number; prints: PrintResult[] | null }>(`/orders/${order.id}/close`, {
+        method: "POST",
+        body: { discount_cents: discountCents, service_cents: serviceCents, payments: lines.filter((l) => cents(l.amount) > 0).map((l) => ({ method_id: l.method.id, amount_cents: cents(l.amount) })) },
+      });
+      onClosed(res.change_cents, res.prints);
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      kicker={`Mesa ${pad(order.table_number)} · comanda #${order.id}`}
+      title="Receber conta"
+      footer={
+        <div className="flex gap-2">
+          <Button size="lg" variant="outline" onClick={onPrintBill} className="px-4" title="Imprimir pré-conta para o cliente conferir">
+            <Printer size={16} /> <span className="hidden sm:inline">Pré-conta</span>
+          </Button>
+          <Button size="lg" className="min-w-0 flex-1 justify-between px-5" onClick={confirm} loading={busy} disabled={!ready}>
+            <span>{lines.length === 0 ? "Pagamento" : rest > 0 ? "Falta" : "Receber"}</span>
+            <span className="tabular-nums">{money(rest > 0 ? rest : total)}</span>
+          </Button>
+        </div>
+      }
+    >
+      <Alert>{error}</Alert>
+
+      <dl className="space-y-2.5 text-sm">
+        <div className="flex justify-between">
+          <dt className="text-fg-muted">Subtotal · {order.items.reduce((s, i) => s + left(i), 0)} itens</dt>
+          <dd className="tabular-nums">{money(subtotal)}</dd>
+        </div>
+        <div className="flex items-center justify-between gap-4">
+          <dt className="text-fg-muted">Desconto</dt>
+          <dd className="flex items-center gap-2">
+            <div className="flex border border-line">
+              {[false, true].map((p) => (
+                <button key={String(p)} onClick={() => setPercent(p)} className={cx("label px-2 py-1 text-[0.56rem]", percent === p ? "bg-surface-3 text-fg" : "text-fg-faint")}>
+                  {p ? "%" : "R$"}
+                </button>
+              ))}
+            </div>
+            <input
+              inputMode="decimal"
+              value={discount}
+              onChange={(e) => setDiscount(e.target.value.replace(/[^\d,.]/g, ""))}
+              placeholder="0"
+              aria-label="Desconto"
+              className="h-8 w-24 border-b border-line bg-transparent text-right tabular-nums outline-none focus:border-accent"
+            />
+          </dd>
+        </div>
+        {discountCents > 0 && (
+          <div className="flex justify-between text-accent">
+            <dt />
+            <dd className="tabular-nums">− {money(discountCents)}</dd>
+          </div>
+        )}
+        {servicePct > 0 && (
+          <div className="flex items-center justify-between">
+            <dt className="flex items-center gap-3 text-fg-muted">
+              <Switch checked={service} onChange={setService} label="Taxa de serviço" />
+              Serviço {servicePct}%
+            </dt>
+            <dd className="tabular-nums">{service ? money(serviceCents) : "—"}</dd>
+          </div>
+        )}
+      </dl>
+      <div className="mt-5 flex items-end justify-between border-t border-line-strong pt-5">
+        <span className="label text-fg-faint">Total</span>
+        <span className="font-display text-5xl font-light text-accent tabular-nums">{money(total)}</span>
+      </div>
+
+      <p className="label mt-8 mb-3 text-fg-faint">Formas de pagamento</p>
+      {!methods ? (
+        <Loading />
+      ) : (
+        <div className="grid grid-cols-2 gap-2">
+          {methods.map((m) => (
+            <button key={m.id} type="button" onClick={() => add(m)} disabled={rest <= 0} className="flex h-12 items-center gap-2.5 border border-line px-3 text-left text-fg-muted transition-colors duration-300 hover:border-accent hover:text-fg disabled:opacity-35">
+              {m.kind === "dinheiro" ? <Banknote size={16} strokeWidth={1.5} /> : <Wallet size={16} strokeWidth={1.5} />}
+              <span className="label truncate text-[0.62rem]">{m.name}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {lines.length > 0 && (
+        <ul className="mt-5 space-y-2">
+          {lines.map((l) => (
+            <li key={l.key} className="flex items-center gap-3 border-l-2 border-accent bg-surface-2/70 py-2 pr-2 pl-3" style={{ animation: "entra .35s var(--ease-out-soft) both" }}>
+              <span className="min-w-0 flex-1 truncate text-sm">{l.method.name}</span>
+              <span className="text-sm text-fg-faint">R$</span>
+              <input
+                inputMode="decimal"
+                value={l.amount}
+                onChange={(e) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, amount: e.target.value.replace(/[^\d,.]/g, "") } : x)))}
+                aria-label={`Valor em ${l.method.name}`}
+                className="h-9 w-28 border border-line bg-surface-1 px-2 text-right font-display tabular-nums outline-none focus:border-accent"
+              />
+              <IconButton label="Remover" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} className="size-9">
+                <X size={15} />
+              </IconButton>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {lines.length > 0 && (
+        <div className="mt-5 grid grid-cols-2 border border-line">
+          <div className="border-r border-line p-4">
+            <p className="label text-[0.56rem] text-fg-faint">Pago</p>
+            <p className="mt-1 font-display text-2xl font-light tabular-nums">{money(paid)}</p>
+          </div>
+          <div className="p-4">
+            <p className="label text-[0.56rem] text-fg-faint">{rest > 0 ? "Falta" : "Troco"}</p>
+            <p className={cx("mt-1 font-display text-2xl font-light tabular-nums", rest > 0 || overNoCash ? "text-accent" : "text-success")}>{money(rest > 0 ? rest : change)}</p>
+          </div>
+        </div>
+      )}
+      {overNoCash && <p className="mt-3 flex items-center gap-2 text-xs text-accent"><Ban size={12} /> Valor acima do total: troco só sai de pagamento em dinheiro.</p>}
+    </Sheet>
+  );
+}
+
 
 type Line = { key: number; productId: number; qty: number; notes: string };
 

@@ -196,43 +196,79 @@ func padRight(s string, width int) string {
 	return s
 }
 
-// billTicket é a pré-conta (ou o comprovante de fechamento, quando há forma de pagamento).
-func billTicket(paper int, o *Order, payment string) []byte {
+// billTicket é a pré-conta (closed=false) ou o comprovante de fechamento, com pagamentos e troco.
+func billTicket(paper int, o *Order, closed bool, change int64, cashLast int) []byte {
 	t := newTicket(paper)
 	title := "PRÉ-CONTA"
-	if payment != "" {
+	if closed {
 		title = "CONTA FECHADA"
 	}
-	t.align(true).bold(true).line(title).bold(false)
-	t.size(2).line(fmt.Sprintf("MESA %02d", o.TableNumber)).size(0)
-	t.align(false).rule()
-	t.pair(now(), fmt.Sprintf("Comanda #%d", o.ID))
-	t.line("Garçom: " + o.WaiterName)
-	t.rule()
-	var total int64
+	t.align(false).reverse(true).bold(true).line(padRight(" "+title, t.cols)).reverse(false)
+	t.align(true).size(3).line(fmt.Sprintf("MESA %02d", o.TableNumber)).size(0).bold(false)
+	t.line(time.Now().Format("02/01/2006  15:04")).line(fmt.Sprintf("%s  ·  Comanda #%d", o.WaiterName, o.ID))
+	t.align(false).ruleOf('=')
 	for _, it := range o.Items {
-		if it.Status == "cancelado" || it.UnitPriceCents == nil {
+		q := it.Quantity - it.CanceledQty
+		if q <= 0 || it.UnitPriceCents == nil {
 			continue
 		}
-		sub := int64(it.Quantity) * *it.UnitPriceCents
-		total += sub
+		sub := int64(q) * *it.UnitPriceCents
 		// Nome e valor na mesma linha; o preço unitário só aparece quando há mais de uma unidade.
-		name := wrap(fmt.Sprintf("%dx %s", it.Quantity, it.ProductName), t.cols-13, "   ")
+		name := wrap(fmt.Sprintf("%dx %s", q, it.ProductName), t.cols-13, "   ")
 		for _, l := range name[:len(name)-1] {
 			t.line(l)
 		}
 		t.pair(name[len(name)-1], brl(sub))
-		if it.Quantity > 1 {
+		if q > 1 {
 			t.line(fmt.Sprintf("   (%s cada)", brl(*it.UnitPriceCents)))
 		}
 	}
 	t.rule()
-	t.size(1).bold(true).pair("TOTAL", brl(total)).bold(false).size(0)
-	if payment != "" {
-		t.pair("Pagamento", paymentLabel[payment])
+	if *o.DiscountCents > 0 || *o.ServiceCents > 0 {
+		t.pair("Subtotal", brl(*o.SubtotalCents))
+		if *o.DiscountCents > 0 {
+			t.pair("Desconto", "- "+brl(*o.DiscountCents))
+		}
+		if *o.ServiceCents > 0 {
+			t.pair("Serviço", brl(*o.ServiceCents))
+		}
+	}
+	t.size(1).bold(true).pair("TOTAL", brl(*o.TotalCents)).bold(false).size(0)
+	if closed {
+		t.rule()
+		// O troco saiu do dinheiro: no cupom mostra o que o cliente entregou, não só a parte que ficou na conta.
+		for i, p := range o.Payments {
+			v := p.AmountCents
+			if i == cashLast {
+				v += change
+			}
+			t.pair(p.MethodName, brl(v))
+		}
+		if change > 0 {
+			t.bold(true).pair("Troco", brl(change)).bold(false)
+		}
 	}
 	t.rule()
 	t.align(true).line("Obrigado pela preferência!").line("Não é documento fiscal")
+	return t.cut()
+}
+
+// cancelTicket avisa a área de produção que um item lançado foi cancelado.
+func cancelTicket(paper int, area string, table int, by string, qty int, name, reason string) []byte {
+	t := newTicket(paper)
+	t.align(false).reverse(true).bold(true).line(padRight(" CANCELAMENTO · "+strings.ToUpper(area), t.cols)).reverse(false)
+	t.align(true).size(3).line(fmt.Sprintf("MESA %02d", table)).size(0).bold(false)
+	t.line(time.Now().Format("02/01/2006  15:04")).line("Cancelado por " + by)
+	t.align(false).ruleOf('=')
+	t.size(1).bold(true)
+	for _, l := range wrap(fmt.Sprintf("NÃO FAZER: %d %s", qty, strings.ToUpper(name)), t.cols, "  ") {
+		t.line(l)
+	}
+	t.bold(false).size(0)
+	if reason != "" {
+		t.line("  Motivo: " + reason)
+	}
+	t.rule()
 	return t.cut()
 }
 
@@ -369,18 +405,26 @@ func (s *Server) printOrderItems(orderID int64, itemIDs []int64, u User) []Print
 	return s.dispatch(jobs, u.ID)
 }
 
-// printBill imprime a conta nas impressoras marcadas para contas.
-func (s *Server) printBill(orderID int64, payment string, u User) []PrintResult {
+// printBill imprime a pré-conta ou o comprovante nas impressoras marcadas para contas.
+func (s *Server) printBill(orderID int64, closed bool, change int64, u User) []PrintResult {
 	o, err := s.loadOrder(orderID)
 	if err != nil {
 		return nil
+	}
+	// O troco foi descontado da última linha em dinheiro; é nela que o cupom soma o valor entregue.
+	cashLast := -1
+	for i, p := range o.Payments {
+		var kind string
+		if p.MethodID != nil && s.db.QueryRow(`SELECT kind FROM payment_methods WHERE id = ?`, *p.MethodID).Scan(&kind) == nil && kind == "dinheiro" {
+			cashLast = i
+		}
 	}
 	printers, _ := s.queryPrinters(`WHERE active = 1 AND print_bills = 1`)
 	jobs := make([]job, 0, len(printers))
 	kind := "conta"
 	for _, p := range printers {
 		jobs = append(jobs, job{printer: p, kind: kind, orderID: &orderID, table: &o.TableNumber,
-			summary: brl(*o.TotalCents), payload: billTicket(p.Paper, o, payment)})
+			summary: brl(*o.TotalCents), payload: billTicket(p.Paper, o, closed, change, cashLast)})
 	}
 	return s.dispatch(jobs, u.ID)
 }
@@ -390,12 +434,36 @@ func (s *Server) printBillHandler(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	results := s.printBill(id, "", userFrom(r))
+	results := s.printBill(id, false, 0, userFrom(r))
 	if len(results) == 0 {
 		writeErr(w, http.StatusConflict, "nenhuma impressora está marcada para imprimir contas")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"prints": results})
+}
+
+// printCancel manda o aviso de cancelamento para as impressoras do produto.
+func (s *Server) printCancel(orderID, itemID int64, qty int, reason string, u User) []PrintResult {
+	var table int
+	var name string
+	s.db.QueryRow(`SELECT o.table_number, i.product_name FROM order_items i JOIN orders o ON o.id = i.order_id WHERE i.id = ?`, itemID).Scan(&table, &name)
+	rows, err := s.db.Query(`
+		SELECT p.id, p.name, p.address, p.paper FROM order_items i
+		JOIN product_printers pp ON pp.product_id = i.product_id
+		JOIN printers p ON p.id = pp.printer_id AND p.active = 1 AND p.print_orders = 1
+		WHERE i.id = ?`, itemID)
+	if err != nil {
+		return nil
+	}
+	var jobs []job
+	for rows.Next() {
+		var p Printer
+		rows.Scan(&p.ID, &p.Name, &p.Address, &p.Paper)
+		jobs = append(jobs, job{printer: p, kind: "pedido", orderID: &orderID, table: &table,
+			summary: fmt.Sprintf("Cancelamento: %d %s", qty, name), payload: cancelTicket(p.Paper, p.Name, table, u.Name, qty, name, reason)})
+	}
+	rows.Close()
+	return s.dispatch(jobs, u.ID)
 }
 
 // ---- Cadastro ----

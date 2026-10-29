@@ -1,37 +1,42 @@
 import { Minus, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Alert, Button, Loading, PageHeader, SectionTitle, cx, stagger, useToast } from "../components/ui";
-import { api } from "../lib/api";
+import { api, type Settings as SettingsData } from "../lib/api";
 
 const PRESETS = [20, 50, 100, 200, 500, 1000];
 const MAX = 9999;
 
 export function Settings() {
   const toast = useToast();
-  const [saved, setSaved] = useState<number | null>(null);
+  const [saved, setSaved] = useState<SettingsData | null>(null);
   const [count, setCount] = useState("");
+  const [service, setService] = useState("");
+  const [idle, setIdle] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    api<{ table_count: number }>("/settings").then((s) => {
-      setSaved(s.table_count);
+    api<SettingsData>("/settings").then((s) => {
+      setSaved(s);
       setCount(String(s.table_count));
+      setService(String(s.service_percent));
+      setIdle(String(s.idle_minutes));
     });
   }, []);
 
   const n = Number(count);
-  const valid = Number.isInteger(n) && n >= 1 && n <= MAX;
-  const changed = valid && n !== saved;
+  const sp = Number(service);
+  const im = Number(idle);
+  const valid = Number.isInteger(n) && n >= 1 && n <= MAX && service !== "" && sp >= 0 && sp <= 30 && im >= 5 && im <= 600;
+  const changed = valid && (n !== saved?.table_count || sp !== saved?.service_percent || im !== saved?.idle_minutes);
   const step = (d: number) => setCount(String(Math.min(MAX, Math.max(1, (Number(count) || 0) + d))));
 
   async function save() {
     setSaving(true);
     setError("");
     try {
-      await api("/settings", { method: "PUT", body: { table_count: n } });
-      setSaved(n);
-      toast(`Salão com ${n} mesas`);
+      setSaved(await api<SettingsData>("/settings", { method: "PUT", body: { table_count: n, service_percent: sp, idle_minutes: im } }));
+      toast("Configurações salvas");
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -82,14 +87,41 @@ export function Settings() {
           ))}
         </div>
 
+      </section>
+
+      <section className="entra mt-14 max-w-2xl" style={stagger(2)}>
+        <SectionTitle>Conta e atendimento</SectionTitle>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Number_ label="Taxa de serviço" suffix="%" value={service} onChange={setService} max={2} hint="Sugerida ao receber a conta; o caixa pode tirar. 0 desliga." />
+          <Number_ label="Mesa ociosa após" suffix="min" value={idle} onChange={setIdle} max={3} hint="Sem pedido novo nesse tempo, a mesa aparece como ociosa no mapa." />
+        </div>
+
         <div className="mt-8 space-y-4">
-          {!valid && count !== "" && <Alert>Informe um número entre 1 e {MAX}.</Alert>}
+          {!valid && count !== "" && <Alert>Mesas de 1 a {MAX}, serviço de 0 a 30% e ociosa de 5 a 600 minutos.</Alert>}
           <Alert>{error}</Alert>
           <Button size="lg" onClick={save} disabled={!changed} loading={saving}>
-            {changed ? `Salvar ${n} mesas` : "Salvo"}
+            {changed ? "Salvar alterações" : "Salvo"}
           </Button>
         </div>
       </section>
     </>
+  );
+}
+
+function Number_({ label, suffix, value, onChange, max, hint }: { label: string; suffix: string; value: string; onChange: (v: string) => void; max: number; hint: string }) {
+  return (
+    <label className="card block px-5 py-4">
+      <span className="label text-fg-faint">{label}</span>
+      <span className="mt-1 flex items-baseline gap-2">
+        <input
+          inputMode="numeric"
+          value={value}
+          onChange={(e) => onChange(e.target.value.replace(/\D/g, "").slice(0, max))}
+          className="display w-24 bg-transparent text-5xl text-fg outline-none"
+        />
+        <span className="label text-accent">{suffix}</span>
+      </span>
+      <span className="mt-2 block text-xs leading-relaxed text-fg-faint">{hint}</span>
+    </label>
   );
 }

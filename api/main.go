@@ -48,6 +48,14 @@ func main() {
 	// Fechar conta mexe com dinheiro: só caixa e gerente.
 	mux.HandleFunc("POST /api/orders/{id}/close", s.auth(s.closeOrder, "caixa"))
 	mux.HandleFunc("GET /api/items", s.auth(s.listActiveItems))
+	mux.HandleFunc("POST /api/orders/{id}/request-bill", s.auth(s.requestBill, "garcom", "caixa"))
+	mux.HandleFunc("POST /api/orders/{id}/transfer", s.auth(s.transferOrder, "garcom", "caixa"))
+	// Cancelar item lançado mexe na conta: só caixa e gerente (fica registrado quem e por quê).
+	mux.HandleFunc("POST /api/orders/{id}/items/{itemId}/cancel", s.auth(s.cancelItem, "caixa"))
+
+	mux.HandleFunc("GET /api/payment-methods", s.auth(s.listPaymentMethods, "caixa"))
+	mux.HandleFunc("POST /api/payment-methods", s.auth(s.savePaymentMethod, "admin"))
+	mux.HandleFunc("PUT /api/payment-methods/{id}", s.auth(s.savePaymentMethod, "admin"))
 
 	mux.HandleFunc("GET /api/reports/sales", s.auth(s.salesReport, "admin"))
 	mux.HandleFunc("GET /api/goals", s.auth(s.getGoals, "admin"))

@@ -47,7 +47,10 @@ CREATE TABLE IF NOT EXISTS orders (
 	opened_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 	closed_at    DATETIME,
 	closed_by    INTEGER REFERENCES employees(id),
-	payment_method TEXT
+	payment_method TEXT,                 -- resumo das formas usadas (ex.: "Pix + Dinheiro")
+	bill_requested_at DATETIME,          -- garçom pediu a conta: mesa fica com status "Conta"
+	discount_cents INTEGER NOT NULL DEFAULT 0,
+	service_cents  INTEGER NOT NULL DEFAULT 0
 );
 CREATE UNIQUE INDEX IF NOT EXISTS one_open_order_per_table ON orders(table_number) WHERE status = 'open';
 
@@ -94,7 +97,31 @@ CREATE TABLE IF NOT EXISTS order_items (
 	notes            TEXT NOT NULL DEFAULT '',
 	status           TEXT NOT NULL DEFAULT 'pendente' CHECK (status IN ('pendente','preparando','pronto','entregue','cancelado')),
 	created_by       INTEGER NOT NULL REFERENCES employees(id),
-	created_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+	created_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	-- Cancelamento total ou parcial (ex.: 1 de 3). Vale para a conta: quantity - canceled_qty.
+	canceled_qty     INTEGER NOT NULL DEFAULT 0,
+	cancel_reason    TEXT NOT NULL DEFAULT '',
+	canceled_by      INTEGER REFERENCES employees(id),
+	canceled_at      DATETIME
+);
+
+-- Formas de pagamento definidas pelo gerente ("Crédito PagBank", "Pix"...). "dinheiro" permite troco.
+CREATE TABLE IF NOT EXISTS payment_methods (
+	id       INTEGER PRIMARY KEY AUTOINCREMENT,
+	name     TEXT NOT NULL,
+	kind     TEXT NOT NULL DEFAULT 'outro' CHECK (kind IN ('dinheiro','outro')),
+	active   INTEGER NOT NULL DEFAULT 1,
+	position INTEGER NOT NULL DEFAULT 0
+);
+
+-- Pagamentos de cada conta: uma conta pode ser paga com várias formas (R$ 20 no dinheiro + R$ 5 no Pix).
+CREATE TABLE IF NOT EXISTS order_payments (
+	id           INTEGER PRIMARY KEY AUTOINCREMENT,
+	order_id     INTEGER NOT NULL REFERENCES orders(id),
+	method_id    INTEGER REFERENCES payment_methods(id),
+	method_name  TEXT NOT NULL,
+	amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+	created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 `
 
@@ -190,6 +217,24 @@ func upgrade(db *sql.DB) {
 	}
 	addColumn(db, "orders", "closed_by", "INTEGER REFERENCES employees(id)")
 	addColumn(db, "orders", "payment_method", "TEXT")
+	addColumn(db, "orders", "bill_requested_at", "DATETIME")
+	addColumn(db, "orders", "discount_cents", "INTEGER NOT NULL DEFAULT 0")
+	addColumn(db, "orders", "service_cents", "INTEGER NOT NULL DEFAULT 0")
+	if addColumn(db, "order_items", "canceled_qty", "INTEGER NOT NULL DEFAULT 0") {
+		// Itens cancelados antes do cancelamento parcial existir: a quantidade inteira foi cancelada.
+		db.Exec(`UPDATE order_items SET canceled_qty = quantity WHERE status = 'cancelado'`)
+	}
+	addColumn(db, "order_items", "cancel_reason", "TEXT NOT NULL DEFAULT ''")
+	addColumn(db, "order_items", "canceled_by", "INTEGER REFERENCES employees(id)")
+	addColumn(db, "order_items", "canceled_at", "DATETIME")
+
+	var methods int
+	db.QueryRow(`SELECT COUNT(*) FROM payment_methods`).Scan(&methods)
+	if methods == 0 {
+		for i, m := range []struct{ name, kind string }{{"Dinheiro", "dinheiro"}, {"Pix", "outro"}, {"Crédito", "outro"}, {"Débito", "outro"}} {
+			db.Exec(`INSERT INTO payment_methods (name, kind, position) VALUES (?, ?, ?)`, m.name, m.kind, i)
+		}
+	}
 }
 
 func addColumn(db *sql.DB, table, column, def string) bool {

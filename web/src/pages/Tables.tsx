@@ -2,11 +2,20 @@ import { ArrowRight, BellRing, Coffee } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { Empty, Loading, SectionTitle, cx, stagger } from "../components/ui";
-import { api, isFinancial, money, pad, since, type Floor, type OpenTable } from "../lib/api";
+import { STATE_LABEL, api, isFinancial, money, pad, since, tableState, type Floor, type OpenTable, type TableState } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { usePolling } from "../lib/usePolling";
 
 const PAGE = 100;
+
+// Cores do mapa: consumo é o magenta da marca; conta pedida chama atenção em âmbar; ociosa fica só contornada.
+const STATE_CELL: Record<TableState, string> = {
+  livre: "border border-line bg-surface-1/60 font-light text-fg-muted hover:border-fg-faint hover:text-fg",
+  consumo: "bg-accent font-medium text-white hover:bg-accent-hover",
+  conta: "bg-warning font-medium text-ink hover:brightness-110",
+  ociosa: "border border-accent bg-accent/10 font-medium text-accent hover:bg-accent/20",
+};
+const STATE_DOT: Record<TableState, string> = { livre: "border border-line-strong", consumo: "bg-accent", conta: "bg-warning", ociosa: "border border-accent bg-accent/10" };
 
 function greeting() {
   const h = new Date().getHours();
@@ -29,6 +38,7 @@ export function Tables() {
   const open = all.filter((t) => !mine || t.waiter_id === user?.id);
   const ready = all.reduce((s, t) => s + t.ready_count, 0);
   const total = all.reduce((s, t) => s + (t.total_cents ?? 0), 0);
+  const idle = floor?.idle_minutes ?? 40;
 
   function go(e?: React.FormEvent) {
     e?.preventDefault();
@@ -106,11 +116,21 @@ export function Tables() {
 
         {/* No celular, as mesas em atendimento vêm antes do mapa: é o que o garçom mais consulta. */}
         <div className="mb-12 lg:hidden">
-          <InService open={open} mine={mine} setMine={setMine} />
+          <InService open={open} mine={mine} setMine={setMine} idle={idle} />
         </div>
 
         <section>
           <SectionTitle right={<span className="label text-fg-faint">{typed ? `${mapNumbers.length} encontradas` : `${count} mesas`}</span>}>Mapa do salão</SectionTitle>
+
+          <ul className="mb-4 flex flex-wrap gap-x-5 gap-y-2" aria-label="Legenda">
+            {(Object.keys(STATE_LABEL) as TableState[]).map((s) => (
+              <li key={s} className="label flex items-center gap-2 text-[0.56rem] text-fg-faint">
+                <span className={cx("size-2.5", STATE_DOT[s])} />
+                {STATE_LABEL[s]}
+                {s !== "livre" && <span className="tabular-nums text-fg-muted">{all.filter((t) => tableState(t, idle) === s).length}</span>}
+              </li>
+            ))}
+          </ul>
 
           {!typed && pages > 1 && (
             <div className="sem-barra -mx-5 mb-4 flex gap-2 overflow-x-auto px-5 sm:mx-0 sm:px-0">
@@ -136,18 +156,19 @@ export function Tables() {
           <div className="grid grid-cols-[repeat(auto-fill,minmax(3.6rem,1fr))] gap-1.5">
             {mapNumbers.map((n) => {
               const t = byNumber.get(n);
+              const state = tableState(t, idle);
               return (
                 <Link
                   key={n}
                   to={`/mesa/${n}`}
-                  title={t ? `Mesa ${n} · ${t.waiter_name}` : `Mesa ${n} livre`}
+                  title={t ? `Mesa ${n} · ${STATE_LABEL[state]} · ${t.waiter_name}` : `Mesa ${n} livre`}
                   className={cx(
                     "relative flex aspect-square items-center justify-center font-display text-sm tabular-nums transition-[background-color,border-color,color,transform] duration-300 active:scale-95",
-                    t ? "bg-accent font-medium text-white hover:bg-accent-hover" : "border border-line bg-surface-1/60 font-light text-fg-muted hover:border-fg-faint hover:text-fg",
+                    STATE_CELL[state],
                   )}
                 >
                   {pad(n)}
-                  {t && t.ready_count > 0 && <span className="absolute top-1 right-1 size-1.5 rounded-full bg-white" />}
+                  {t && t.ready_count > 0 && <span className={cx("absolute top-1 right-1 size-1.5 rounded-full", state === "consumo" ? "bg-white" : "bg-accent")} />}
                 </Link>
               );
             })}
@@ -156,13 +177,13 @@ export function Tables() {
       </div>
 
       <aside className="hidden lg:sticky lg:top-24 lg:block lg:self-start">
-        <InService open={open} mine={mine} setMine={setMine} />
+        <InService open={open} mine={mine} setMine={setMine} idle={idle} />
       </aside>
     </div>
   );
 }
 
-function InService({ open, mine, setMine }: { open: OpenTable[]; mine: boolean; setMine: (m: boolean) => void }) {
+function InService({ open, mine, setMine, idle }: { open: OpenTable[]; mine: boolean; setMine: (m: boolean) => void; idle: number }) {
   return (
     <>
       <SectionTitle
@@ -190,7 +211,7 @@ function InService({ open, mine, setMine }: { open: OpenTable[]; mine: boolean; 
       ) : (
         <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-1">
           {open.map((t, i) => (
-            <OpenRow key={t.number} t={t} i={i} />
+            <OpenRow key={t.number} t={t} i={i} state={tableState(t, idle)} />
           ))}
         </ul>
       )}
@@ -198,7 +219,7 @@ function InService({ open, mine, setMine }: { open: OpenTable[]; mine: boolean; 
   );
 }
 
-function OpenRow({ t, i }: { t: OpenTable; i: number }) {
+function OpenRow({ t, i, state }: { t: OpenTable; i: number; state: TableState }) {
   return (
     <li className="entra" style={stagger(i + 3)}>
       <Link to={`/mesa/${t.number}`} className="card card-hover group flex items-center gap-4 px-4 py-3">
@@ -208,6 +229,12 @@ function OpenRow({ t, i }: { t: OpenTable; i: number }) {
           <p className="text-xs text-fg-faint">
             {since(t.opened_at)} · {t.item_count} {t.item_count === 1 ? "item" : "itens"}
           </p>
+          {state !== "consumo" && (
+            <p className={cx("label mt-1 flex items-center gap-1.5 text-[0.54rem]", state === "conta" ? "text-warning" : "text-accent")}>
+              <span className={cx("size-1.5", STATE_DOT[state])} />
+              {state === "conta" ? `Pediu a conta · ${since(t.bill_requested_at!)}` : `Ociosa · sem pedido há ${since(t.last_item_at || t.opened_at)}`}
+            </p>
+          )}
         </div>
         <div className="flex flex-col items-end gap-1">
           {t.total_cents !== undefined && <span className="font-display text-sm tabular-nums">{money(t.total_cents)}</span>}

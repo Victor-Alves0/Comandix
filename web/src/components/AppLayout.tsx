@@ -1,4 +1,5 @@
 import {
+  CreditCard,
   BellRing,
   ChartColumn,
   ChefHat,
@@ -45,6 +46,7 @@ const SECTIONS: { title: string; items: Item[] }[] = [
       { to: "/gestao/produtos", label: "Produtos", icon: Package, roles: ["admin"] },
       { to: "/gestao/funcionarios", label: "Funcionários", icon: UsersRound, roles: ["admin"] },
       { to: "/gestao/impressoras", label: "Impressoras", icon: Printer, roles: ["admin"] },
+      { to: "/gestao/pagamentos", label: "Pagamentos", icon: CreditCard, roles: ["admin"] },
       { to: "/gestao/salao", label: "Salão", icon: Settings2, roles: ["admin"] },
     ],
   },

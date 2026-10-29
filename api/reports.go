@@ -25,12 +25,12 @@ type ActiveItem struct {
 // Com ?kitchen=1, só o que é preparado na cozinha (a tela da cozinha não mostra chopp e refrigerante).
 func (s *Server) listActiveItems(w http.ResponseWriter, r *http.Request) {
 	q := `
-		SELECT i.id, i.order_id, o.table_number, i.product_name, i.quantity, i.notes, i.status, p.kitchen, e.name, i.created_at
+		SELECT i.id, i.order_id, o.table_number, i.product_name, i.quantity - i.canceled_qty, i.notes, i.status, p.kitchen, e.name, i.created_at
 		FROM order_items i
 		JOIN orders o ON o.id = i.order_id AND o.status = 'open'
 		JOIN products p ON p.id = i.product_id
 		JOIN employees e ON e.id = i.created_by
-		WHERE i.status IN ('pendente', 'preparando', 'pronto')`
+		WHERE i.status IN ('pendente', 'preparando', 'pronto') AND i.quantity > i.canceled_qty`
 	if r.URL.Query().Get("kitchen") == "1" {
 		q += ` AND p.kitchen = 1`
 	}
@@ -71,8 +71,8 @@ const closedTotals = `
 	WITH t AS (
 		SELECT o.id, o.table_number, o.waiter_id, o.payment_method, o.opened_at, o.closed_at,
 		       date(o.closed_at, 'localtime') AS day,
-		       COALESCE(SUM(CASE WHEN i.status != 'cancelado' THEN i.quantity * i.unit_price_cents END), 0) AS total,
-		       COALESCE(SUM(CASE WHEN i.status != 'cancelado' THEN i.quantity END), 0) AS items
+		       COALESCE(SUM((i.quantity - i.canceled_qty) * i.unit_price_cents), 0) - o.discount_cents + o.service_cents AS total,
+		       COALESCE(SUM(i.quantity - i.canceled_qty), 0) AS items
 		FROM orders o LEFT JOIN order_items i ON i.order_id = o.id
 		WHERE o.status = 'closed' AND date(o.closed_at, 'localtime') BETWEEN ? AND ?
 		GROUP BY o.id
@@ -170,14 +170,21 @@ func (s *Server) salesReport(w http.ResponseWriter, r *http.Request) {
 		serverErr(w, err)
 		return
 	}
-	if resp.ByPayment, err = buckets(closedTotals + `SELECT COALESCE(payment_method, 'outro'), SUM(total), COUNT(*) FROM t GROUP BY 1 ORDER BY 2 DESC`); err != nil {
+	// Por forma de pagamento: soma cada pagamento (uma conta pode ter vários); contas antigas usam o campo único.
+	if resp.ByPayment, err = buckets(closedTotals + `
+		SELECT key, SUM(v), COUNT(DISTINCT oid) FROM (
+			SELECT p.method_name AS key, p.amount_cents AS v, p.order_id AS oid FROM order_payments p JOIN t ON t.id = p.order_id
+			UNION ALL
+			SELECT COALESCE(t.payment_method, 'outro'), t.total, t.id FROM t
+			WHERE NOT EXISTS (SELECT 1 FROM order_payments p WHERE p.order_id = t.id)
+		) GROUP BY key ORDER BY 2 DESC`); err != nil {
 		serverErr(w, err)
 		return
 	}
 	if resp.ByProduct, err = buckets(`
-		SELECT i.product_name, SUM(i.quantity * i.unit_price_cents), SUM(i.quantity)
+		SELECT i.product_name, SUM((i.quantity - i.canceled_qty) * i.unit_price_cents), SUM(i.quantity - i.canceled_qty)
 		FROM order_items i JOIN orders o ON o.id = i.order_id
-		WHERE o.status = 'closed' AND i.status != 'cancelado' AND date(o.closed_at, 'localtime') BETWEEN ? AND ?
+		WHERE o.status = 'closed' AND i.quantity > i.canceled_qty AND date(o.closed_at, 'localtime') BETWEEN ? AND ?
 		GROUP BY i.product_name ORDER BY 2 DESC LIMIT 15`); err != nil {
 		serverErr(w, err)
 		return

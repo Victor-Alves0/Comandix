@@ -9,7 +9,8 @@ export function Bills() {
   const { data: floor } = usePolling(() => api<Floor>("/tables"));
   if (!floor) return <Loading />;
 
-  const open = [...floor.open].sort((a, b) => (b.total_cents ?? 0) - (a.total_cents ?? 0));
+  // Quem pediu a conta vem primeiro (é o que o caixa vai receber agora); depois, as maiores.
+  const open = [...floor.open].sort((a, b) => Number(!!b.bill_requested_at) - Number(!!a.bill_requested_at) || (b.total_cents ?? 0) - (a.total_cents ?? 0));
   const total = open.reduce((s, t) => s + (t.total_cents ?? 0), 0);
 
   return (
@@ -52,9 +53,14 @@ export function Bills() {
                 "entra group grid grid-cols-[4.5rem_1fr_auto] items-center gap-4 border-b border-line px-5 py-4 transition-colors duration-300 last:border-b-0 hover:bg-surface-1 sm:grid-cols-[6rem_1fr_7rem_7rem_8rem_3rem]",
               )}
             >
-              <span className="display text-4xl group-hover:text-accent">{pad(t.number)}</span>
+              <span className={cx("display text-4xl group-hover:text-accent", t.bill_requested_at && "text-warning")}>{pad(t.number)}</span>
               <span className="min-w-0">
                 <span className="block truncate">{t.waiter_name}</span>
+                {t.bill_requested_at && (
+                  <span className="label mt-1 flex items-center gap-1.5 text-[0.54rem] text-warning">
+                    <span className="size-1.5 bg-warning" /> Pediu a conta · {since(t.bill_requested_at)}
+                  </span>
+                )}
                 <span className="block text-xs text-fg-faint sm:hidden">
                   {since(t.opened_at)} · {t.item_count} itens
                 </span>
