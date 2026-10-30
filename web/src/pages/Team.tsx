@@ -1,7 +1,7 @@
 import { Plus, Search, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Combobox } from "../components/Combobox";
-import { Alert, Button, Field, Loading, PageHeader, Sheet, Switch, Tag, TextField, cx, stagger, useToast } from "../components/ui";
+import { Alert, Button, DeleteButton, Field, Loading, PageHeader, Sheet, Switch, Tag, TextField, cx, stagger, useToast } from "../components/ui";
 import { PERMS, ROLE_LABEL, api, normalize, type Employee, type Perm, type Role } from "../lib/api";
 
 const ROLE_TONE: Record<Role, "accent" | "info" | "orange" | "success"> = {
@@ -51,6 +51,17 @@ export function Team() {
       setError((err as Error).message);
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function remove(id: number, name: string) {
+    try {
+      await api(`/employees/${id}`, { method: "DELETE" });
+      toast(`${name.split(" ")[0]} saiu da equipe`);
+      setForm(null);
+      load();
+    } catch (err) {
+      setError((err as Error).message);
     }
   }
 
@@ -128,7 +139,7 @@ export function Team() {
             </Field>
             <TextField
               label={form.id ? "Nova senha" : "Senha"}
-              hint={form.id ? "Deixe em branco para manter a atual" : "Mínimo de 4 caracteres"}
+              hint={form.id ? "Deixe em branco para manter a atual" : "Mínimo de 3 caracteres"}
               type="password"
               autoComplete="new-password"
               value={form.password}
@@ -167,6 +178,7 @@ export function Team() {
               </div>
             )}
             <Alert>{error}</Alert>
+            {!!form.id && <DeleteButton what={form.name.split(" ")[0] || "funcionário"} onConfirm={() => remove(form.id, form.name)} />}
           </form>
         )}
       </Sheet>

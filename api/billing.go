@@ -333,9 +333,9 @@ func (s *Server) closeOrder(w http.ResponseWriter, r *http.Request) {
 // ---- Formas de pagamento ----
 
 func (s *Server) listPaymentMethods(w http.ResponseWriter, r *http.Request) {
-	q := `SELECT id, name, kind, active, position FROM payment_methods`
+	q := `SELECT id, name, kind, active, position FROM payment_methods WHERE deleted = 0`
 	if r.URL.Query().Get("all") != "1" {
-		q += ` WHERE active = 1`
+		q += ` AND active = 1`
 	}
 	rows, err := s.db.Query(q + ` ORDER BY position, id`)
 	if err != nil {

@@ -40,10 +40,17 @@ func main() {
 	mux.HandleFunc("GET /api/employees", s.auth(s.listEmployees, "admin"))
 	mux.HandleFunc("POST /api/employees", s.auth(s.createEmployee, "admin"))
 	mux.HandleFunc("PUT /api/employees/{id}", s.auth(s.updateEmployee, "admin"))
+	mux.HandleFunc("DELETE /api/employees/{id}", s.auth(s.deleteEmployee, "admin"))
 
 	mux.HandleFunc("GET /api/products", s.auth(s.listProducts))
 	mux.HandleFunc("POST /api/products", s.auth(s.createProduct, "admin"))
 	mux.HandleFunc("PUT /api/products/{id}", s.auth(s.updateProduct, "admin"))
+	mux.HandleFunc("DELETE /api/products/{id}", s.auth(s.deleteProduct, "admin"))
+	mux.HandleFunc("GET /api/categories", s.auth(s.listCategories))
+	mux.HandleFunc("POST /api/categories", s.auth(s.createCategory, "admin"))
+	mux.HandleFunc("PUT /api/categories/order", s.auth(s.orderCategories, "admin"))
+	mux.HandleFunc("PUT /api/categories/{id}", s.auth(s.renameCategory, "admin"))
+	mux.HandleFunc("DELETE /api/categories/{id}", s.auth(s.deleteCategory, "admin"))
 
 	mux.HandleFunc("GET /api/settings", s.auth(s.getSettings))
 	mux.HandleFunc("PUT /api/settings", s.auth(s.updateSettings, "admin"))
@@ -68,6 +75,7 @@ func main() {
 	mux.HandleFunc("GET /api/payment-methods", s.auth(s.listPaymentMethods, "caixa"))
 	mux.HandleFunc("POST /api/payment-methods", s.auth(s.savePaymentMethod, "admin"))
 	mux.HandleFunc("PUT /api/payment-methods/{id}", s.auth(s.savePaymentMethod, "admin"))
+	mux.HandleFunc("DELETE /api/payment-methods/{id}", s.auth(s.deletePaymentMethod, "admin"))
 
 	mux.HandleFunc("GET /api/reports/sales", s.auth(s.salesReport, "admin"))
 	mux.HandleFunc("GET /api/reports/analysis", s.auth(s.analysisReport, "admin"))
@@ -77,6 +85,7 @@ func main() {
 	mux.HandleFunc("GET /api/printers", s.auth(s.listPrinters, "admin"))
 	mux.HandleFunc("POST /api/printers", s.auth(s.savePrinter, "admin"))
 	mux.HandleFunc("PUT /api/printers/{id}", s.auth(s.savePrinter, "admin"))
+	mux.HandleFunc("DELETE /api/printers/{id}", s.auth(s.deletePrinter, "admin"))
 	mux.HandleFunc("POST /api/printers/{id}/test", s.auth(s.testPrinter, "admin"))
 	mux.HandleFunc("GET /api/print-jobs", s.auth(s.listPrintJobs, "caixa"))
 	mux.HandleFunc("POST /api/print-jobs/{id}/retry", s.auth(s.retryPrintJob, "garcom", "caixa"))

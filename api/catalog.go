@@ -51,16 +51,16 @@ func (in *employeeInput) validate(creating bool) string {
 		return "informe o usuário"
 	case !contains(validRoles, in.Role):
 		return "função inválida"
-	case creating && len(in.Password) < 4:
-		return "a senha precisa de pelo menos 4 caracteres"
-	case !creating && in.Password != "" && len(in.Password) < 4:
-		return "a senha precisa de pelo menos 4 caracteres"
+	case creating && len([]rune(in.Password)) < 3:
+		return "a senha precisa de pelo menos 3 caracteres"
+	case !creating && in.Password != "" && len([]rune(in.Password)) < 3:
+		return "a senha precisa de pelo menos 3 caracteres"
 	}
 	return ""
 }
 
 func (s *Server) listEmployees(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.db.Query(`SELECT id, name, username, role, active, created_at, perms FROM employees ORDER BY active DESC, name`)
+	rows, err := s.db.Query(`SELECT id, name, username, role, active, created_at, perms FROM employees WHERE deleted = 0 ORDER BY active DESC, name`)
 	if err != nil {
 		serverErr(w, err)
 		return
@@ -165,6 +165,8 @@ func (p *Product) validate() string {
 	switch {
 	case p.Name == "":
 		return "informe o nome do produto"
+	case len([]rune(p.Category)) > 40:
+		return "nome de categoria muito longo"
 	case p.PriceCents < 0:
 		return "preço inválido"
 	}
@@ -172,11 +174,12 @@ func (p *Product) validate() string {
 }
 
 func (s *Server) listProducts(w http.ResponseWriter, r *http.Request) {
-	q := `SELECT id, name, description, category, price_cents, kitchen, active FROM products`
+	q := `SELECT id, name, description, category, price_cents, kitchen, active FROM products p WHERE deleted = 0`
 	if r.URL.Query().Get("all") != "1" {
-		q += ` WHERE active = 1`
+		q += ` AND active = 1`
 	}
-	rows, err := s.db.Query(q + ` ORDER BY category, name`)
+	// Na ordem das categorias (Gestão → Produtos → Categorias), depois pelo nome.
+	rows, err := s.db.Query(q + ` ORDER BY COALESCE((SELECT position FROM categories c WHERE c.name = p.category), 1e9), category, name`)
 	if err != nil {
 		serverErr(w, err)
 		return
@@ -215,6 +218,7 @@ func (s *Server) createProduct(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, msg)
 		return
 	}
+	s.ensureCategory(p.Category)
 	res, err := s.db.Exec(`INSERT INTO products (name, description, category, price_cents, kitchen) VALUES (?, ?, ?, ?, ?)`,
 		p.Name, p.Description, p.Category, p.PriceCents, p.Kitchen)
 	if err != nil {
@@ -240,6 +244,7 @@ func (s *Server) updateProduct(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, msg)
 		return
 	}
+	s.ensureCategory(p.Category)
 	_, err := s.db.Exec(`UPDATE products SET name = ?, description = ?, category = ?, price_cents = ?, kitchen = ?, active = ? WHERE id = ?`,
 		p.Name, p.Description, p.Category, p.PriceCents, p.Kitchen, p.Active, id)
 	if err != nil {

@@ -1,6 +1,6 @@
 import { ArrowDown, ArrowUp, Banknote, Plus, Wallet } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Button, Empty, IconButton, Loading, PageHeader, SectionTitle, Sheet, Switch, Tag, TextField, cx, stagger, useToast } from "../components/ui";
+import { Alert, Button, DeleteButton, Empty, IconButton, Loading, PageHeader, SectionTitle, Sheet, Switch, Tag, TextField, cx, stagger, useToast } from "../components/ui";
 import { api, type PaymentMethod } from "../lib/api";
 
 const blank: PaymentMethod = { id: 0, name: "", kind: "outro", active: true, position: 0 };
@@ -146,6 +146,17 @@ export function Payments() {
                 <span className="text-sm">Disponível no caixa</span>
                 <Switch checked={form.active} onChange={(v) => setForm({ ...form, active: v })} label="Ativa" />
               </label>
+            )}
+            {form.id > 0 && (
+              <DeleteButton
+                what={form.name}
+                onConfirm={() =>
+                  api(`/payment-methods/${form.id}`, { method: "DELETE" }).then(
+                    () => (toast(`${form.name} excluída`), setForm(null), load()),
+                    (e) => setError(e.message),
+                  )
+                }
+              />
             )}
           </form>
         </Sheet>

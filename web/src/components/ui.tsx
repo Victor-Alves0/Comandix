@@ -1,4 +1,4 @@
-import { CircleCheck, Printer as PrinterIcon, TriangleAlert, X } from "lucide-react";
+import { CircleCheck, Printer as PrinterIcon, Trash2, TriangleAlert, X } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useId, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react";
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
@@ -233,6 +233,47 @@ export function useHotkeys(map: Record<string, (e: KeyboardEvent) => void>, enab
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
+}
+
+/**
+ * Excluir em dois toques, sem caixa de confirmação do navegador. onConfirm cuida do erro;
+ * o aviso lembra que o histórico não some.
+ */
+export function DeleteButton({ what, onConfirm }: { what: string; onConfirm: () => Promise<unknown> }) {
+  const [armed, setArmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  if (!armed)
+    return (
+      <button type="button" onClick={() => setArmed(true)} className="label flex items-center gap-2 text-[0.6rem] text-fg-faint transition-colors hover:text-accent">
+        <Trash2 size={13} /> Excluir {what}
+      </button>
+    );
+  return (
+    <div className="border-l-2 border-accent bg-accent/10 p-4" style={{ animation: "entra .3s var(--ease-out-soft) both" }}>
+      <p className="text-sm">Excluir {what}?</p>
+      <p className="mt-1 text-xs text-fg-faint">Se já apareceu em vendas, o histórico continua mostrando o nome.</p>
+      <div className="mt-3 flex gap-2">
+        <Button
+          type="button"
+          loading={busy}
+          onClick={async () => {
+            setBusy(true);
+            try {
+              await onConfirm();
+            } finally {
+              setBusy(false);
+              setArmed(false);
+            }
+          }}
+        >
+          <Trash2 size={14} /> Excluir
+        </Button>
+        <Button type="button" variant="ghost" onClick={() => setArmed(false)}>
+          Voltar
+        </Button>
+      </div>
+    </div>
+  );
 }
 
 // ---- Feedback ----

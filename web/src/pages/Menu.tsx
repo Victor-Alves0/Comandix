@@ -1,9 +1,11 @@
-import { Check, Pencil, Plus, Printer as PrinterIcon, Search, UtensilsCrossed, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Pencil, Plus, Printer as PrinterIcon, Search, Tags, Trash2, UtensilsCrossed, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Combobox } from "../components/Combobox";
-import { Alert, Button, Empty, Field, Loading, PageHeader, SectionTitle, Sheet, Switch, Tabs, Tag, TextField, cx, stagger, useToast } from "../components/ui";
+import { Alert, Button, DeleteButton, Empty, Field, IconButton, Loading, PageHeader, SectionTitle, Sheet, Switch, Tabs, Tag, TextField, cx, stagger, useToast } from "../components/ui";
 import { api, money, normalize, type Printer, type Product } from "../lib/api";
 import { useAuth } from "../lib/auth";
+
+type Category = { id: number; name: string; position: number; products: number };
 
 type Form = { id: number; name: string; description: string; category: string; price: string; kitchen: boolean; active: boolean; printer_ids: number[] };
 const blank: Form = { id: 0, name: "", description: "", category: "", price: "", kitchen: true, active: true, printer_ids: [] };
@@ -19,8 +21,13 @@ export function Menu() {
   const [form, setForm] = useState<Form | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [cats, setCats] = useState<Category[]>([]);
+  const [managing, setManaging] = useState(false);
 
-  const load = useCallback(() => api<Product[]>(`/products${isAdmin ? "?all=1" : ""}`).then(setProducts), [isAdmin]);
+  const load = useCallback(() => {
+    api<Category[]>("/categories").then(setCats);
+    return api<Product[]>(`/products${isAdmin ? "?all=1" : ""}`).then(setProducts);
+  }, [isAdmin]);
   useEffect(() => {
     load();
     if (isAdmin) api<Printer[]>("/printers").then(setPrinters);
@@ -34,7 +41,7 @@ export function Menu() {
     for (const p of filtered) m.set(p.category, [...(m.get(p.category) ?? []), p]);
     return [...m];
   }, [filtered]);
-  const categories = useMemo(() => [...new Set((products ?? []).map((p) => p.category))].sort(), [products]);
+  const categories = cats.map((c) => c.name);
 
   async function toggle(p: Product, active: boolean) {
     // Otimista: o interruptor responde na hora; se a API recusar, volta.
@@ -82,9 +89,14 @@ export function Menu() {
         title="Produtos"
         action={
           isAdmin && (
-            <Button onClick={() => edit()}>
-              <Plus size={15} /> <span className="hidden sm:inline">Novo produto</span>
-            </Button>
+            <div className="flex gap-2">
+              <Button variant="outline" onClick={() => setManaging(true)}>
+                <Tags size={15} /> <span className="hidden sm:inline">Categorias</span>
+              </Button>
+              <Button onClick={() => edit()}>
+                <Plus size={15} /> <span className="hidden sm:inline">Novo produto</span>
+              </Button>
+            </div>
           )
         }
       />
@@ -219,9 +231,150 @@ export function Menu() {
               </div>
             )}
             <Alert>{error}</Alert>
+            {!!form.id && (
+              <DeleteButton
+                what={form.name || "produto"}
+                onConfirm={() =>
+                  api<{ archived: boolean }>(`/products/${form.id}`, { method: "DELETE" }).then(
+                    () => (toast(`${form.name} excluído do cardápio`), setForm(null), load()),
+                    (e) => setError(e.message),
+                  )
+                }
+              />
+            )}
           </form>
         )}
       </Sheet>
+
+      {managing && <CategoriesSheet cats={cats} onClose={() => setManaging(false)} onChanged={load} />}
     </>
+  );
+}
+
+/** Categorias do cardápio: criar, renomear, ordenar (é a ordem das abas do garçom) e excluir movendo os produtos. */
+function CategoriesSheet({ cats, onClose, onChanged }: { cats: Category[]; onClose: () => void; onChanged: () => void }) {
+  const toast = useToast();
+  const [names, setNames] = useState<Record<number, string>>({});
+  const [added, setAdded] = useState("");
+  const [removing, setRemoving] = useState<{ cat: Category; to: number } | null>(null);
+  const [error, setError] = useState("");
+
+  async function run(fn: () => Promise<unknown>, ok?: string) {
+    setError("");
+    try {
+      await fn();
+      if (ok) toast(ok);
+      onChanged();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  const rename = (c: Category) => {
+    const name = (names[c.id] ?? c.name).trim();
+    if (name && name !== c.name) run(() => api(`/categories/${c.id}`, { method: "PUT", body: { name } }), `Categoria renomeada para ${name}`);
+  };
+  const move = (i: number, d: number) => {
+    const ids = cats.map((c) => c.id);
+    [ids[i], ids[i + d]] = [ids[i + d], ids[i]];
+    run(() => api("/categories/order", { method: "PUT", body: { ids } }));
+  };
+  const create = () => {
+    const name = added.trim();
+    if (!name) return;
+    run(() => api("/categories", { method: "POST", body: { name } }).then(() => setAdded("")), `Categoria ${name} criada`);
+  };
+
+  return (
+    <Sheet open onClose={onClose} kicker="Cardápio" title="Categorias">
+      <p className="mb-5 text-sm text-fg-muted">A ordem daqui é a ordem das abas na hora de lançar o pedido. Toque no nome para renomear.</p>
+      <Alert>{error}</Alert>
+      <ul className="divide-y divide-line border border-line">
+        {cats.map((c, i) => (
+          <li key={c.id} className="px-3 py-2.5">
+            <div className="flex items-center gap-2">
+              <div className="flex">
+                <IconButton label="Subir" onClick={() => move(i, -1)} disabled={i === 0} className="size-8 border-transparent disabled:opacity-20">
+                  <ArrowUp size={13} />
+                </IconButton>
+                <IconButton label="Descer" onClick={() => move(i, 1)} disabled={i === cats.length - 1} className="size-8 border-transparent disabled:opacity-20">
+                  <ArrowDown size={13} />
+                </IconButton>
+              </div>
+              <input
+                value={names[c.id] ?? c.name}
+                onChange={(e) => setNames({ ...names, [c.id]: e.target.value })}
+                onBlur={() => rename(c)}
+                onKeyDown={(e) => e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()}
+                aria-label={`Nome da categoria ${c.name}`}
+                className="h-10 min-w-0 flex-1 border-b border-transparent bg-transparent px-1 outline-none hover:border-line focus:border-accent"
+              />
+              <span className="shrink-0 text-xs text-fg-faint tabular-nums">
+                {c.products} {c.products === 1 ? "produto" : "produtos"}
+              </span>
+              <IconButton
+                label={`Excluir ${c.name}`}
+                onClick={() =>
+                  c.products ? setRemoving({ cat: c, to: cats.find((x) => x.id !== c.id)?.id ?? 0 }) : run(() => api(`/categories/${c.id}`, { method: "DELETE" }), `${c.name} excluída`)
+                }
+                className="size-9 border-transparent hover:text-accent"
+              >
+                <Trash2 size={14} />
+              </IconButton>
+            </div>
+            {/* Categoria com produtos: escolhe para onde eles vão antes de excluir. */}
+            {removing?.cat.id === c.id && (
+              <div className="mt-2 border-l-2 border-accent bg-accent/10 p-3 text-sm">
+                <p>
+                  Os {c.products} produtos de <strong>{c.name}</strong> vão para:
+                </p>
+                <select
+                  value={removing.to}
+                  onChange={(e) => setRemoving({ ...removing, to: Number(e.target.value) })}
+                  className="mt-2 h-10 w-full border border-line bg-surface-2 px-2 outline-none focus:border-accent"
+                >
+                  {cats
+                    .filter((x) => x.id !== c.id)
+                    .map((x) => (
+                      <option key={x.id} value={x.id}>
+                        {x.name}
+                      </option>
+                    ))}
+                </select>
+                <div className="mt-3 flex gap-2">
+                  <Button
+                    disabled={!removing.to}
+                    onClick={() => run(() => api(`/categories/${c.id}?para=${removing.to}`, { method: "DELETE" }).then(() => setRemoving(null)), `${c.name} excluída`)}
+                  >
+                    <Trash2 size={14} /> Mover e excluir
+                  </Button>
+                  <Button variant="ghost" onClick={() => setRemoving(null)}>
+                    Voltar
+                  </Button>
+                </div>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          create();
+        }}
+        className="mt-5 flex gap-2"
+      >
+        <input
+          value={added}
+          onChange={(e) => setAdded(e.target.value)}
+          placeholder="Nova categoria (ex.: Cervejas)"
+          aria-label="Nova categoria"
+          className="h-12 min-w-0 flex-1 border border-line bg-surface-2 px-3.5 outline-none placeholder:text-fg-faint focus:border-accent"
+        />
+        <Button type="submit" size="lg" className="px-4">
+          <Plus size={15} /> Criar
+        </Button>
+      </form>
+    </Sheet>
   );
 }

@@ -1,6 +1,6 @@
 import { ArrowRightLeft, Check, Minus, MoreVertical, Plus, Printer as PrinterIcon, RotateCcw, Search, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Button, Empty, Field, IconButton, Loading, PageHeader, SectionTitle, Sheet, Switch, Tag, TextField, cx, menuFrom, stagger, useMenu, useToast, type MenuItem } from "../components/ui";
+import { DeleteButton, Alert, Button, Empty, Field, IconButton, Loading, PageHeader, SectionTitle, Sheet, Switch, Tag, TextField, cx, menuFrom, stagger, useMenu, useToast, type MenuItem } from "../components/ui";
 import { api, clock, normalize, pad, since, type PrintJob, type PrintResult, type Printer, type Product } from "../lib/api";
 import { usePolling } from "../lib/usePolling";
 
@@ -262,6 +262,17 @@ export function Printers() {
 
             {form.print_orders && <ProductPicker products={products} value={form.product_ids} onChange={(product_ids) => setForm({ ...form, product_ids })} />}
             <Alert>{error}</Alert>
+            {!!form.id && (
+              <DeleteButton
+                what={form.name}
+                onConfirm={() =>
+                  api(`/printers/${form.id}`, { method: "DELETE" }).then(
+                    () => (toast(`${form.name} excluída`), setForm(null), load()),
+                    (e) => setError(e.message),
+                  )
+                }
+              />
+            )}
           </form>
         )}
       </Sheet>

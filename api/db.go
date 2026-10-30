@@ -261,6 +261,19 @@ func upgrade(db *sql.DB) {
 	addColumn(db, "orders", "session_id", "INTEGER REFERENCES cash_sessions(id)")
 	// Mesa fechada sem venda (todos os itens cancelados): fica no banco, mas não entra nas vendas.
 	addColumn(db, "orders", "voided", "INTEGER NOT NULL DEFAULT 0")
+	// Excluir: o que já apareceu em vendas fica marcado como excluído (some das listas, o histórico continua).
+	for _, t := range []string{"employees", "products", "payment_methods", "printers"} {
+		addColumn(db, t, "deleted", "INTEGER NOT NULL DEFAULT 0")
+	}
+	// Categorias do cardápio, com ordem. As que só existiam no texto dos produtos viram cadastro.
+	db.Exec(`CREATE TABLE IF NOT EXISTS categories (
+		id       INTEGER PRIMARY KEY AUTOINCREMENT,
+		name     TEXT NOT NULL UNIQUE COLLATE NOCASE,
+		position INTEGER NOT NULL DEFAULT 0
+	)`)
+	db.Exec(`INSERT OR IGNORE INTO categories (name, position)
+		SELECT category, (SELECT COALESCE(MAX(position), 0) FROM categories) + ROW_NUMBER() OVER (ORDER BY category)
+		FROM (SELECT DISTINCT category FROM products WHERE category != '')`)
 	if addColumn(db, "employees", "perms", "TEXT NOT NULL DEFAULT ''") {
 		db.Exec(`UPDATE employees SET perms = ? WHERE role = 'garcom'`, defaultWaiterPerms)
 	}

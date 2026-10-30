@@ -589,7 +589,7 @@ func (s *Server) queryPrinters(where string) ([]Printer, error) {
 }
 
 func (s *Server) listPrinters(w http.ResponseWriter, r *http.Request) {
-	list, err := s.queryPrinters("")
+	list, err := s.queryPrinters("WHERE deleted = 0")
 	if err != nil {
 		serverErr(w, err)
 		return
