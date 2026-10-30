@@ -91,6 +91,7 @@ export function Kitchen({ stage }: { stage: Stage }) {
                       <span className="w-9 shrink-0 font-display text-2xl font-light text-accent tabular-nums">{it.quantity}×</span>
                       <div className="min-w-0 flex-1">
                         <p className="text-[1.05rem] leading-snug">{it.product_name}</p>
+                        {it.options && <p className="mt-0.5 font-medium text-fg">{it.options}</p>}
                         {it.notes && <p className="mt-1 border-l-2 border-orange bg-orange/10 px-2 py-1 text-sm text-orange">{it.notes}</p>}
                       </div>
                       {list.length > 1 && (

@@ -136,8 +136,17 @@ func printerAddr(address string) string {
 type ticketItem struct {
 	Quantity  int
 	Name      string
+	Options   string
 	Notes     string
 	UnitCents int64
+}
+
+// itemLabel junta o produto e os complementos: "Suco (Morango, Sem açúcar)".
+func itemLabel(name, options string) string {
+	if options == "" {
+		return name
+	}
+	return name + " (" + options + ")"
 }
 
 func now() string { return time.Now().Format("02/01/2006 15:04") }
@@ -161,6 +170,13 @@ func orderTicket(paper int, area string, table int, orderID int64, waiter string
 			t.line(l)
 		}
 		t.size(0)
+		if it.Options != "" {
+			t.size(1)
+			for _, l := range wrap("> "+strings.ToUpper(it.Options), t.cols-2, "    ") {
+				t.line("  " + l)
+			}
+			t.size(0)
+		}
 		if it.Notes != "" {
 			t.size(1).bold(true)
 			for _, l := range wrap("OBS: "+strings.ToUpper(it.Notes), t.cols-2, "     ") {
@@ -217,12 +233,12 @@ func conferenceTicket(paper int, o *Order) []byte {
 		}
 		var l *line
 		for _, x := range lines {
-			if x.name == it.ProductName && x.price == *it.UnitPriceCents {
+			if x.name == itemLabel(it.ProductName, it.Options) && x.price == *it.UnitPriceCents {
 				l = x
 			}
 		}
 		if l == nil {
-			l = &line{name: it.ProductName, price: *it.UnitPriceCents}
+			l = &line{name: itemLabel(it.ProductName, it.Options), price: *it.UnitPriceCents}
 			lines = append(lines, l)
 		}
 		l.qty += q
@@ -282,7 +298,7 @@ func receiptTicket(paper int, o *Order, opt billOpts, cashLast int) []byte {
 		}
 		sub := int64(q) * *it.UnitPriceCents
 		// Nome e valor na mesma linha; o preço unitário só aparece quando há mais de uma unidade.
-		name := wrap(fmt.Sprintf("%dx %s", q, it.ProductName), t.cols-13, "   ")
+		name := wrap(fmt.Sprintf("%dx %s", q, itemLabel(it.ProductName, it.Options)), t.cols-13, "   ")
 		for _, l := range name[:len(name)-1] {
 			t.line(l)
 		}
@@ -401,7 +417,7 @@ func (s *Server) printOrderItems(orderID int64, itemIDs []int64, u User, copy bo
 		args[i] = id
 	}
 	rows, err := s.db.Query(`
-		SELECT p.id, p.name, p.address, p.paper, i.quantity - i.canceled_qty, i.product_name, i.notes, e.name
+		SELECT p.id, p.name, p.address, p.paper, i.quantity - i.canceled_qty, i.product_name, i.options, i.notes, e.name
 		FROM order_items i
 		JOIN employees e ON e.id = i.created_by
 		JOIN product_printers pp ON pp.product_id = i.product_id
@@ -421,7 +437,7 @@ func (s *Server) printOrderItems(orderID int64, itemIDs []int64, u User, copy bo
 		var p Printer
 		var it ticketItem
 		var waiter string
-		rows.Scan(&p.ID, &p.Name, &p.Address, &p.Paper, &it.Quantity, &it.Name, &it.Notes, &waiter)
+		rows.Scan(&p.ID, &p.Name, &p.Address, &p.Paper, &it.Quantity, &it.Name, &it.Options, &it.Notes, &waiter)
 		g := byPrinter[p.ID]
 		if g == nil {
 			if !copy {
@@ -535,8 +551,9 @@ func (s *Server) billPrinters(w http.ResponseWriter, r *http.Request) {
 // printCancel manda o aviso de cancelamento para as impressoras do produto.
 func (s *Server) printCancel(orderID, itemID int64, qty int, reason string, u User) []PrintResult {
 	var table int
-	var name string
-	s.db.QueryRow(`SELECT o.table_number, i.product_name FROM order_items i JOIN orders o ON o.id = i.order_id WHERE i.id = ?`, itemID).Scan(&table, &name)
+	var name, options string
+	s.db.QueryRow(`SELECT o.table_number, i.product_name, i.options FROM order_items i JOIN orders o ON o.id = i.order_id WHERE i.id = ?`, itemID).Scan(&table, &name, &options)
+	name = itemLabel(name, options)
 	rows, err := s.db.Query(`
 		SELECT p.id, p.name, p.address, p.paper FROM order_items i
 		JOIN product_printers pp ON pp.product_id = i.product_id

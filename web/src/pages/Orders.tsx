@@ -73,6 +73,7 @@ export function Orders() {
                 <p>
                   <span className="font-display text-accent tabular-nums">{it.quantity}×</span> {it.product_name}
                 </p>
+                {it.options && <p className="mt-0.5 text-sm text-fg-muted">{it.options}</p>}
                 {it.notes && <p className="mt-0.5 border-l border-orange pl-2 text-sm text-orange">{it.notes}</p>}
                 <div className="mt-1.5 flex flex-wrap items-center gap-2">
                   <Tag tone={STATUS[it.status].tone}>{STATUS[it.status].label}</Tag>

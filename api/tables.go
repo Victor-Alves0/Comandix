@@ -141,6 +141,7 @@ type OrderItem struct {
 	ID             int64   `json:"id"`
 	ProductID      int64   `json:"product_id"`
 	ProductName    string  `json:"product_name"`
+	Options        string  `json:"options"`      // complementos escolhidos ("Morango, Leite condensado")
 	Quantity       int     `json:"quantity"`     // quantidade lançada
 	CanceledQty    int     `json:"canceled_qty"` // quanto disso foi cancelado
 	UnitPriceCents *int64  `json:"unit_price_cents,omitempty"`
@@ -237,7 +238,7 @@ func (s *Server) loadOrder(id int64) (*Order, error) {
 		return nil, err
 	}
 	rows, err := s.db.Query(`
-		SELECT i.id, i.product_id, i.product_name, i.quantity, i.canceled_qty, i.unit_price_cents, i.notes, i.status,
+		SELECT i.id, i.product_id, i.product_name, i.options, i.quantity, i.canceled_qty, i.unit_price_cents, i.notes, i.status,
 		       e.name, i.created_at, i.cancel_reason, c.name, i.canceled_at, i.launch
 		FROM order_items i JOIN employees e ON e.id = i.created_by LEFT JOIN employees c ON c.id = i.canceled_by
 		WHERE i.order_id = ? ORDER BY i.id`, id)
@@ -247,7 +248,7 @@ func (s *Server) loadOrder(id int64) (*Order, error) {
 	for rows.Next() {
 		var it OrderItem
 		var price int64
-		rows.Scan(&it.ID, &it.ProductID, &it.ProductName, &it.Quantity, &it.CanceledQty, &price, &it.Notes, &it.Status,
+		rows.Scan(&it.ID, &it.ProductID, &it.ProductName, &it.Options, &it.Quantity, &it.CanceledQty, &price, &it.Notes, &it.Status,
 			&it.CreatedBy, &it.CreatedAt, &it.CancelReason, &it.CanceledBy, &it.CanceledAt, &it.Launch)
 		it.UnitPriceCents = &price
 		subtotal += int64(it.Quantity-it.CanceledQty) * price
@@ -294,9 +295,10 @@ func (s *Server) addItems(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		Items []struct {
-			ProductID int64  `json:"product_id"`
-			Quantity  int    `json:"quantity"`
-			Notes     string `json:"notes"`
+			ProductID int64   `json:"product_id"`
+			Quantity  int     `json:"quantity"`
+			Notes     string  `json:"notes"`
+			OptionIDs []int64 `json:"option_ids"`
 		} `json:"items"`
 	}
 	if !readJSON(w, r, &in) {
@@ -332,9 +334,19 @@ func (s *Server) addItems(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, "produto indisponível")
 			return
 		}
-		// Nome e preço são copiados para a comanda: mudar o cardápio depois não altera contas já lançadas.
-		res, err := tx.Exec(`INSERT INTO order_items (order_id, product_id, product_name, quantity, unit_price_cents, notes, created_by)
-			VALUES (?, ?, ?, ?, ?, ?, ?)`, id, it.ProductID, name, it.Quantity, price, strings.TrimSpace(it.Notes), userFrom(r).ID)
+		groups, err := loadGroups(tx, it.ProductID)
+		if err != nil {
+			serverErr(w, err)
+			return
+		}
+		options, unit, err := chooseOptions(groups[it.ProductID], it.OptionIDs, price)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, name+": "+err.Error())
+			return
+		}
+		// Nome, opções e preço são copiados para a comanda: mudar o cardápio depois não altera contas já lançadas.
+		res, err := tx.Exec(`INSERT INTO order_items (order_id, product_id, product_name, options, quantity, unit_price_cents, notes, created_by)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, id, it.ProductID, name, options, it.Quantity, unit, strings.TrimSpace(it.Notes), userFrom(r).ID)
 		if err != nil {
 			serverErr(w, err)
 			return

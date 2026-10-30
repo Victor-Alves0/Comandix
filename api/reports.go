@@ -13,6 +13,7 @@ type ActiveItem struct {
 	OrderID     int64  `json:"order_id"`
 	TableNumber int    `json:"table_number"`
 	ProductName string `json:"product_name"`
+	Options     string `json:"options"`
 	Quantity    int    `json:"quantity"`
 	Notes       string `json:"notes"`
 	Status      string `json:"status"`
@@ -25,7 +26,7 @@ type ActiveItem struct {
 // Com ?kitchen=1, só o que é preparado na cozinha (a tela da cozinha não mostra chopp e refrigerante).
 func (s *Server) listActiveItems(w http.ResponseWriter, r *http.Request) {
 	q := `
-		SELECT i.id, i.order_id, o.table_number, i.product_name, i.quantity - i.canceled_qty, i.notes, i.status, p.kitchen, e.name, i.created_at
+		SELECT i.id, i.order_id, o.table_number, i.product_name, i.options, i.quantity - i.canceled_qty, i.notes, i.status, p.kitchen, e.name, i.created_at
 		FROM order_items i
 		JOIN orders o ON o.id = i.order_id AND o.status = 'open'
 		JOIN products p ON p.id = i.product_id
@@ -43,7 +44,7 @@ func (s *Server) listActiveItems(w http.ResponseWriter, r *http.Request) {
 	list := []ActiveItem{}
 	for rows.Next() {
 		var it ActiveItem
-		rows.Scan(&it.ID, &it.OrderID, &it.TableNumber, &it.ProductName, &it.Quantity, &it.Notes, &it.Status, &it.Kitchen, &it.CreatedBy, &it.CreatedAt)
+		rows.Scan(&it.ID, &it.OrderID, &it.TableNumber, &it.ProductName, &it.Options, &it.Quantity, &it.Notes, &it.Status, &it.Kitchen, &it.CreatedBy, &it.CreatedAt)
 		list = append(list, it)
 	}
 	writeJSON(w, http.StatusOK, list)
@@ -119,9 +120,10 @@ func (s *Server) listClosedOrders(w http.ResponseWriter, r *http.Request) {
 // ---- Vendas ----
 
 type Bucket struct {
-	Key        string `json:"key"`
-	TotalCents int64  `json:"total_cents"`
-	Count      int    `json:"count"`
+	Key        string   `json:"key"`
+	TotalCents int64    `json:"total_cents"`
+	Count      int      `json:"count"`
+	Parts      []Bucket `json:"parts,omitempty"` // produto com complementos: vendas por opção escolhida
 }
 
 func (s *Server) salesReport(w http.ResponseWriter, r *http.Request) {
@@ -190,6 +192,10 @@ func (s *Server) salesReport(w http.ResponseWriter, r *http.Request) {
 		GROUP BY i.product_name ORDER BY 2 DESC LIMIT 15`); err != nil {
 		serverErr(w, err)
 		return
+	}
+	parts := s.variants("i.product_name", from, to)
+	for i := range resp.ByProduct {
+		resp.ByProduct[i].Parts = parts[resp.ByProduct[i].Key]
 	}
 	writeJSON(w, http.StatusOK, resp)
 }

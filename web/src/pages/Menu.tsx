@@ -1,14 +1,15 @@
 import { ArrowDown, ArrowUp, Check, Pencil, Plus, Printer as PrinterIcon, Search, Tags, Trash2, UtensilsCrossed, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Combobox } from "../components/Combobox";
-import { Alert, Button, DeleteButton, Empty, Field, IconButton, Loading, PageHeader, SectionTitle, Sheet, Switch, Tabs, Tag, TextField, cx, stagger, useToast } from "../components/ui";
-import { api, money, normalize, type Printer, type Product } from "../lib/api";
+import { GroupsEditor, fromEdit, priceLabel, toEdit, type EditGroup } from "../components/Options";
+import { Alert, Button, DeleteButton, Empty, Expander, Field, IconButton, Loading, PageHeader, SectionTitle, Sheet, Switch, Tabs, Tag, TextField, cx, stagger, useToast } from "../components/ui";
+import { api, normalize, type Printer, type Product } from "../lib/api";
 import { useAuth } from "../lib/auth";
 
 type Category = { id: number; name: string; position: number; products: number };
 
-type Form = { id: number; name: string; description: string; category: string; price: string; kitchen: boolean; active: boolean; printer_ids: number[] };
-const blank: Form = { id: 0, name: "", description: "", category: "", price: "", kitchen: true, active: true, printer_ids: [] };
+type Form = { id: number; name: string; description: string; category: string; price: string; kitchen: boolean; active: boolean; printer_ids: number[]; groups: EditGroup[] };
+const blank: Form = { id: 0, name: "", description: "", category: "", price: "", kitchen: true, active: true, printer_ids: [], groups: [] };
 
 export function Menu() {
   const { user } = useAuth();
@@ -59,7 +60,7 @@ export function Menu() {
     if (!form) return;
     const price_cents = Math.round(parseFloat(form.price.replace(/\./g, "").replace(",", ".")) * 100);
     if (!Number.isFinite(price_cents) || price_cents < 0) return setError("Preço inválido. Use o formato 12,50.");
-    const body = { name: form.name, description: form.description, category: form.category, price_cents, kitchen: form.kitchen, active: form.active, printer_ids: form.printer_ids };
+    const body = { name: form.name, description: form.description, category: form.category, price_cents, kitchen: form.kitchen, active: form.active, printer_ids: form.printer_ids, groups: fromEdit(form.groups) };
     setSaving(true);
     try {
       if (form.id) await api(`/products/${form.id}`, { method: "PUT", body });
@@ -76,7 +77,7 @@ export function Menu() {
 
   const edit = (p?: Product) => {
     setError("");
-    setForm(p ? { id: p.id, name: p.name, description: p.description, category: p.category, price: (p.price_cents / 100).toFixed(2).replace(".", ","), kitchen: p.kitchen, active: p.active, printer_ids: p.printer_ids } : { ...blank });
+    setForm(p ? { id: p.id, name: p.name, description: p.description, category: p.category, price: (p.price_cents / 100).toFixed(2).replace(".", ","), kitchen: p.kitchen, active: p.active, printer_ids: p.printer_ids, groups: toEdit(p.groups) } : { ...blank });
   };
 
   if (!products) return <Loading />;
@@ -142,8 +143,9 @@ export function Menu() {
                     <p className="text-[0.95rem]">{p.name}</p>
                     {p.description && <p className="mt-1 text-sm font-light text-fg-faint">{p.description}</p>}
                     <div className="mt-3 flex items-center gap-3">
-                      <p className="font-display text-lg font-light tabular-nums">{money(p.price_cents)}</p>
+                      <p className="font-display text-lg font-light tabular-nums">{priceLabel(p)}</p>
                       {isAdmin && <Tag tone={p.kitchen ? "orange" : "info"}>{p.kitchen ? "Cozinha" : "Bar"}</Tag>}
+                      {p.groups.length > 0 && <span className="text-xs text-fg-faint">{p.groups.map((g) => g.name).join(" · ")}</span>}
                       {isAdmin && p.printer_ids.length > 0 && (
                         <span className="flex items-center gap-1 text-xs text-fg-faint" title={printers.filter((pr) => p.printer_ids.includes(pr.id)).map((pr) => pr.name).join(", ")}>
                           <PrinterIcon size={12} /> {p.printer_ids.length}
@@ -189,47 +191,58 @@ export function Menu() {
                 creatable={(text) => text}
               />
             </Field>
-            <TextField label="Preço (R$)" inputMode="decimal" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} placeholder="0,00" required />
-            <Field label="Sai nas impressoras">
-              {printers.filter((pr) => pr.print_orders).length === 0 ? (
-                <p className="border border-dashed border-line px-4 py-3 text-sm text-fg-faint">Nenhuma impressora de pedidos. Cadastre em Gestão → Impressoras.</p>
-              ) : (
-                <div className="flex flex-wrap gap-2">
-                  {printers
-                    .filter((pr) => pr.print_orders)
-                    .map((pr) => {
-                      const on = form.printer_ids.includes(pr.id);
-                      return (
-                        <button
-                          key={pr.id}
-                          type="button"
-                          aria-pressed={on}
-                          onClick={() => setForm({ ...form, printer_ids: on ? form.printer_ids.filter((x) => x !== pr.id) : [...form.printer_ids, pr.id] })}
-                          className={cx("flex h-10 items-center gap-2 border px-3 text-sm transition-colors", on ? "border-accent bg-accent/10 text-fg" : "border-line text-fg-muted hover:border-line-strong")}
-                        >
-                          {on ? <Check size={14} className="text-accent" /> : <PrinterIcon size={14} />} {pr.name}
-                        </button>
-                      );
-                    })}
-                </div>
-              )}
-            </Field>
-            <div className="flex items-center justify-between border border-line px-4 py-3">
-              <div>
-                <p className="text-sm">Vai para a cozinha</p>
-                <p className="text-xs text-fg-faint">Desligado, sai pelo bar.</p>
-              </div>
-              <Switch checked={form.kitchen} onChange={(v) => setForm({ ...form, kitchen: v })} label="Vai para a cozinha" />
-            </div>
-            {!!form.id && (
+            <TextField label="Preço (R$)" inputMode="decimal" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} placeholder="0,00" required
+              hint={form.groups.some((g) => g.price_mode === "real") ? "Com complemento de valor real, o preço do item vem da opção." : undefined}
+            />
+            <Expander
+              title="Complementos"
+              summary={form.groups.length ? form.groups.map((g) => g.name || "Sem nome").join(" · ") : "Sabores, adicionais…"}
+              defaultOpen={form.groups.length > 0}
+            >
+              <GroupsEditor value={form.groups} onChange={(groups) => setForm({ ...form, groups })} />
+            </Expander>
+            <Expander title="Configurações" summary={[form.kitchen ? "Cozinha" : "Bar", !form.active && "Desativado"].filter(Boolean).join(" · ")}>
+              <Field label="Sai nas impressoras">
+                {printers.filter((pr) => pr.print_orders).length === 0 ? (
+                  <p className="border border-dashed border-line px-4 py-3 text-sm text-fg-faint">Nenhuma impressora de pedidos. Cadastre em Gestão → Impressoras.</p>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {printers
+                      .filter((pr) => pr.print_orders)
+                      .map((pr) => {
+                        const on = form.printer_ids.includes(pr.id);
+                        return (
+                          <button
+                            key={pr.id}
+                            type="button"
+                            aria-pressed={on}
+                            onClick={() => setForm({ ...form, printer_ids: on ? form.printer_ids.filter((x) => x !== pr.id) : [...form.printer_ids, pr.id] })}
+                            className={cx("flex h-10 items-center gap-2 border px-3 text-sm transition-colors", on ? "border-accent bg-accent/10 text-fg" : "border-line text-fg-muted hover:border-line-strong")}
+                          >
+                            {on ? <Check size={14} className="text-accent" /> : <PrinterIcon size={14} />} {pr.name}
+                          </button>
+                        );
+                      })}
+                  </div>
+                )}
+              </Field>
               <div className="flex items-center justify-between border border-line px-4 py-3">
                 <div>
-                  <p className="text-sm">Disponível para os garçons</p>
-                  <p className="text-xs text-fg-faint">Desativado, some do pedido.</p>
+                  <p className="text-sm">Vai para a cozinha</p>
+                  <p className="text-xs text-fg-faint">Desligado, sai pelo bar.</p>
                 </div>
-                <Switch checked={form.active} onChange={(v) => setForm({ ...form, active: v })} label="Disponível" />
+                <Switch checked={form.kitchen} onChange={(v) => setForm({ ...form, kitchen: v })} label="Vai para a cozinha" />
               </div>
-            )}
+              {!!form.id && (
+                <div className="flex items-center justify-between border border-line px-4 py-3">
+                  <div>
+                    <p className="text-sm">Disponível para os garçons</p>
+                    <p className="text-xs text-fg-faint">Desativado, some do pedido.</p>
+                  </div>
+                  <Switch checked={form.active} onChange={(v) => setForm({ ...form, active: v })} label="Disponível" />
+                </div>
+              )}
+            </Expander>
             <Alert>{error}</Alert>
             {!!form.id && (
               <DeleteButton

@@ -17,12 +17,13 @@ type WaiterStats struct {
 }
 
 type ProductStats struct {
-	Name       string `json:"name"`
-	Category   string `json:"category"`
-	Qty        int    `json:"qty"`
-	TotalCents int64  `json:"total_cents"`
-	Orders     int    `json:"orders"` // em quantas contas apareceu
-	Active     bool   `json:"active"`
+	Name       string   `json:"name"`
+	Category   string   `json:"category"`
+	Qty        int      `json:"qty"`
+	TotalCents int64    `json:"total_cents"`
+	Orders     int      `json:"orders"` // em quantas contas apareceu
+	Active     bool     `json:"active"`
+	Variants   []Bucket `json:"variants,omitempty"` // vendas por complemento escolhido
 }
 
 type CancelStats struct {
@@ -94,8 +95,10 @@ func (s *Server) analysisReport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Todos os produtos do cardápio + os que já saíram dele mas venderam no período.
+	// As variações vêm antes: com uma conexão só, consultar com a lista aberta trava.
+	parts := s.variants("i.product_id", from, to)
 	rows, err = s.db.Query(`
-		SELECT p.name, COALESCE(NULLIF(p.category, ''), 'Sem categoria'), p.active,
+		SELECT p.id, p.name, COALESCE(NULLIF(p.category, ''), 'Sem categoria'), p.active,
 		       COALESCE(v.qty, 0), COALESCE(v.total, 0), COALESCE(v.orders, 0)
 		FROM products p LEFT JOIN (
 			SELECT i.product_id, SUM(i.quantity - i.canceled_qty) AS qty, SUM((i.quantity - i.canceled_qty) * i.unit_price_cents) AS total,
@@ -106,7 +109,9 @@ func (s *Server) analysisReport(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		for rows.Next() {
 			var p ProductStats
-			rows.Scan(&p.Name, &p.Category, &p.Active, &p.Qty, &p.TotalCents, &p.Orders)
+			var id string
+			rows.Scan(&id, &p.Name, &p.Category, &p.Active, &p.Qty, &p.TotalCents, &p.Orders)
+			p.Variants = parts[id]
 			a.Products = append(a.Products, p)
 		}
 		rows.Close()

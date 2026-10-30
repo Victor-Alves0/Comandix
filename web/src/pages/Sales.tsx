@@ -1,4 +1,4 @@
-import { ChartColumn } from "lucide-react";
+import { ChartColumn, ChevronDown } from "lucide-react";
 import { useEffect, useState } from "react";
 import { PRESETS, PeriodPicker, rangeQuery, shortDate, type Range } from "../components/Period";
 import { Alert, Empty, Loading, PageHeader, SectionTitle, Tabs, cx, stagger } from "../components/ui";
@@ -185,16 +185,23 @@ function DayBars({ days }: { days: Bucket[] }) {
 
 /** Ranking em lista: nome, barra horizontal fina proporcional ao maior, valor em texto. */
 function Ranking({ rows, detail, share }: { rows: Bucket[]; detail: (b: Bucket) => string; share?: number }) {
+  const [open, setOpen] = useState<string[]>([]);
   if (rows.length === 0) return <p className="text-sm text-fg-faint">Sem dados.</p>;
   const max = Math.max(...rows.map((r) => r.total_cents), 1);
   return (
     <ul className="space-y-4">
       {rows.map((r, i) => (
         <li key={r.key}>
-          <div className="flex items-baseline justify-between gap-4 text-sm">
-            <span className="min-w-0 truncate">
-              <span className="mr-3 font-display text-fg-faint tabular-nums">{String(i + 1).padStart(2, "0")}</span>
-              {r.key}
+          {/* Produto com complementos: toque para ver cada opção (Suco → Laranja, Morango…). */}
+          <div
+            className={cx("flex items-baseline justify-between gap-4 text-sm", r.parts && "cursor-pointer")}
+            onClick={() => r.parts && setOpen(open.includes(r.key) ? open.filter((x) => x !== r.key) : [...open, r.key])}
+            aria-expanded={r.parts ? open.includes(r.key) : undefined}
+          >
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="mr-1.5 font-display text-fg-faint tabular-nums">{String(i + 1).padStart(2, "0")}</span>
+              <span className="truncate">{r.key}</span>
+              {r.parts && <ChevronDown size={14} className={cx("shrink-0 self-center text-fg-faint transition-transform", open.includes(r.key) && "rotate-180")} />}
             </span>
             <span className="shrink-0 tabular-nums">
               {money(r.total_cents)}
@@ -204,6 +211,19 @@ function Ranking({ rows, detail, share }: { rows: Bucket[]; detail: (b: Bucket) 
           <div className="mt-2 h-1 bg-surface-3">
             <div className="h-full rounded-r-[2px] bg-accent transition-[width] duration-700" style={{ width: `${(r.total_cents / max) * 100}%`, transitionTimingFunction: "var(--ease-out-soft)" }} />
           </div>
+          {r.parts && open.includes(r.key) && (
+            <ul className="mt-3 space-y-1.5 border-l-2 border-accent/50 pl-3 text-sm text-fg-muted">
+              {r.parts.map((v) => (
+                <li key={v.key} className="flex items-baseline justify-between gap-4">
+                  <span className="min-w-0 truncate">{v.key}</span>
+                  <span className="shrink-0 tabular-nums">
+                    {money(v.total_cents)}
+                    <span className="ml-2 text-xs text-fg-faint">{v.count} un.</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
         </li>
       ))}
     </ul>

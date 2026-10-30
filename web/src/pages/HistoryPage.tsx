@@ -110,6 +110,7 @@ export function HistoryPage() {
                               <li key={it.id} className={cx("flex justify-between gap-4", q === 0 && "text-fg-faint line-through")}>
                                 <span>
                                   <span className="text-fg-faint tabular-nums">{q || it.quantity}×</span> {it.product_name}
+                                  {it.options && <span className="text-fg-muted"> ({it.options})</span>}
                                   {it.notes && <span className="text-orange"> · {it.notes}</span>}
                                   {it.canceled_qty > 0 && q > 0 && <span className="text-accent"> · {it.canceled_qty} cancelado</span>}
                                 </span>

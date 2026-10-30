@@ -1,4 +1,4 @@
-import { CircleCheck, Printer as PrinterIcon, Trash2, TriangleAlert, X } from "lucide-react";
+import { ChevronDown, CircleCheck, Printer as PrinterIcon, Trash2, TriangleAlert, X } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useId, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react";
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
@@ -125,6 +125,21 @@ export function SectionTitle({ children, right }: { children: ReactNode; right?:
         <span className="absolute top-1/2 right-0 size-2 -translate-y-1/2 rounded-full border border-line-strong bg-ink" />
       </span>
       {right}
+    </div>
+  );
+}
+
+/** Bloco que abre e fecha: guarda opções que não precisam ficar à vista o tempo todo. */
+export function Expander({ title, summary, defaultOpen = false, children }: { title: string; summary?: string; defaultOpen?: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <div className="border border-line">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex h-13 w-full items-center gap-3 px-4 text-left transition-colors hover:bg-surface-2">
+        <span className="label flex-1 text-fg-muted">{title}</span>
+        {summary && !open && <span className="truncate text-xs text-fg-faint">{summary}</span>}
+        <ChevronDown size={16} className={cx("shrink-0 text-fg-faint transition-transform duration-300", open && "rotate-180")} />
+      </button>
+      {open && <div className="space-y-4 border-t border-line p-4">{children}</div>}
     </div>
   );
 }

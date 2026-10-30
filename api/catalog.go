@@ -146,14 +146,15 @@ func (s *Server) updateEmployee(w http.ResponseWriter, r *http.Request) {
 // ---- Produtos ----
 
 type Product struct {
-	ID          int64   `json:"id"`
-	Name        string  `json:"name"`
-	Description string  `json:"description"`
-	Category    string  `json:"category"`
-	PriceCents  int64   `json:"price_cents"`
-	Kitchen     bool    `json:"kitchen"`
-	Active      bool    `json:"active"`
-	PrinterIDs  []int64 `json:"printer_ids"` // impressoras onde o produto sai; nil no PUT mantém as atuais
+	ID          int64         `json:"id"`
+	Name        string        `json:"name"`
+	Description string        `json:"description"`
+	Category    string        `json:"category"`
+	PriceCents  int64         `json:"price_cents"`
+	Kitchen     bool          `json:"kitchen"`
+	Active      bool          `json:"active"`
+	PrinterIDs  []int64       `json:"printer_ids"` // impressoras onde o produto sai; nil no PUT mantém as atuais
+	Groups      []OptionGroup `json:"groups"`      // complementos; nil no PUT mantém os atuais
 }
 
 func (p *Product) validate() string {
@@ -170,7 +171,7 @@ func (p *Product) validate() string {
 	case p.PriceCents < 0:
 		return "preço inválido"
 	}
-	return ""
+	return validateGroups(p.Groups)
 }
 
 func (s *Server) listProducts(w http.ResponseWriter, r *http.Request) {
@@ -191,6 +192,7 @@ func (s *Server) listProducts(w http.ResponseWriter, r *http.Request) {
 		var p Product
 		rows.Scan(&p.ID, &p.Name, &p.Description, &p.Category, &p.PriceCents, &p.Kitchen, &p.Active)
 		p.PrinterIDs = []int64{}
+		p.Groups = []OptionGroup{}
 		idx[p.ID] = len(list)
 		list = append(list, p)
 	}
@@ -205,6 +207,13 @@ func (s *Server) listProducts(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		links.Close()
+	}
+	if groups, err := loadGroups(s.db, 0); err == nil {
+		for pid, g := range groups {
+			if i, ok := idx[pid]; ok {
+				list[i].Groups = g
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, list)
 }
@@ -228,6 +237,7 @@ func (s *Server) createProduct(w http.ResponseWriter, r *http.Request) {
 	p.ID, _ = res.LastInsertId()
 	p.Active = true
 	s.setProductPrinters(p.ID, p.PrinterIDs)
+	s.setProductGroups(p.ID, p.Groups)
 	writeJSON(w, http.StatusCreated, p)
 }
 
@@ -252,6 +262,7 @@ func (s *Server) updateProduct(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.setProductPrinters(id, p.PrinterIDs)
+	s.setProductGroups(id, p.Groups)
 	w.WriteHeader(http.StatusNoContent)
 }
 

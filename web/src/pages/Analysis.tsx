@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Download, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, Download, Search } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { Button, Empty, SectionTitle, Tabs, cx, stagger } from "../components/ui";
 import { money, normalize, type Bucket } from "../lib/api";
@@ -6,7 +6,7 @@ import { money, normalize, type Bucket } from "../lib/api";
 export type Analysis = {
   waiters: { name: string; tables: number; items: number; gross_cents: number; discount_cents: number; service_cents: number; net_cents: number; stay_min: number }[];
   categories: Bucket[];
-  products: { name: string; category: string; qty: number; total_cents: number; orders: number; active: boolean }[];
+  products: { name: string; category: string; qty: number; total_cents: number; orders: number; active: boolean; variants?: Bucket[] }[]; // variants: por complemento
   heat: number[][];
   heat_count: number[][];
   canceled: { reason: string; units: number; cents: number }[];
@@ -159,11 +159,15 @@ export function Products({ data, range }: { data: Analysis; range: string }) {
   const total = sold.reduce((s, p) => s + p.total_cents, 0);
   const list = (view === "vendidos" ? sold : idle).filter((p) => !q || normalize(p.name + " " + p.category).includes(normalize(q)));
   const maxCat = Math.max(...data.categories.map((c) => c.total_cents), 1);
+  const [open, setOpen] = useState<string[]>([]);
 
   const csv = () =>
     downloadCsv(`produtos-${range}`, [
       ["Produto", "Categoria", "Quantidade", "Total", "% do faturamento", "Contas", "No cardápio"],
-      ...data.products.map((p) => [p.name, p.category, p.qty, reais(p.total_cents), pct(p.total_cents, total), p.orders, p.active ? "sim" : "não"]),
+      ...data.products.flatMap((p) => [
+        [p.name, p.category, p.qty, reais(p.total_cents), pct(p.total_cents, total), p.orders, p.active ? "sim" : "não"],
+        ...(p.variants ?? []).map((v) => [`${p.name} — ${v.key}`, p.category, v.count, reais(v.total_cents), pct(v.total_cents, total), "", ""]),
+      ]),
     ]);
 
   return (
@@ -214,19 +218,47 @@ export function Products({ data, range }: { data: Analysis; range: string }) {
           <p className="py-6 text-sm text-fg-faint">{view === "parados" ? "Todos os produtos venderam no período." : "Nada encontrado."}</p>
         ) : (
           <div className="border-t border-line">
-            {list.map((p, i) => (
-              <div key={p.name} className="grid grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-4 border-b border-line py-3 text-sm sm:grid-cols-[2rem_minmax(0,1fr)_8rem_5rem_7rem_4rem]">
-                <span className="text-xs text-fg-faint tabular-nums">{view === "vendidos" ? i + 1 : "—"}</span>
-                <span className="min-w-0">
-                  <span className="block truncate">{p.name}</span>
-                  {!p.active && <span className="text-xs text-fg-faint">fora do cardápio</span>}
-                </span>
-                <span className="hidden truncate text-fg-faint sm:block">{p.category}</span>
-                <span className="hidden text-right tabular-nums sm:block">{p.qty} un.</span>
-                <span className="text-right tabular-nums">{money(p.total_cents)}</span>
-                <span className="hidden text-right text-xs text-fg-faint tabular-nums sm:block">{pct(p.total_cents, total)}</span>
-              </div>
-            ))}
+            {list.map((p, i) => {
+              const expanded = open.includes(p.name);
+              const row = "grid grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-4 text-sm sm:grid-cols-[2rem_minmax(0,1fr)_8rem_5rem_7rem_4rem]";
+              return (
+                <div key={p.name} className="border-b border-line">
+                  <div
+                    className={cx(row, "py-3", p.variants && "cursor-pointer hover:bg-surface-1")}
+                    onClick={() => p.variants && setOpen(expanded ? open.filter((x) => x !== p.name) : [...open, p.name])}
+                    aria-expanded={p.variants ? expanded : undefined}
+                  >
+                    <span className="text-xs text-fg-faint tabular-nums">{view === "vendidos" ? i + 1 : "—"}</span>
+                    <span className="min-w-0">
+                      <span className="flex items-center gap-1.5">
+                        <span className="truncate">{p.name}</span>
+                        {p.variants && <ChevronDown size={14} className={cx("shrink-0 text-fg-faint transition-transform", expanded && "rotate-180")} />}
+                      </span>
+                      {!p.active && <span className="text-xs text-fg-faint">fora do cardápio</span>}
+                      <span className="text-xs text-fg-faint sm:hidden">{p.qty} un.</span>
+                    </span>
+                    <span className="hidden truncate text-fg-faint sm:block">{p.category}</span>
+                    <span className="hidden text-right tabular-nums sm:block">{p.qty} un.</span>
+                    <span className="text-right tabular-nums">{money(p.total_cents)}</span>
+                    <span className="hidden text-right text-xs text-fg-faint tabular-nums sm:block">{pct(p.total_cents, total)}</span>
+                  </div>
+                  {expanded &&
+                    p.variants?.map((v) => (
+                      <div key={v.key} className={cx(row, "border-t border-line/60 bg-surface-1/60 py-2 text-fg-muted")}>
+                        <span />
+                        <span className="min-w-0 truncate border-l-2 border-accent/60 pl-2">
+                          {v.key}
+                          <span className="ml-2 text-xs text-fg-faint sm:hidden">{v.count} un.</span>
+                        </span>
+                        <span className="hidden sm:block" />
+                        <span className="hidden text-right tabular-nums sm:block">{v.count} un.</span>
+                        <span className="text-right tabular-nums">{money(v.total_cents)}</span>
+                        <span className="hidden text-right text-xs text-fg-faint tabular-nums sm:block">{pct(v.total_cents, p.total_cents)}</span>
+                      </div>
+                    ))}
+                </div>
+              );
+            })}
           </div>
         )}
       </section>

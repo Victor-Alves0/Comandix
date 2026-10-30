@@ -260,15 +260,25 @@ export function RankTable({ rows, detail, unit }: { rows: Bucket[]; detail: (b: 
           </tr>
         </thead>
         <tbody className="divide-y divide-line">
-          {rows.map((r, i) => (
+          {rows.flatMap((r, i) => [
             <tr key={r.key} className="hover:bg-surface-1">
               <td className="px-4 py-2.5 font-display text-fg-faint tabular-nums">{String(i + 1).padStart(2, "0")}</td>
               <td className="max-w-0 truncate px-2 py-2.5">{r.key}</td>
               <td className="px-4 py-2.5 text-right text-fg-muted tabular-nums">{detail(r)}</td>
               <td className="px-4 py-2.5 text-right tabular-nums">{money(r.total_cents)}</td>
               <td className="px-4 py-2.5 text-right text-fg-faint tabular-nums">{Math.round((r.total_cents / total) * 100)}%</td>
-            </tr>
-          ))}
+            </tr>,
+            // Complementos aparecem logo abaixo do produto, recuados.
+            ...(r.parts ?? []).map((v) => (
+              <tr key={`${r.key}/${v.key}`} className="text-fg-muted">
+                <td />
+                <td className="max-w-0 truncate px-2 py-1.5 pl-5 text-xs">↳ {v.key}</td>
+                <td className="px-4 py-1.5 text-right text-xs tabular-nums">{v.count} un.</td>
+                <td className="px-4 py-1.5 text-right text-xs tabular-nums">{money(v.total_cents)}</td>
+                <td />
+              </tr>
+            )),
+          ])}
         </tbody>
       </table>
     </div>

@@ -277,7 +277,9 @@ func upgrade(db *sql.DB) {
 	if addColumn(db, "employees", "perms", "TEXT NOT NULL DEFAULT ''") {
 		db.Exec(`UPDATE employees SET perms = ? WHERE role = 'garcom'`, defaultWaiterPerms)
 	}
-	addColumn(db, "orders", "tip_cents", "INTEGER NOT NULL DEFAULT 0") // gorjeta: anotação, fora do total
+	db.Exec(optionsSchema)
+	addColumn(db, "order_items", "options", "TEXT NOT NULL DEFAULT ''") // complementos escolhidos, já com o preço somado no item
+	addColumn(db, "orders", "tip_cents", "INTEGER NOT NULL DEFAULT 0")  // gorjeta: anotação, fora do total
 	if addColumn(db, "order_items", "canceled_qty", "INTEGER NOT NULL DEFAULT 0") {
 		// Itens cancelados antes do cancelamento parcial existir: a quantidade inteira foi cancelada.
 		db.Exec(`UPDATE order_items SET canceled_qty = quantity WHERE status = 'cancelado'`)

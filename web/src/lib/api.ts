@@ -25,7 +25,12 @@ export type Product = {
   kitchen: boolean;
   active: boolean;
   printer_ids: number[];
+  groups: OptionGroup[]; // complementos (ex.: Sabor)
 };
+
+export type ProductOption = { id: number; name: string; price_cents: number };
+/** price_mode "soma": a opção soma ao produto; "real": é o preço do item (com mais de uma escolha, vale a maior). */
+export type OptionGroup = { id: number; name: string; min: number; max: number; price_mode: "soma" | "real"; same_price: boolean; price_cents: number; options: ProductOption[] };
 
 export type OpenTable = {
   number: number;
@@ -56,6 +61,7 @@ export type OrderItem = {
   id: number;
   product_id: number;
   product_name: string;
+  options: string; // complementos escolhidos
   quantity: number;
   canceled_qty: number;
   unit_price_cents?: number;
@@ -99,6 +105,7 @@ export type ActiveItem = {
   order_id: number;
   table_number: number;
   product_name: string;
+  options: string;
   quantity: number;
   notes: string;
   status: ItemStatus;
@@ -123,7 +130,7 @@ export type ClosedOrder = {
   item_count: number;
 };
 
-export type Bucket = { key: string; total_cents: number; count: number };
+export type Bucket = { key: string; total_cents: number; count: number; parts?: Bucket[] }; // parts: vendas por complemento
 
 export type Sales = {
   from: string;
