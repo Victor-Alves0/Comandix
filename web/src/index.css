@@ -185,3 +185,23 @@
     box-shadow: 0 0 0 6px transparent;
   }
 }
+
+/* Janelas: sobem de baixo no celular e abrem no centro, com leve zoom, no computador. */
+.janela {
+  animation: sobe 0.45s var(--ease-out-soft) both;
+}
+@media (min-width: 40rem) {
+  .janela {
+    animation: abre 0.35s var(--ease-out-soft) both;
+  }
+}
+@keyframes abre {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}

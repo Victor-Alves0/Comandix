@@ -251,6 +251,8 @@ func upgrade(db *sql.DB) {
 	addColumn(db, "orders", "discount_cents", "INTEGER NOT NULL DEFAULT 0")
 	addColumn(db, "orders", "service_cents", "INTEGER NOT NULL DEFAULT 0")
 	addColumn(db, "orders", "session_id", "INTEGER REFERENCES cash_sessions(id)")
+	// Mesa fechada sem venda (todos os itens cancelados): fica no banco, mas não entra nas vendas.
+	addColumn(db, "orders", "voided", "INTEGER NOT NULL DEFAULT 0")
 	if addColumn(db, "order_items", "canceled_qty", "INTEGER NOT NULL DEFAULT 0") {
 		// Itens cancelados antes do cancelamento parcial existir: a quantidade inteira foi cancelada.
 		db.Exec(`UPDATE order_items SET canceled_qty = quantity WHERE status = 'cancelado'`)

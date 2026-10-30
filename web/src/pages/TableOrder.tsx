@@ -1,7 +1,7 @@
 import { ArrowLeft, ArrowRightLeft, Ban, Banknote, BellRing, Check, Eye, Minus, MoreVertical, Plus, Printer, Receipt, RotateCcw, Search, Trash2, Wallet, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
-import { Alert, Button, Empty, IconButton, Loading, Sheet, Switch, Tag, cx, menuFrom, stagger, useMenu, useToast, type MenuItem } from "../components/ui";
+import { Alert, Button, Empty, IconButton, Kbd, Loading, Sheet, Switch, Tag, cx, menuFrom, stagger, useHotkeys, useMenu, useToast, type MenuItem } from "../components/ui";
 import {
   ago,
   api,
@@ -64,6 +64,7 @@ export function TableOrder() {
   }, [sheet, params, setParams]);
   const [detail, setDetail] = useState<number | null>(null);
   const [actionError, setActionError] = useState("");
+  const [releasing, setReleasing] = useState(false);
   const [busy, setBusy] = useState(false);
   const order = data?.order ?? null;
   const setOrder = (o: Order) => setData({ number: Number(number), order: o });
@@ -155,6 +156,34 @@ export function TableOrder() {
     }
   }
 
+  async function release() {
+    if (!order) return;
+    setBusy(true);
+    try {
+      await api(`/orders/${order.id}/release`, { method: "POST" });
+      toast(`Mesa ${pad(Number(number))} liberada`);
+      navigate("/mesas");
+    } catch (e) {
+      setActionError((e as Error).message);
+      setBusy(false);
+      setReleasing(false);
+    }
+  }
+
+  // Atalhos da mesa (fora de campos de texto e com nenhuma janela aberta).
+  const free = !sheet && detail === null;
+  const hasItems = !!order?.items.some((i) => left(i) > 0);
+  useHotkeys(
+    {
+      p: () => (order ? canOrder && setSheet("add") : canOrder && openTable()),
+      c: () => order && canOrder && hasItems && !order.bill_requested_at && requestBill(),
+      t: () => order && canOrder && (setTransferOnly(null), setSheet("transfer")),
+      r: () => order && showMoney && hasItems && setSheet("receive"),
+      escape: () => navigate("/mesas"),
+    },
+    free,
+  );
+
   if (!data) return error ? <Alert>{error}</Alert> : <Loading />;
 
   const live = order?.items.filter((i) => left(i) > 0) ?? [];
@@ -192,7 +221,7 @@ export function TableOrder() {
       {order && (
         <dl className="entra mb-8 grid grid-cols-2 border border-line bg-surface-0/60 sm:grid-cols-4" style={stagger(1)}>
           <Info label="Comanda" value={`#${order.id}`} detail={order.waiter_name} />
-          <Info label="Abertura" value={clock(order.opened_at)} detail={`${ago(order.opened_at)}`} />
+          <Info label="Abertura" value={`${parseDate(order.opened_at).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} ${clock(order.opened_at)}`} detail={`${ago(order.opened_at)}`} />
           <Info label="Último pedido" value={order.items.length && lastAt ? clock(lastAt) : "—"} detail={order.items.length ? ago(lastAt!) : "nenhum ainda"} />
           <Info label="Conta pedida" value={order.bill_requested_at ? clock(order.bill_requested_at) : "—"} detail={order.bill_requested_at ? `${ago(order.bill_requested_at)}` : "ainda não"} tone={order.bill_requested_at ? "text-warning" : undefined} />
         </dl>
@@ -222,25 +251,26 @@ export function TableOrder() {
           <p className="label mt-5 text-fg-muted">Nenhuma comanda aberta</p>
           {canOrder && (
             <Button size="lg" className="mt-8" onClick={openTable} loading={busy}>
-              <Plus size={16} /> Abrir mesa
+              <Plus size={16} /> Abrir mesa <Kbd>P</Kbd>
             </Button>
           )}
         </div>
       ) : order.items.length === 0 ? (
         <Empty icon={<Receipt size={30} strokeWidth={1.1} />} title="Comanda aberta">
-          Lance o primeiro pedido desta mesa.
+          Lance o primeiro pedido desta mesa. Se ela foi aberta por engano ou o cliente foi embora, use “Cancelar mesa”.
         </Empty>
       ) : (
         <div className="border-t border-line">
           {/* Cabeçalho da tabela só no computador; no celular cada item vira um bloco. */}
-          <div className={cx("label hidden gap-4 border-b border-line py-3 text-[0.56rem] text-fg-faint md:grid", showMoney ? "md:grid-cols-[3rem_minmax(0,1fr)_6rem_6.5rem_8rem_7rem_6rem]" : "md:grid-cols-[3rem_minmax(0,1fr)_8rem_7rem_6rem]")}>
+          <div className={cx("label hidden gap-4 border-b border-line px-4 py-3 text-[0.56rem] text-fg-faint md:grid", showMoney ? "md:grid-cols-[3rem_minmax(0,1.3fr)_minmax(0,1fr)_6rem_6.5rem_8.5rem_7rem_8rem]" : "md:grid-cols-[3rem_minmax(0,1.3fr)_minmax(0,1fr)_8.5rem_7rem_8rem]")}>
             <span>Qtd</span>
-            <span>Produto · observação</span>
+            <span>Produto</span>
+            <span>Observação</span>
             {showMoney && <span className="text-right">Unitário</span>}
             {showMoney && <span className="text-right">Total</span>}
             <span>Atendente</span>
             <span>Hora</span>
-            <span className="text-right">Status</span>
+            <span className="pr-10 text-right">Status</span>
           </div>
           <ul>
             {order.items.map((it, i) => (
@@ -264,19 +294,37 @@ export function TableOrder() {
           <div className="fixed inset-x-0 bottom-[4.4rem] z-30 border-t border-line bg-ink/85 px-5 py-3 backdrop-blur-xl sm:static sm:mt-10 sm:border-0 sm:bg-transparent sm:p-0 sm:backdrop-blur-none">
             <div className="mx-auto flex max-w-6xl gap-2 sm:mx-0 sm:max-w-none sm:gap-3">
               <Button size="lg" className="flex-1 sm:flex-none" onClick={() => setSheet("add")}>
-                <Plus size={16} /> Pedido
+                <Plus size={16} /> Pedido <Kbd>P</Kbd>
               </Button>
-              {!order.bill_requested_at && (
-                <Button size="lg" variant="outline" onClick={requestBill} loading={busy} disabled={live.length === 0} className="px-4">
-                  <BellRing size={16} /> <span className="hidden sm:inline">Pedir conta</span>
+              {!order.bill_requested_at && live.length > 0 && (
+                <Button size="lg" variant="outline" onClick={requestBill} loading={busy} className="px-4">
+                  <BellRing size={16} /> <span className="hidden sm:inline">Pedir conta</span> <Kbd>C</Kbd>
                 </Button>
               )}
-              <Button size="lg" variant="danger" onClick={() => (setTransferOnly(null), setSheet("transfer"))} className="px-4" title="Transferir ou juntar mesas">
-                <ArrowRightLeft size={16} /> <span className="hidden sm:inline">Transferir</span>
-              </Button>
-              {showMoney && (
-                <Button size="lg" variant="outline" onClick={() => setSheet("receive")} disabled={live.length === 0} className="px-4 sm:ml-auto">
-                  <Wallet size={16} /> Receber
+              {live.length > 0 && (
+                <Button size="lg" variant="danger" onClick={() => (setTransferOnly(null), setSheet("transfer"))} className="px-4" title="Transferir ou juntar mesas">
+                  <ArrowRightLeft size={16} /> <span className="hidden sm:inline">Transferir</span> <Kbd>T</Kbd>
+                </Button>
+              )}
+              {/* Sem nada na conta: a mesa pode ser liberada (aberta por engano, cliente foi embora…). */}
+              {live.length === 0 &&
+                (releasing ? (
+                  <>
+                    <Button size="lg" onClick={release} loading={busy} className="px-4">
+                      <X size={16} /> Confirmar {order.items.length ? "fechamento" : "cancelamento"}
+                    </Button>
+                    <Button size="lg" variant="ghost" onClick={() => setReleasing(false)} className="px-3">
+                      Voltar
+                    </Button>
+                  </>
+                ) : (
+                  <Button size="lg" variant="danger" onClick={() => setReleasing(true)} className="px-4" title="Liberar a mesa sem cobrar">
+                    <X size={16} /> {order.items.length ? "Fechar mesa" : "Cancelar mesa"}
+                  </Button>
+                ))}
+              {showMoney && live.length > 0 && (
+                <Button size="lg" variant="outline" onClick={() => setSheet("receive")} className="px-4 sm:ml-auto">
+                  <Wallet size={16} /> <span className="hidden sm:inline">Receber</span> <Kbd>R</Kbd>
                 </Button>
               )}
             </div>
@@ -374,15 +422,15 @@ function ItemRow({ it, i, showMoney, onOpen, onMenu, onDeliver }: { it: OrderIte
         onContextMenu={onMenu}
         onKeyDown={(e) => e.key === "Enter" && onOpen()}
         className={cx(
-          "grid cursor-pointer grid-cols-[2.5rem_minmax(0,1fr)_auto] items-start gap-x-4 gap-y-1 py-4 transition-colors hover:bg-surface-1/70 md:items-center md:px-0",
-          showMoney ? "md:grid-cols-[3rem_minmax(0,1fr)_6rem_6.5rem_8rem_7rem_6rem]" : "md:grid-cols-[3rem_minmax(0,1fr)_8rem_7rem_6rem]",
+          "grid cursor-pointer grid-cols-[2.5rem_minmax(0,1fr)_auto] items-start gap-x-4 gap-y-1 py-4 transition-colors hover:bg-surface-1/70 md:items-center md:px-4",
+          showMoney ? "md:grid-cols-[3rem_minmax(0,1.3fr)_minmax(0,1fr)_6rem_6.5rem_8.5rem_7rem_8rem]" : "md:grid-cols-[3rem_minmax(0,1.3fr)_minmax(0,1fr)_8.5rem_7rem_8rem]",
           gone && "opacity-45",
         )}
       >
         <span className="font-display text-2xl font-light text-accent tabular-nums">{gone ? it.quantity : q}×</span>
         <div className="min-w-0">
           <p className={cx("text-[0.95rem]", gone && "line-through")}>{it.product_name}</p>
-          {it.notes && <p className="mt-1 border-l border-orange pl-2 text-sm text-orange">{it.notes}</p>}
+          {it.notes && <p className="mt-1 border-l border-orange pl-2 text-sm text-orange md:hidden">{it.notes}</p>}
           {it.canceled_qty > 0 && (
             <p className="mt-1 flex items-center gap-1.5 text-xs text-accent">
               <Ban size={11} />
@@ -395,6 +443,7 @@ function ItemRow({ it, i, showMoney, onOpen, onMenu, onDeliver }: { it: OrderIte
             {it.created_by.split(" ")[0]} · {clock(it.created_at)} · {since(it.created_at)}
           </p>
         </div>
+        <span className="hidden min-w-0 md:block">{it.notes ? <span className="block border-l border-orange pl-2 text-sm text-orange">{it.notes}</span> : <span className="text-sm text-fg-faint">—</span>}</span>
         {showMoney && <span className="hidden text-right text-sm text-fg-muted tabular-nums md:block">{money(it.unit_price_cents ?? 0)}</span>}
         {showMoney && <span className="hidden text-right font-display text-sm tabular-nums md:block">{money(q * (it.unit_price_cents ?? 0))}</span>}
         <span className="hidden truncate text-sm text-fg-muted md:block">{it.created_by}</span>
@@ -701,9 +750,15 @@ function ReceiveSheet({ order, onClose, onPrintBill, onClosed }: { order: Order;
     }
   }
 
+  // 1–9 lançam a forma de pagamento da posição; Ctrl+Enter confirma.
+  const keys: Record<string, () => void> = { "ctrl+enter": () => ready && !busy && confirm() };
+  methods?.slice(0, 9).forEach((m, i) => (keys[String(i + 1)] = () => rest > 0 && add(m)));
+  useHotkeys(keys);
+
   return (
     <Sheet
       open
+      wide
       onClose={onClose}
       kicker={`Mesa ${pad(order.table_number)} · comanda #${order.id}`}
       title="Receber conta"
@@ -714,7 +769,10 @@ function ReceiveSheet({ order, onClose, onPrintBill, onClosed }: { order: Order;
           </Button>
           <Button size="lg" className="min-w-0 flex-1 justify-between px-5" onClick={confirm} loading={busy} disabled={!ready}>
             <span>{lines.length === 0 ? "Pagamento" : rest > 0 ? "Falta" : "Receber"}</span>
-            <span className="tabular-nums">{money(rest > 0 ? rest : total)}</span>
+            <span className="flex items-center gap-3">
+              <span className="tabular-nums">{money(rest > 0 ? rest : total)}</span>
+              {ready && <Kbd>Ctrl ↵</Kbd>}
+            </span>
           </Button>
         </div>
       }
@@ -780,10 +838,11 @@ function ReceiveSheet({ order, onClose, onPrintBill, onClosed }: { order: Order;
         <Loading />
       ) : (
         <div className="grid grid-cols-2 gap-2">
-          {methods.map((m) => (
+          {methods.map((m, i) => (
             <button key={m.id} type="button" onClick={() => add(m)} disabled={rest <= 0} className="flex h-12 items-center gap-2.5 border border-line px-3 text-left text-fg-muted transition-colors duration-300 hover:border-accent hover:text-fg disabled:opacity-35">
               {m.kind === "dinheiro" ? <Banknote size={16} strokeWidth={1.5} /> : <Wallet size={16} strokeWidth={1.5} />}
-              <span className="label truncate text-[0.62rem]">{m.name}</span>
+              <span className="label min-w-0 flex-1 truncate text-[0.62rem]">{m.name}</span>
+              {i < 9 && <Kbd>{i + 1}</Kbd>}
             </button>
           ))}
         </div>
@@ -861,6 +920,7 @@ function AddItems({
   const [lines, setLines] = useState<Line[]>([]);
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
+  const [hi, setHi] = useState(0); // produto destacado pelas setas
 
   useEffect(() => {
     api<Product[]>("/products").then(setProducts).catch((e) => setError(e.message));
@@ -904,9 +964,30 @@ function AddItems({
     }
   }
 
+  useHotkeys({ "ctrl+enter": () => count > 0 && !sending && send() });
+
+  // Busca: setas escolhem o produto, Enter soma, Esc limpa antes de fechar.
+  function onSearchKey(e: ReactKeyboardEvent<HTMLInputElement>) {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      setHi((h) => Math.max(0, Math.min(visible.length - 1, h + (e.key === "ArrowDown" ? 1 : -1))));
+    } else if (e.key === "Enter" && !e.ctrlKey && !e.metaKey) {
+      const p = visible[Math.min(hi, visible.length - 1)];
+      if (p) {
+        e.preventDefault();
+        add(p.id);
+      }
+    } else if (e.key === "Escape" && query) {
+      e.stopPropagation();
+      setQuery("");
+      setHi(0);
+    }
+  }
+
   return (
     <Sheet
       open
+      wide
       onClose={onClose}
       kicker={`Mesa ${pad(tableNumber)}`}
       title="Lançar pedido"
@@ -915,14 +996,27 @@ function AddItems({
           <Alert>{error}</Alert>
           <Button size="lg" className="w-full justify-between" disabled={!count} loading={sending} onClick={send}>
             <span>{count ? `Enviar ${count} ${count === 1 ? "item" : "itens"}` : "Toque nos produtos"}</span>
-            {count > 0 && showMoney && <span className="tabular-nums">{money(subtotal)}</span>}
+            <span className="flex items-center gap-3">
+              {count > 0 && showMoney && <span className="tabular-nums">{money(subtotal)}</span>}
+              {count > 0 && <Kbd>Ctrl ↵</Kbd>}
+            </span>
           </Button>
+          <p className="hidden text-center text-[0.7rem] text-fg-faint md:block">
+            Digite para buscar · <Kbd>↑</Kbd> <Kbd>↓</Kbd> escolhe · <Kbd>↵</Kbd> adiciona · <Kbd>Ctrl ↵</Kbd> envia · <Kbd>Esc</Kbd> limpa/fecha
+          </p>
         </div>
       }
     >
       <div className="flex h-12 items-center gap-3 border border-line bg-surface-2 px-3.5 transition-colors focus-within:border-accent">
         <Search size={16} className="text-fg-faint" />
-        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar no cardápio" className="h-full flex-1 bg-transparent outline-none placeholder:text-fg-faint" />
+        <input
+          autoFocus
+          value={query}
+          onChange={(e) => (setQuery(e.target.value), setHi(0))}
+          onKeyDown={onSearchKey}
+          placeholder="Buscar no cardápio"
+          aria-label="Buscar no cardápio"
+          className="h-full flex-1 bg-transparent outline-none placeholder:text-fg-faint" />
         {query && (
           <button onClick={() => setQuery("")} aria-label="Limpar busca" className="text-fg-faint hover:text-fg">
             <X size={16} />
@@ -934,7 +1028,7 @@ function AddItems({
         {categories.map((c) => (
           <button
             key={c}
-            onClick={() => setCategory(c)}
+            onClick={() => (setCategory(c), setHi(0))}
             className={cx("label shrink-0 border px-3 py-2 text-[0.58rem] transition-colors duration-300", category === c ? "border-accent bg-accent text-white" : "border-line text-fg-faint hover:border-line-strong")}
           >
             {c}
@@ -948,11 +1042,18 @@ function AddItems({
         <p className="py-10 text-center text-sm text-fg-faint">Nada encontrado.</p>
       ) : (
         <ul className="mt-3">
-          {visible.map((p) => {
+          {visible.map((p, idx) => {
             const mine = lines.filter((l) => l.productId === p.id);
             const total = mine.reduce((s, l) => s + l.qty, 0);
             return (
-              <li key={p.id} className={cx("border-b border-line py-3.5 transition-colors", total > 0 && "bg-accent/[0.04]")}>
+              <li
+                key={p.id}
+                className={cx(
+                  "border-b border-l-2 border-b-line py-3.5 pl-3 transition-colors",
+                  idx === Math.min(hi, visible.length - 1) ? "border-l-accent bg-surface-2/60" : "border-l-transparent",
+                  total > 0 && "bg-accent/[0.04]",
+                )}
+              >
                 <div className="flex items-center gap-3">
                   <button className="min-w-0 flex-1 text-left" onClick={() => add(p.id)}>
                     <p className="text-[0.95rem]">{p.name}</p>

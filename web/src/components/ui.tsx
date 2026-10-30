@@ -144,9 +144,25 @@ export function PageHeader({ kicker, title, action, children }: { kicker: string
   );
 }
 
-// ---- Folha (bottom sheet no celular, painel lateral no desktop) ----
+// ---- Janela (sobe de baixo no celular, abre no centro no computador) ----
 
-export function Sheet({ open, onClose, title, kicker, children, footer }: { open: boolean; onClose: () => void; title: string; kicker?: string; children: ReactNode; footer?: ReactNode }) {
+export function Sheet({
+  open,
+  onClose,
+  title,
+  kicker,
+  children,
+  footer,
+  wide,
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  kicker?: string;
+  children: ReactNode;
+  footer?: ReactNode;
+  wide?: boolean;
+}) {
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -160,11 +176,13 @@ export function Sheet({ open, onClose, title, kicker, children, footer }: { open
 
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-end sm:items-stretch" role="dialog" aria-modal aria-label={title}>
+    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6" role="dialog" aria-modal aria-label={title}>
       <div className="absolute inset-0 bg-ink/75 backdrop-blur-sm" style={{ animation: "surge .3s ease both" }} onClick={onClose} />
       <div
-        className="relative flex max-h-[94dvh] w-full flex-col border-t border-accent bg-surface-1 sm:max-h-none sm:max-w-md sm:border-t-0 sm:border-l"
-        style={{ animation: "sobe .45s var(--ease-out-soft) both" }}
+        className={cx(
+          "janela relative flex max-h-[94dvh] w-full flex-col border-t border-accent bg-surface-1 sm:max-h-[88vh] sm:border sm:border-line-strong sm:border-t-accent sm:shadow-[0_40px_80px_-20px_rgb(0_0_0/0.9)]",
+          wide ? "sm:max-w-2xl" : "sm:max-w-lg",
+        )}
       >
         <div className="flex items-start justify-between gap-4 border-b border-line px-6 pt-6 pb-5">
           <div>
@@ -180,6 +198,37 @@ export function Sheet({ open, onClose, title, kicker, children, footer }: { open
       </div>
     </div>
   );
+}
+
+/** Tecla de atalho mostrada ao lado de um botão (só no computador). */
+export function Kbd({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <kbd className={cx("hidden min-w-5 items-center justify-center border border-current/35 px-1 py-px font-sans text-[0.6rem] leading-none tracking-normal opacity-70 md:inline-flex", className)}>
+      {children}
+    </kbd>
+  );
+}
+
+const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName));
+
+/**
+ * Atalhos de teclado da tela. As teclas simples (ex.: "p") só valem fora de campos de texto;
+ * combinações com Ctrl/Alt valem sempre. Chave no formato "ctrl+enter", "alt+1", "p", "escape".
+ */
+export function useHotkeys(map: Record<string, (e: KeyboardEvent) => void>, enabled = true) {
+  useEffect(() => {
+    if (!enabled) return;
+    const onKey = (e: KeyboardEvent) => {
+      const key = [e.ctrlKey || e.metaKey ? "ctrl" : "", e.altKey ? "alt" : "", e.key.toLowerCase()].filter(Boolean).join("+");
+      const fn = map[key];
+      if (!fn) return;
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key !== "Escape" && typing(e.target)) return;
+      e.preventDefault();
+      fn(e);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
 }
 
 // ---- Feedback ----

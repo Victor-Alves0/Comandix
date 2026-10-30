@@ -24,11 +24,11 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { Link, Navigate, Outlet, useLocation } from "react-router";
+import { Link, Navigate, Outlet, useLocation, useNavigate } from "react-router";
 import { ROLE_LABEL, type Role, type User } from "../lib/api";
 import { PrintStatus } from "./PrintStatus";
 import { useAuth } from "../lib/auth";
-import { cx } from "./ui";
+import { Kbd, Sheet, cx, useHotkeys } from "./ui";
 
 export type Item = { to: string; label: string; icon: LucideIcon; roles: Role[]; desc: string };
 export type Module = { key: string; title: string; icon: LucideIcon; desc: string; items: Item[]; to?: string; roles?: Role[] };
@@ -133,6 +133,14 @@ export function AppLayout() {
   const [menu, setMenu] = useState(false);
   useEffect(() => localStorage.setItem("comandix.menu-fixo", pinned ? "1" : "0"), [pinned]);
   useEffect(() => setMenu(false), [path]);
+  const navigate = useNavigate();
+  const [help, setHelp] = useState(false);
+
+  // Alt+1…9 levam a cada item do menu lateral, na ordem; "?" mostra a lista de atalhos.
+  const jump = user ? (modulesFor(user.role).length === 1 ? modulesFor(user.role)[0].items.map((i) => i.to) : modulesFor(user.role).map(hubPath)) : [];
+  const keys: Record<string, () => void> = { "?": () => setHelp((h) => !h) };
+  jump.slice(0, 9).forEach((to, i) => (keys[`alt+${i + 1}`] = () => navigate(to)));
+  useHotkeys(keys, !!user);
 
   if (loading) return <Splash />;
   if (!user) return <Navigate to="/login" replace />;
@@ -198,7 +206,7 @@ export function AppLayout() {
             <Logo className="text-xl md:hidden" />
             {active && (
               <p className="label hidden truncate text-fg-faint md:block">
-                {page && !single ? (
+                {page && !single && page.label !== active.title ? (
                   <>
                     <Link to={hubPath(active)} className="transition-colors hover:text-fg">
                       {active.title}
@@ -213,6 +221,10 @@ export function AppLayout() {
             )}
           </div>
           <div className="flex items-center gap-3">
+            <button onClick={() => setHelp(true)} title="Atalhos do teclado (?)" className="hidden h-8 items-center gap-2 border border-line px-2.5 text-fg-faint transition-colors hover:border-line-strong hover:text-fg lg:flex">
+              <span className="label text-[0.55rem]">Atalhos</span>
+              <Kbd>?</Kbd>
+            </button>
             <div className="text-right leading-tight">
               <p className="text-sm">{user.name.split(" ")[0]}</p>
               <p className="label mt-0.5 text-[0.55rem] text-accent">{ROLE_LABEL[user.role]}</p>
@@ -222,6 +234,7 @@ export function AppLayout() {
         </header>
 
         <PrintStatus />
+        <Shortcuts open={help} onClose={() => setHelp(false)} modules={links.map((l) => l.label)} />
         <main key={path} className="mx-auto w-full max-w-7xl px-5 pt-8 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-8 sm:pt-10 md:pb-16 lg:px-10">
           <Outlet />
         </main>
@@ -285,3 +298,34 @@ export function RequireRole({ roles, children }: { roles: Role[]; children: Reac
 }
 
 export { ALL };
+
+const SHORTCUTS: [string, [string, string][]][] = [
+  ["Mapa de mesas", [["0–9", "digitar o número da mesa"], ["↵", "abrir a mesa digitada"], ["/", "focar o campo da mesa"]]],
+  ["Dentro da mesa", [["P", "lançar pedido (ou abrir a mesa livre)"], ["C", "pedir a conta"], ["T", "transferir / juntar"], ["R", "receber a conta"], ["Esc", "voltar ao mapa"]]],
+  ["Lançar pedido", [["digitar", "busca no cardápio (o cursor já começa lá)"], ["↑ ↓", "escolher o produto"], ["↵", "adicionar o produto destacado"], ["Ctrl ↵", "enviar o pedido"], ["Esc", "limpar a busca / fechar"]]],
+  ["Receber conta", [["1–9", "lançar a forma de pagamento"], ["Ctrl ↵", "confirmar o recebimento"]]],
+];
+
+/** Lista de atalhos do teclado (tecla "?"). */
+function Shortcuts({ open, onClose, modules }: { open: boolean; onClose: () => void; modules: string[] }) {
+  const groups: [string, [string, string][]][] = [["Geral", [["?", "mostrar esta lista"], ...modules.slice(0, 9).map((m, i): [string, string] => [`Alt ${i + 1}`, m])]], ...SHORTCUTS];
+  return (
+    <Sheet open={open} onClose={onClose} wide kicker="Teclado" title="Atalhos">
+      <div className="grid gap-x-10 gap-y-8 sm:grid-cols-2">
+        {groups.map(([title, list]) => (
+          <section key={title}>
+            <p className="label mb-3 text-[0.6rem] text-accent">{title}</p>
+            <ul className="space-y-2.5">
+              {list.map(([k, what]) => (
+                <li key={k + what} className="flex items-baseline justify-between gap-4 text-sm">
+                  <span className="text-fg-muted">{what}</span>
+                  <kbd className="shrink-0 border border-line-strong px-1.5 py-0.5 font-sans text-[0.68rem] text-fg">{k}</kbd>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
+    </Sheet>
+  );
+}

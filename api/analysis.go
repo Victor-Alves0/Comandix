@@ -62,7 +62,7 @@ func (s *Server) analysisReport(w http.ResponseWriter, r *http.Request) {
 			       COALESCE(SUM((i.quantity - i.canceled_qty) * i.unit_price_cents), 0) AS gross,
 			       COALESCE(SUM(i.quantity - i.canceled_qty), 0) AS items
 			FROM orders o LEFT JOIN order_items i ON i.order_id = o.id
-			WHERE o.status = 'closed' AND date(o.closed_at, 'localtime') BETWEEN ? AND ?
+			WHERE o.status = 'closed' AND o.voided = 0 AND date(o.closed_at, 'localtime') BETWEEN ? AND ?
 			GROUP BY o.id)
 		SELECT e.name, COUNT(*), SUM(items), SUM(gross), SUM(discount_cents), SUM(service_cents), CAST(AVG(stay) AS INTEGER)
 		FROM o JOIN employees e ON e.id = o.waiter_id GROUP BY e.id ORDER BY 4 DESC`, from, to)

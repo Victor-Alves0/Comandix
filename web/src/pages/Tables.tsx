@@ -1,7 +1,7 @@
 import { ArrowRight, ArrowRightLeft, BellRing, Coffee, DoorOpen, Plus, Printer, Wallet } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { Empty, Loading, SectionTitle, cx, stagger, useMenu, useToast, type MenuItem } from "../components/ui";
+import { Empty, Loading, SectionTitle, cx, stagger, useHotkeys, useMenu, useToast, type MenuItem } from "../components/ui";
 import { STATE_LABEL, api, isFinancial, money, pad, since, tableState, type Floor, type OpenTable, type PrintResult, type TableState } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { usePolling } from "../lib/usePolling";
@@ -76,6 +76,20 @@ export function Tables() {
     return items;
   }
   const [typed, setTyped] = useState("");
+  // Digitar um número em qualquer lugar da tela já vai para o campo "Mesa nº"; "/" só foca.
+  useHotkeys({
+    "/": () => document.getElementById("mesa")?.focus(),
+    ...Object.fromEntries(
+      "0123456789".split("").map((d) => [
+        d,
+        () => {
+          document.getElementById("mesa")?.focus();
+          setTyped((t) => (t + d).slice(0, 4));
+          setError("");
+        },
+      ]),
+    ),
+  });
   const [error, setError] = useState("");
   const [mine, setMine] = useState(user?.role === "garcom");
   const [page, setPage] = useState(0);

@@ -407,3 +407,31 @@ func (s *Server) reprintItems(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"prints": prints})
 }
+
+// releaseTable libera uma mesa aberta por engano ou que desistiu: sem itens, a comanda some;
+// com todos os itens cancelados, fecha zerada e marcada como cancelada (fora das vendas, mas no histórico de cancelamentos).
+func (s *Server) releaseTable(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "id")
+	if !ok || !s.openOrderOrFail(w, id) {
+		return
+	}
+	var items, active int
+	s.db.QueryRow(`SELECT COUNT(*), COALESCE(SUM(quantity > canceled_qty), 0) FROM order_items WHERE order_id = ?`, id).Scan(&items, &active)
+	if active > 0 {
+		writeErr(w, http.StatusConflict, "a mesa tem itens na conta: receba a conta ou cancele os itens antes")
+		return
+	}
+	var err error
+	if items == 0 {
+		s.db.Exec(`DELETE FROM print_jobs WHERE order_id = ?`, id)
+		_, err = s.db.Exec(`DELETE FROM orders WHERE id = ? AND status = 'open'`, id)
+	} else {
+		_, err = s.db.Exec(`UPDATE orders SET status = 'closed', voided = 1, closed_at = CURRENT_TIMESTAMP, closed_by = ?, payment_method = 'Mesa cancelada'
+			WHERE id = ? AND status = 'open'`, userFrom(r).ID, id)
+	}
+	if err != nil {
+		serverErr(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

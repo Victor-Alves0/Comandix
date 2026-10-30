@@ -74,7 +74,7 @@ const closedTotals = `
 		       COALESCE(SUM((i.quantity - i.canceled_qty) * i.unit_price_cents), 0) - o.discount_cents + o.service_cents AS total,
 		       COALESCE(SUM(i.quantity - i.canceled_qty), 0) AS items
 		FROM orders o LEFT JOIN order_items i ON i.order_id = o.id
-		WHERE o.status = 'closed' AND date(o.closed_at, 'localtime') BETWEEN ? AND ?
+		WHERE o.status = 'closed' AND o.voided = 0 AND date(o.closed_at, 'localtime') BETWEEN ? AND ?
 		GROUP BY o.id
 	)`
 

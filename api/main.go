@@ -52,6 +52,7 @@ func main() {
 	mux.HandleFunc("GET /api/items", s.auth(s.listActiveItems))
 	mux.HandleFunc("POST /api/orders/{id}/request-bill", s.auth(s.requestBill, "garcom", "caixa"))
 	mux.HandleFunc("POST /api/orders/{id}/transfer", s.auth(s.transferOrder, "garcom", "caixa"))
+	mux.HandleFunc("POST /api/orders/{id}/release", s.auth(s.releaseTable, "garcom", "caixa"))
 	// Cancelar item lançado mexe na conta: só caixa e gerente (fica registrado quem e por quê).
 	mux.HandleFunc("POST /api/orders/{id}/items/{itemId}/cancel", s.auth(s.cancelItem, "caixa"))
 
