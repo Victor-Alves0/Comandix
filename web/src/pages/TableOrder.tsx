@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowRightLeft, Ban, Banknote, BellRing, Check, ChevronDown, Eye, Minus, MoreVertical, Plus, Printer, Receipt, RotateCcw, Search, Trash2, Wallet, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { Alert, Button, Empty, IconButton, Kbd, Loading, Sheet, Switch, Tag, cx, menuFrom, stagger, useHotkeys, useMenu, useToast, type MenuItem } from "../components/ui";
 import {
@@ -1064,6 +1064,7 @@ function ReceivePanel({
 
 type Line = { key: number; productId: number; qty: number; notes: string; options?: number[] }; // options: complementos escolhidos
 const sameOptions = (a: number[] = [], b: number[] = []) => a.length === b.length && a.every((x) => b.includes(x));
+const sumQty = (ls: Line[]) => ls.reduce((s, l) => s + l.qty, 0);
 
 // Atalhos de observação: um toque adiciona ou tira o texto da observação da linha.
 const FOOD_NOTES = ["Sem cebola", "Sem tomate", "Sem molho", "Ao ponto", "Bem passado", "Mal passado", "Para viagem"];
@@ -1076,6 +1077,30 @@ function toggleNote(notes: string, chip: string) {
 }
 
 let nextKey = 1;
+
+/** Rascunho do aparelho: o que já foi salvo (vai para a conferência) e a leva sendo montada. */
+type Draft = { lines: Line[]; batch: Line[] };
+function loadDraft(key: string): Draft {
+  try {
+    const raw = JSON.parse(localStorage.getItem(key) ?? "null");
+    const d: Draft = Array.isArray(raw) ? { lines: raw, batch: [] } : { lines: raw?.lines ?? [], batch: raw?.batch ?? [] };
+    nextKey = Math.max(nextKey, ...[...d.lines, ...d.batch].map((l) => l.key + 1));
+    return d;
+  } catch {
+    return { lines: [], batch: [] };
+  }
+}
+
+/** Junta a leva no que já foi salvo: mesmo produto, complementos e observação viram uma linha só. */
+function merge(lines: Line[], batch: Line[]) {
+  const out = [...lines];
+  for (const b of batch) {
+    const i = out.findIndex((l) => l.productId === b.productId && sameOptions(l.options, b.options) && l.notes.trim() === b.notes.trim());
+    if (i < 0) out.push({ ...b, notes: b.notes.trim() });
+    else out[i] = { ...out[i], qty: out[i].qty + b.qty };
+  }
+  return out;
+}
 
 function AddItems({
   orderId,
@@ -1095,26 +1120,19 @@ function AddItems({
   const [query, setQuery] = useState("");
   // Rascunho salvo no aparelho: fechar a janela sem querer não perde o que já foi anotado.
   const draftKey = `comandix.rascunho.${orderId}`;
-  const [lines, setLines] = useState<Line[]>(() => {
-    try {
-      const saved: Line[] = JSON.parse(localStorage.getItem(draftKey) ?? "[]");
-      nextKey = Math.max(nextKey, ...saved.map((l) => l.key + 1));
-      return saved;
-    } catch {
-      return [];
-    }
-  });
+  const [draft, setDraft] = useState<Draft>(() => loadDraft(draftKey));
+  const { lines, batch } = draft;
   useEffect(() => {
-    if (lines.length) localStorage.setItem(draftKey, JSON.stringify(lines));
+    if (lines.length || batch.length) localStorage.setItem(draftKey, JSON.stringify(draft));
     else localStorage.removeItem(draftKey);
-  }, [lines, draftKey]);
-  // Montar → conferir com a mesa → confirmar e lançar.
+  }, [draft, lines.length, batch.length, draftKey]);
+  // Montar (salva cada leva com a sua observação) → conferir e editar com a mesa → confirmar e lançar.
   const [step, setStep] = useState<"montar" | "conferir">("montar");
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
   const [hi, setHi] = useState(0); // produto destacado pelas setas
-  // Produto com complementos: abre a escolha antes de entrar no pedido (key: trocando as opções de uma linha; apart: linha nova mesmo se igual).
-  const [picking, setPicking] = useState<{ productId: number; ids: number[]; key?: number; apart?: boolean } | null>(null);
+  // Produto com complementos: abre a escolha antes de entrar na leva (key: trocando as opções de uma linha).
+  const [picking, setPicking] = useState<{ productId: number; ids: number[]; key?: number } | null>(null);
 
   useEffect(() => {
     api<Product[]>("/products").then(setProducts).catch((e) => setError(e.message));
@@ -1123,41 +1141,56 @@ function AddItems({
   const byId = useMemo(() => new Map((products ?? []).map((p) => [p.id, p])), [products]);
   const categories = useMemo(() => ["Todos", ...new Set((products ?? []).map((p) => p.category))], [products]);
   const visible = (products ?? []).filter((p) => (category === "Todos" || p.category === category) && normalize(p.name).includes(normalize(query.trim())));
-  const count = lines.reduce((s, l) => s + l.qty, 0);
-  const lineTotal = (l: Line) => {
-    const p = byId.get(l.productId);
-    return p ? l.qty * unitPrice(p, l.options) : 0;
-  };
-  const subtotal = lines.reduce((s, l) => s + lineTotal(l), 0);
+  const count = sumQty(lines);
+  const batchCount = sumQty(batch);
+  const total = (ls: Line[]) =>
+    ls.reduce((s, l) => {
+      const p = byId.get(l.productId);
+      return s + (p ? l.qty * unitPrice(p, l.options) : 0);
+    }, 0);
 
-  /** Toque no produto: soma na primeira linha dele (ou cria uma). */
-  const add = useCallback(
-    (productId: number) =>
-      setLines((ls) => {
-        const i = ls.findIndex((l) => l.productId === productId);
-        if (i < 0) return [...ls, { key: nextKey++, productId, qty: 1, notes: "" }];
-        return ls.map((l, j) => (j === i ? { ...l, qty: l.qty + 1 } : l));
-      }),
-    [],
-  );
-  /** Nova linha do mesmo produto, para uma unidade com observação diferente. */
-  const split = (productId: number) =>
-    byId.get(productId)?.groups.length ? setPicking({ productId, ids: [], apart: true }) : setLines((ls) => [...ls, { key: nextKey++, productId, qty: 1, notes: "" }]);
-  /** Toque no produto: com complementos, escolhe antes; sem, soma direto. */
-  const choose = (productId: number) => (byId.get(productId)?.groups.length ? setPicking({ productId, ids: [] }) : add(productId));
+  const setBatch = (fn: (b: Line[]) => Line[]) => setDraft((d) => ({ ...d, batch: fn(d.batch).filter((l) => l.qty > 0) }));
+  const setLines = (fn: (ls: Line[]) => Line[]) => setDraft((d) => ({ ...d, lines: fn(d.lines).filter((l) => l.qty > 0) }));
+
+  /** + no produto: com complementos, escolhe antes; sem, soma na leva. */
+  const choose = (productId: number) => {
+    if (byId.get(productId)?.groups.length) return setPicking({ productId, ids: [] });
+    setBatch((b) => {
+      const i = b.findIndex((l) => l.productId === productId);
+      if (i < 0) return [...b, { key: nextKey++, productId, qty: 1, notes: "" }];
+      return b.map((l, j) => (j === i ? { ...l, qty: l.qty + 1 } : l));
+    });
+  };
+  /** − no produto: tira uma unidade da última linha dele na leva. */
+  const less = (productId: number) =>
+    setBatch((b) => {
+      const i = b.findLastIndex((l) => l.productId === productId);
+      return b.map((l, j) => (j === i ? { ...l, qty: l.qty - 1 } : l));
+    });
   function confirmPick() {
     if (!picking) return;
-    const { productId, ids, key, apart } = picking;
-    setLines((ls) => {
-      if (key !== undefined) return ls.map((l) => (l.key === key ? { ...l, options: ids } : l));
-      const i = apart ? -1 : ls.findIndex((l) => l.productId === productId && sameOptions(l.options, ids));
-      if (i < 0) return [...ls, { key: nextKey++, productId, qty: 1, notes: "", options: ids }];
-      return ls.map((l, j) => (j === i ? { ...l, qty: l.qty + 1 } : l));
-    });
+    const { productId, ids, key } = picking;
+    if (key !== undefined) {
+      const swap = (ls: Line[]) => ls.map((l) => (l.key === key ? { ...l, options: ids } : l));
+      setDraft((d) => ({ lines: swap(d.lines), batch: swap(d.batch) }));
+    } else {
+      setBatch((b) => {
+        const i = b.findIndex((l) => l.productId === productId && sameOptions(l.options, ids));
+        if (i < 0) return [...b, { key: nextKey++, productId, qty: 1, notes: "", options: ids }];
+        return b.map((l, j) => (j === i ? { ...l, qty: l.qty + 1 } : l));
+      });
+    }
     setPicking(null);
   }
   const picked = picking ? byId.get(picking.productId) : undefined;
-  const update = (key: number, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)).filter((l) => l.qty > 0));
+  /** Salvar: a leva entra na lista e a tela fica livre para o mesmo item com outra observação. */
+  const save = () => setDraft((d) => ({ lines: merge(d.lines, d.batch), batch: [] }));
+  const editBatch = (key: number, patch: Partial<Line>) => setBatch((b) => b.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+  const editLine = (key: number, patch: Partial<Line>) => {
+    const next = lines.map((l) => (l.key === key ? { ...l, ...patch } : l)).filter((l) => l.qty > 0);
+    setLines(() => next);
+    if (!next.length) setStep("montar"); // tirou tudo na conferência: volta a montar
+  };
 
   async function send() {
     setSending(true);
@@ -1179,7 +1212,12 @@ function AddItems({
   }
 
   useHotkeys({
-    "ctrl+enter": () => (picking ? picked && !missing(picked, picking.ids) && confirmPick() : count > 0 && !sending && (step === "montar" ? setStep("conferir") : send())),
+    "ctrl+enter": () => {
+      if (picking) return picked && !missing(picked, picking.ids) && confirmPick();
+      if (step === "conferir") return count > 0 && !sending && send();
+      if (batchCount) return save();
+      if (count) setStep("conferir");
+    },
   });
 
   // Busca: setas escolhem o produto, Enter soma, Esc limpa antes de fechar.
@@ -1223,13 +1261,13 @@ function AddItems({
           <div className="space-y-3">
             <Alert>{error}</Alert>
             <div className="flex gap-2">
-              <Button aria-label="Voltar e editar" size="lg" variant="outline" onClick={() => setStep("montar")} className="px-4">
-                <ArrowLeft size={16} /> <span className="hidden sm:inline">Voltar e editar</span>
+              <Button aria-label="Adicionar mais" size="lg" variant="outline" onClick={() => setStep("montar")} className="px-4">
+                <ArrowLeft size={16} /> <span className="hidden sm:inline">Adicionar mais</span>
               </Button>
               <Button size="lg" className="min-w-0 flex-1 justify-between" loading={sending} onClick={send}>
                 <span>Confirmar e lançar</span>
                 <span className="flex items-center gap-3">
-                  {showMoney && <span className="tabular-nums">{money(subtotal)}</span>}
+                  {showMoney && <span className="tabular-nums">{money(total(lines))}</span>}
                   <Kbd>Ctrl ↵</Kbd>
                 </span>
               </Button>
@@ -1238,15 +1276,32 @@ function AddItems({
         ) : (
           <div className="space-y-3">
             <Alert>{error}</Alert>
-            <Button size="lg" className="w-full justify-between" disabled={!count} onClick={() => setStep("conferir")}>
-              <span>{count ? `Salvar e conferir · ${count} ${count === 1 ? "item" : "itens"}` : "Toque nos produtos"}</span>
-              <span className="flex items-center gap-3">
-                {count > 0 && showMoney && <span className="tabular-nums">{money(subtotal)}</span>}
-                {count > 0 && <Kbd>Ctrl ↵</Kbd>}
-              </span>
-            </Button>
+            {batchCount > 0 ? (
+              <Button size="lg" className="w-full justify-between" onClick={save}>
+                <span>
+                  Salvar · {batchCount} {batchCount === 1 ? "item" : "itens"}
+                </span>
+                <span className="flex items-center gap-3">
+                  {showMoney && <span className="tabular-nums">{money(total(batch))}</span>}
+                  <Kbd>Ctrl ↵</Kbd>
+                </span>
+              </Button>
+            ) : (
+              <Button size="lg" className="w-full justify-between" disabled={!count} onClick={() => setStep("conferir")}>
+                <span>{count ? `Conferir · ${count} ${count === 1 ? "item" : "itens"}` : "Toque nos produtos"}</span>
+                <span className="flex items-center gap-3">
+                  {count > 0 && showMoney && <span className="tabular-nums">{money(total(lines))}</span>}
+                  {count > 0 && <Kbd>Ctrl ↵</Kbd>}
+                </span>
+              </Button>
+            )}
+            {batchCount > 0 && count > 0 && (
+              <p className="text-center text-xs text-fg-faint">
+                {count} {count === 1 ? "item já salvo" : "itens já salvos"}
+              </p>
+            )}
             <p className="hidden text-center text-[0.7rem] text-fg-faint md:block">
-              Digite para buscar · <Kbd>↑</Kbd> <Kbd>↓</Kbd> escolhe · <Kbd>↵</Kbd> adiciona · <Kbd>Ctrl ↵</Kbd> confere · <Kbd>Esc</Kbd> limpa/fecha
+              Digite para buscar · <Kbd>↑</Kbd> <Kbd>↓</Kbd> escolhe · <Kbd>↵</Kbd> adiciona · <Kbd>Ctrl ↵</Kbd> salva/confere · <Kbd>Esc</Kbd> limpa/fecha
             </p>
           </div>
         )
@@ -1255,7 +1310,7 @@ function AddItems({
       {picking && picked ? (
         <OptionPicker product={picked} value={picking.ids} onChange={(ids) => setPicking({ ...picking, ids })} />
       ) : step === "conferir" ? (
-        <Review lines={lines} byId={byId} showMoney={showMoney} count={count} />
+        <Review lines={lines} byId={byId} showMoney={showMoney} count={count} onEdit={editLine} onOptions={(l) => setPicking({ productId: l.productId, ids: l.options ?? [], key: l.key })} />
       ) : (
       <>
       <div className="flex h-12 items-center gap-3 border border-line bg-surface-2 px-3.5 transition-colors focus-within:border-accent">
@@ -1300,79 +1355,62 @@ function AddItems({
       ) : (
         <ul className="mt-3">
           {visible.map((p, idx) => {
-            const mine = lines.filter((l) => l.productId === p.id);
-            const total = mine.reduce((s, l) => s + l.qty, 0);
+            const mine = batch.filter((l) => l.productId === p.id);
+            const qty = sumQty(mine);
+            const saved = sumQty(lines.filter((l) => l.productId === p.id));
             return (
               <li
                 key={p.id}
                 className={cx(
                   "border-b border-l-2 border-b-line py-3.5 pr-3 pl-3 transition-colors",
                   idx === Math.min(hi, visible.length - 1) ? "border-l-accent bg-surface-2/60" : "border-l-transparent",
-                  total > 0 && "bg-accent/[0.04]",
+                  qty > 0 && "bg-accent/[0.04]",
                 )}
               >
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-2">
                   <button className="min-w-0 flex-1 text-left" onClick={() => choose(p.id)}>
                     <p className="text-[0.95rem]">{p.name}</p>
-                    <p className="mt-0.5 text-sm text-fg-faint tabular-nums">{priceLabel(p)}</p>
+                    <p className="mt-0.5 text-sm text-fg-faint tabular-nums">
+                      {priceLabel(p)}
+                      {saved > 0 && <span className="text-accent/80"> · {saved} salvo{saved > 1 && "s"}</span>}
+                    </p>
                   </button>
-                  {total > 0 && <span className="font-display text-xl font-light text-accent tabular-nums">{total}</span>}
+                  {qty > 0 && (
+                    <>
+                      <span className="w-8 text-center font-display text-xl font-light text-accent tabular-nums">{qty}</span>
+                      <button
+                        onClick={() => less(p.id)}
+                        aria-label={`Menos ${p.name}`}
+                        className="flex size-10 items-center justify-center border border-accent text-accent transition-colors active:scale-95 hover:bg-accent/10"
+                      >
+                        <Minus size={16} />
+                      </button>
+                    </>
+                  )}
                   <button
                     onClick={() => choose(p.id)}
                     aria-label={`Adicionar ${p.name}`}
-                    className={cx("flex size-10 items-center justify-center border transition-colors duration-300 active:scale-95", total ? "border-accent bg-accent text-white" : "border-accent text-accent hover:bg-accent hover:text-white")}
+                    className={cx("flex size-10 items-center justify-center border transition-colors duration-300 active:scale-95", qty ? "border-accent bg-accent text-white" : "border-accent text-accent hover:bg-accent hover:text-white")}
                   >
                     <Plus size={16} />
                   </button>
                 </div>
 
-                {mine.map((l, i) => (
+                {/* A leva deste produto: só a observação (e os complementos); quantidade fica no topo. */}
+                {mine.map((l) => (
                   <div key={l.key} className="mt-3 border-l-2 border-orange bg-surface-2/70 p-3" style={{ animation: "entra .35s var(--ease-out-soft) both" }}>
                     {p.groups.length > 0 && (
-                      <button onClick={() => setPicking({ productId: p.id, ids: l.options ?? [], key: l.key })} className="mb-2.5 flex w-full items-baseline gap-2 text-left text-sm">
-                        <span className="min-w-0 flex-1">{optionsLabel(p, l.options) || "Sem complemento"}</span>
+                      <button onClick={() => setPicking({ productId: p.id, ids: l.options ?? [], key: l.key })} className="mb-2 flex w-full items-baseline gap-2 text-left text-sm">
+                        <span className="min-w-0 flex-1">
+                          {mine.length > 1 && <span className="text-accent tabular-nums">{l.qty}× </span>}
+                          {optionsLabel(p, l.options) || "Sem complemento"}
+                        </span>
                         <span className="shrink-0 text-xs text-fg-faint underline underline-offset-4">trocar</span>
                       </button>
                     )}
-                    <div className="flex items-center gap-2">
-                      <div className="flex items-center">
-                        <button onClick={() => update(l.key, { qty: l.qty - 1 })} aria-label={`Menos ${p.name}`} className="flex size-8 items-center justify-center border border-line-strong text-fg-muted active:scale-95">
-                          <Minus size={14} />
-                        </button>
-                        <span className="w-8 text-center font-display text-lg font-light tabular-nums">{l.qty}</span>
-                        <button onClick={() => update(l.key, { qty: l.qty + 1 })} aria-label={`Mais ${p.name}`} className="flex size-8 items-center justify-center border border-line-strong text-fg-muted active:scale-95">
-                          <Plus size={14} />
-                        </button>
-                      </div>
-                      <input
-                        value={l.notes}
-                        onChange={(e) => update(l.key, { notes: e.target.value })}
-                        placeholder={mine.length > 1 ? `Observação da ${i + 1}ª` : "Observação para a cozinha"}
-                        aria-label={`Observação de ${p.name}`}
-                        className="h-8 min-w-0 flex-1 border-b border-line bg-transparent px-1 text-sm text-orange outline-none placeholder:text-fg-faint focus:border-orange"
-                      />
-                    </div>
-                    <div className="sem-barra mt-2.5 flex gap-1.5 overflow-x-auto">
-                      {(p.kitchen ? FOOD_NOTES : DRINK_NOTES).map((chip) => {
-                        const on = l.notes.split(",").some((x) => normalize(x.trim()) === normalize(chip));
-                        return (
-                          <button
-                            key={chip}
-                            onClick={() => update(l.key, { notes: toggleNote(l.notes, chip) })}
-                            className={cx("shrink-0 border px-2 py-1 text-xs transition-colors", on ? "border-orange bg-orange/15 text-orange" : "border-line text-fg-faint hover:text-fg-muted")}
-                          >
-                            {chip}
-                          </button>
-                        );
-                      })}
-                    </div>
+                    <NoteInput line={l} product={p} onChange={(notes) => editBatch(l.key, { notes })} />
                   </div>
                 ))}
-                {mine.length > 0 && (
-                  <button onClick={() => split(p.id)} className="mt-2 text-xs text-fg-faint underline-offset-4 hover:text-orange hover:underline">
-                    + outra com observação diferente
-                  </button>
-                )}
               </li>
             );
           })}
@@ -1384,23 +1422,83 @@ function AddItems({
   );
 }
 
-/** Conferência: a lista do pedido em letra grande, para ler para a mesa (ou lembrar enquanto busca no bar). */
-function Review({ lines, byId, showMoney, count }: { lines: Line[]; byId: Map<number, Product>; showMoney: boolean; count: number }) {
+/** Observação com os atalhos (sem gelo, ao ponto…). */
+function NoteInput({ line, product, onChange }: { line: Line; product: Product; onChange: (notes: string) => void }) {
+  return (
+    <>
+      <input
+        value={line.notes}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={product.kitchen ? "Observação para a cozinha" : "Observação"}
+        aria-label={`Observação de ${product.name}`}
+        className="h-9 w-full border-b border-line bg-transparent px-1 text-sm text-orange outline-none placeholder:text-fg-faint focus:border-orange"
+      />
+      <div className="sem-barra mt-2.5 flex gap-1.5 overflow-x-auto">
+        {(product.kitchen ? FOOD_NOTES : DRINK_NOTES).map((chip) => {
+          const on = line.notes.split(",").some((x) => normalize(x.trim()) === normalize(chip));
+          return (
+            <button
+              key={chip}
+              onClick={() => onChange(toggleNote(line.notes, chip))}
+              className={cx("shrink-0 border px-2 py-1 text-xs transition-colors", on ? "border-orange bg-orange/15 text-orange" : "border-line text-fg-faint hover:text-fg-muted")}
+            >
+              {chip}
+            </button>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+/** Conferência: tudo o que foi salvo, em letra grande para ler com a mesa, ainda editável (quantidade e observação). */
+function Review({
+  lines,
+  byId,
+  showMoney,
+  count,
+  onEdit,
+  onOptions,
+}: {
+  lines: Line[];
+  byId: Map<number, Product>;
+  showMoney: boolean;
+  count: number;
+  onEdit: (key: number, patch: Partial<Line>) => void;
+  onOptions: (l: Line) => void;
+}) {
   return (
     <>
       <p className="mb-5 text-sm text-fg-muted">Confira com a mesa. Ainda não foi enviado.</p>
       <ul className="divide-y divide-line border-y border-line">
         {lines.map((l) => {
           const p = byId.get(l.productId);
+          if (!p) return null;
           return (
-            <li key={l.key} className="flex items-start gap-4 py-4">
-              <span className="w-12 shrink-0 font-display text-3xl leading-none font-light text-accent tabular-nums">{l.qty}×</span>
-              <div className="min-w-0 flex-1">
-                <p className="text-lg leading-snug">{p?.name ?? "Produto"}</p>
-                {p && l.options?.length ? <p className="mt-0.5 text-fg-muted">{optionsLabel(p, l.options)}</p> : null}
-                {l.notes && <p className="mt-1 border-l-2 border-orange pl-2 text-orange">{l.notes}</p>}
+            <li key={l.key} className="py-4">
+              <div className="flex items-start gap-3">
+                <div className="min-w-0 flex-1">
+                  <p className="text-lg leading-snug">{p.name}</p>
+                  {p.groups.length > 0 && (
+                    <button onClick={() => onOptions(l)} className="mt-0.5 text-left text-fg-muted">
+                      {optionsLabel(p, l.options) || "Sem complemento"} <span className="text-xs text-fg-faint underline underline-offset-4">trocar</span>
+                    </button>
+                  )}
+                  {showMoney && <p className="mt-0.5 text-sm text-fg-faint tabular-nums">{money(l.qty * unitPrice(p, l.options))}</p>}
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button onClick={() => onEdit(l.key, { qty: l.qty - 1 })} aria-label={`Menos ${p.name}`} className="flex size-10 items-center justify-center border border-line-strong text-fg-muted active:scale-95">
+                    <Minus size={16} />
+                  </button>
+                  <span className="w-9 text-center font-display text-2xl font-light text-accent tabular-nums">{l.qty}</span>
+                  <button onClick={() => onEdit(l.key, { qty: l.qty + 1 })} aria-label={`Mais ${p.name}`} className="flex size-10 items-center justify-center border border-line-strong text-fg-muted active:scale-95">
+                    <Plus size={16} />
+                  </button>
+                </div>
               </div>
-              {showMoney && p && <span className="shrink-0 pt-1 text-sm text-fg-muted tabular-nums">{money(l.qty * unitPrice(p, l.options))}</span>}
+              <div className="mt-2">
+                <NoteInput line={l} product={p} onChange={(notes) => onEdit(l.key, { notes })} />
+              </div>
             </li>
           );
         })}
