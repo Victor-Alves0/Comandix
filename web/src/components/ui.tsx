@@ -169,6 +169,7 @@ export function Sheet({
   children,
   footer,
   wide,
+  tall,
 }: {
   open: boolean;
   onClose: () => void;
@@ -177,6 +178,7 @@ export function Sheet({
   children: ReactNode;
   footer?: ReactNode;
   wide?: boolean;
+  tall?: boolean; // ocupa a altura toda (listas longas, como o cardápio)
 }) {
   useEffect(() => {
     if (!open) return;
@@ -201,6 +203,7 @@ export function Sheet({
         className={cx(
           "janela relative flex max-h-[94dvh] w-full flex-col border-t border-accent bg-surface-1 sm:max-h-[88vh] sm:border sm:border-line-strong sm:border-t-accent sm:shadow-[0_40px_80px_-20px_rgb(0_0_0/0.9)]",
           wide ? "sm:max-w-2xl" : "sm:max-w-lg",
+          tall && "h-[94dvh] sm:h-[88vh]",
         )}
       >
         <div className="flex items-start justify-between gap-4 border-b border-line px-6 pt-6 pb-5">

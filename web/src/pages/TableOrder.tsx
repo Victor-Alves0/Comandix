@@ -74,6 +74,7 @@ export function TableOrder() {
     if (!sheet && !receiving && params.has("acao")) setParams({}, { replace: true });
   }, [sheet, receiving, params, setParams]);
   const [detail, setDetail] = useState<number | null>(null);
+  const [cancelNow, setCancelNow] = useState(false); // abriu pelo "Cancelar item…": já vem no cancelamento
   const [actionError, setActionError] = useState("");
   const [releasing, setReleasing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -144,7 +145,7 @@ export function TableOrder() {
     if (!order) return [];
     const q = left(it);
     const batch = order.items.filter((i) => i.launch === it.launch && left(i) > 0);
-    const items: MenuItem[] = [{ label: "Ver detalhes", icon: <Eye size={15} />, onSelect: () => setDetail(it.id) }];
+    const items: MenuItem[] = [{ label: "Ver detalhes", icon: <Eye size={15} />, onSelect: () => (setCancelNow(false), setDetail(it.id)) }];
     if (canOrder && q > 0) {
       items.push("-");
       if (may("reimprimir")) {
@@ -155,7 +156,7 @@ export function TableOrder() {
       if (it.status !== "entregue") items.push({ label: "Marcar como entregue", icon: <Check size={15} />, onSelect: () => setStatus(it.id, "entregue") });
       if (may("transferir")) items.push({ label: "Transferir item", icon: <ArrowRightLeft size={15} />, onSelect: () => (setTransferOnly([it.id]), setSheet("transfer")) });
     }
-    if (may("cancelar") && q > 0) items.push("-", { label: "Cancelar item…", icon: <Ban size={15} />, danger: true, onSelect: () => setDetail(it.id) });
+    if (may("cancelar") && q > 0) items.push("-", { label: "Cancelar item…", icon: <Ban size={15} />, danger: true, onSelect: () => (setCancelNow(true), setDetail(it.id)) });
     return items;
   }
 
@@ -233,7 +234,7 @@ export function TableOrder() {
           </h1>
         </div>
         {order && (
-          <div className="text-right">
+          <div className="w-full text-center sm:w-auto sm:text-right">
             <p className="label text-fg-faint">{showTotal ? "Total" : "Itens"}</p>
             <p className="mt-2 font-display text-4xl font-light tabular-nums sm:text-5xl">{showTotal ? money(order.total_cents ?? 0) : units}</p>
             {showTotal && <p className="mt-1 text-xs text-fg-faint">{units} itens</p>}
@@ -340,7 +341,7 @@ export function TableOrder() {
                       i={i}
                       showMoney={showMoney}
                       compact={paying}
-                      onOpen={() => setDetail(it.id)}
+                      onOpen={() => (setCancelNow(false), setDetail(it.id))}
                       onMenu={(e) => openMenu(e, itemMenu(it), `${left(it) || it.quantity}× ${it.product_name}`)}
                       onDeliver={canOrder ? () => setStatus(it.id, "entregue") : undefined}
                     />
@@ -432,8 +433,10 @@ export function TableOrder() {
 
       {order && item && (
         <ItemSheet
+          key={`${item.id}-${cancelNow}`}
           order={order}
           item={item}
+          startCancel={cancelNow}
           canCancel={may("cancelar")}
           onReprint={may("reimprimir") ? (ids, what) => reprint(ids, what) : undefined}
           onClose={() => setDetail(null)}
@@ -539,7 +542,14 @@ function ItemRow({ it, i, showMoney, compact = false, onOpen, onMenu, onDeliver 
                 <Check size={15} />
               </IconButton>
             )}
-            <IconButton label="Mais ações" onClick={(e) => onMenu(menuFrom(e))} className="size-8 border-transparent">
+            <IconButton
+              label="Mais ações"
+              onClick={(e) => {
+                e.stopPropagation(); // a linha abre os detalhes; aqui é só o menu
+                onMenu(menuFrom(e));
+              }}
+              className="size-8 border-transparent"
+            >
               <MoreVertical size={15} />
             </IconButton>
           </div>
@@ -556,6 +566,7 @@ function ItemSheet({
   order,
   item,
   canCancel,
+  startCancel = false,
   onReprint,
   onClose,
   onCanceled,
@@ -563,6 +574,7 @@ function ItemSheet({
   order: Order;
   item: OrderItem;
   canCancel: boolean;
+  startCancel?: boolean;
   onReprint?: (ids: number[], what: string) => void;
   onClose: () => void;
   onCanceled: (o: Order, prints: PrintResult[] | null) => void;
@@ -571,7 +583,7 @@ function ItemSheet({
   const q = left(item);
   const [qty, setQty] = useState(1);
   const [reason, setReason] = useState("");
-  const [confirming, setConfirming] = useState(false);
+  const [confirming, setConfirming] = useState(startCancel && canCancel && q > 0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -630,15 +642,18 @@ function ItemSheet({
         </div>
       )}
       {onReprint && q > 0 && !confirming && (
-        <div className="mb-6 flex flex-wrap gap-2">
-          <Button variant="outline" className="h-10 px-4" onClick={() => onReprint([item.id], item.product_name)}>
-            <Printer size={14} /> Reimprimir item
-          </Button>
-          {batch.length > 1 && (
-            <Button variant="danger" className="h-10 px-4" onClick={() => onReprint(batch.map((i) => i.id), `pedido das ${clock(item.created_at)}`)}>
-              <Printer size={14} /> Pedido inteiro · {batch.length} itens
+        <div className="mb-6">
+          <p className="label mb-2 text-[0.6rem] text-fg-faint">Reimprimir</p>
+          <div className={cx("grid gap-2", batch.length > 1 && "grid-cols-2")}>
+            <Button variant="outline" className="h-11 min-w-0 px-3" onClick={() => onReprint([item.id], item.product_name)}>
+              <Printer size={14} /> <span className="truncate">Este item</span>
             </Button>
-          )}
+            {batch.length > 1 && (
+              <Button variant="danger" className="h-11 min-w-0 px-3" onClick={() => onReprint(batch.map((i) => i.id), `pedido das ${clock(item.created_at)}`)}>
+                <Printer size={14} /> <span className="truncate">Pedido · {batch.length}</span>
+              </Button>
+            )}
+          </div>
         </div>
       )}
       <dl className="divide-y divide-line border-y border-line">
@@ -1133,6 +1148,8 @@ function AddItems({
   const [hi, setHi] = useState(0); // produto destacado pelas setas
   // Produto com complementos: abre a escolha antes de entrar na leva (key: trocando as opções de uma linha).
   const [picking, setPicking] = useState<{ productId: number; ids: number[]; key?: number } | null>(null);
+  const [notesOpen, setNotesOpen] = useState<number[]>([]); // produtos com a observação aberta
+  const toggleNotes = (id: number) => setNotesOpen((o) => (o.includes(id) ? o.filter((x) => x !== id) : [...o, id]));
 
   useEffect(() => {
     api<Product[]>("/products").then(setProducts).catch((e) => setError(e.message));
@@ -1242,6 +1259,7 @@ function AddItems({
     <Sheet
       open
       wide
+      tall
       // Na conferência, fechar (X ou Esc) volta para a montagem em vez de sair.
       onClose={() => (picking ? setPicking(null) : step === "conferir" ? setStep("montar") : onClose())}
       kicker={`Mesa ${pad(tableNumber)}`}
@@ -1316,7 +1334,8 @@ function AddItems({
       <div className="flex h-12 items-center gap-3 border border-line bg-surface-2 px-3.5 transition-colors focus-within:border-accent">
         <Search size={16} className="text-fg-faint" />
         <input
-          autoFocus
+          // No computador já entra digitando; no celular o teclado não sobe sozinho e a lista fica livre.
+          autoFocus={matchMedia("(pointer: fine)").matches}
           value={query}
           onChange={(e) => (setQuery(e.target.value), setHi(0))}
           onKeyDown={onSearchKey}
@@ -1368,7 +1387,8 @@ function AddItems({
                 )}
               >
                 <div className="flex items-center gap-2">
-                  <button className="min-w-0 flex-1 text-left" onClick={() => choose(p.id)}>
+                  {/* Tocar no item: soma o primeiro; com itens na leva, abre e fecha a observação. */}
+                  <button className="min-w-0 flex-1 text-left" onClick={() => (qty ? toggleNotes(p.id) : choose(p.id))} aria-expanded={qty ? notesOpen.includes(p.id) : undefined}>
                     <p className="text-[0.95rem]">{p.name}</p>
                     <p className="mt-0.5 text-sm text-fg-faint tabular-nums">
                       {priceLabel(p)}
@@ -1396,8 +1416,26 @@ function AddItems({
                   </button>
                 </div>
 
-                {/* A leva deste produto: só a observação (e os complementos); quantidade fica no topo. */}
-                {mine.map((l) => (
+                {/* A leva deste produto: só a observação (e os complementos); quantidade fica no topo.
+                    Recolhida, mostra só o resumo; tocar no item abre para editar. */}
+                {qty > 0 && !notesOpen.includes(p.id) && (
+                  <button onClick={() => toggleNotes(p.id)} className="mt-2 flex w-full items-center gap-2 text-left text-sm">
+                    <span className="min-w-0 flex-1 truncate">
+                      {mine
+                        .map((l) => [p.groups.length ? optionsLabel(p, l.options) : "", l.notes].filter(Boolean).join(" · "))
+                        .filter(Boolean)
+                        .map((t, i) => (
+                          <span key={i} className="text-orange">
+                            {i > 0 && " / "}
+                            {t}
+                          </span>
+                        ))}
+                      {!mine.some((l) => l.notes || l.options?.length) && <span className="text-fg-faint">+ observação</span>}
+                    </span>
+                    <ChevronDown size={14} className="shrink-0 text-fg-faint" />
+                  </button>
+                )}
+                {notesOpen.includes(p.id) && mine.map((l) => (
                   <div key={l.key} className="mt-3 border-l-2 border-orange bg-surface-2/70 p-3" style={{ animation: "entra .35s var(--ease-out-soft) both" }}>
                     {p.groups.length > 0 && (
                       <button onClick={() => setPicking({ productId: p.id, ids: l.options ?? [], key: l.key })} className="mb-2 flex w-full items-baseline gap-2 text-left text-sm">
