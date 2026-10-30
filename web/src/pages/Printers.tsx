@@ -101,17 +101,15 @@ export function Printers() {
           </Button>
         }
       >
-        <p className="mt-6 max-w-2xl text-sm leading-relaxed text-fg-muted">
-          Impressoras térmicas de rede (Elgin, Bematech, Epson, Tanca…), pelo IP. Escolha o que sai em cada uma: um produto pode sair em várias, como duas cozinhas ou cozinha e bar.
-        </p>
+        <p className="mt-6 max-w-2xl text-sm text-fg-muted">Térmicas de rede, pelo IP. Escolha o que sai em cada uma.</p>
       </PageHeader>
 
       {printers.length === 0 ? (
         <Empty icon={<PrinterIcon size={28} strokeWidth={1.2} />} title="Nenhuma impressora cadastrada">
-          Cadastre pelo IP que aparece na folha de autoteste da impressora (normalmente segurando o botão de avanço ao ligar).
+          O IP aparece no autoteste (segure o avanço de papel ao ligar).
         </Empty>
       ) : (
-        <div className="mb-14 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {printers.map((p, i) => (
             <article key={p.id} className={cx("card entra flex flex-col", !p.active && "opacity-50")} style={stagger(i)}>
               <button
@@ -151,11 +149,9 @@ export function Printers() {
         </div>
       )}
 
-      <section className="entra" style={stagger(3)}>
+      <section className="entra mt-14" style={stagger(3)}>
         <SectionTitle right={<span className={cx("label", queued ? "text-accent" : "text-fg-faint")}>{queued ? `${queued} na fila` : `${jobs?.length ?? 0} recentes`}</span>}>Fila e impressões</SectionTitle>
-        <p className="-mt-2 mb-5 max-w-2xl text-sm text-fg-faint">
-          Cada impressora imprime em ordem. Se uma parar (sem papel, tampa aberta, desligada), os cupons esperam e saem sozinhos quando ela voltar. Dá para mandar um cupom parado para outra impressora ou descartá-lo.
-        </p>
+        <p className="-mt-2 mb-5 max-w-2xl text-sm text-fg-faint">Impressora parada? Os cupons esperam e saem sozinhos quando ela voltar.</p>
         {!jobs ? (
           <Loading />
         ) : jobs.length === 0 ? (
@@ -217,7 +213,7 @@ export function Printers() {
               value={form.address}
               onChange={(e) => setForm({ ...form, address: e.target.value.trim() })}
               placeholder="192.168.1.50"
-              hint="A porta padrão é 9100. Para outra, use 192.168.1.50:porta."
+              hint="Porta 9100. Outra: 192.168.1.50:porta"
               inputMode="decimal"
               required
             />
@@ -241,7 +237,7 @@ export function Printers() {
               <div className="flex items-center justify-between px-4 py-3">
                 <div>
                   <p className="text-sm">Imprime pedidos</p>
-                  <p className="text-xs text-fg-faint">Via de produção com mesa, itens, quantidade e observações.</p>
+                  <p className="text-xs text-fg-faint">Via da cozinha ou do bar.</p>
                 </div>
                 <Switch checked={form.print_orders} onChange={(v) => setForm({ ...form, print_orders: v })} label="Imprime pedidos" />
               </div>

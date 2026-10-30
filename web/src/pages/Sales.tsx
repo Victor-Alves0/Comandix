@@ -85,7 +85,7 @@ export function Sales() {
             </section>
           )}
 
-          <div className="grid gap-12 lg:grid-cols-2">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-12 lg:grid-cols-2">
             <RankSection section="produtos" title="Produtos mais vendidos" i={2} rows={data.by_product} unit="Unidades" detail={(b) => `${b.count} un.`} />
             <div className="space-y-12">
               <RankSection section="garcons" title="Por garçom" i={3} rows={data.by_waiter} unit="Contas" detail={(b) => `${b.count} ${b.count === 1 ? "conta" : "contas"}`} />

@@ -35,7 +35,7 @@ export function CashHistory() {
       <PageHeader kicker="Relatórios" title="Caixas" />
       {data.length === 0 ? (
         <Empty icon={<HandCoins size={28} strokeWidth={1.2} />} title="Nenhum caixa ainda">
-          Os turnos aparecem aqui a partir da primeira abertura de caixa.
+          Aparecem depois da primeira abertura.
         </Empty>
       ) : (
         <div className="border border-line">

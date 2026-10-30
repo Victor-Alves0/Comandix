@@ -94,9 +94,7 @@ export function Waiters({ rows, range }: { rows: WaiterRow[]; range: string }) {
   return (
     <section className="entra">
       <SectionTitle right={<Export onClick={csv} />}>Por garçom</SectionTitle>
-      <p className="-mt-2 mb-5 max-w-2xl text-sm text-fg-faint">
-        Contas fechadas no período, atribuídas ao garçom que abriu a mesa. A taxa de serviço é a base da comissão. Clique no título de uma coluna para ordenar.
-      </p>
+      <p className="-mt-2 mb-5 max-w-2xl text-sm text-fg-faint">Pelo garçom que abriu a mesa. Clique na coluna para ordenar.</p>
       <div className="overflow-x-auto border border-line">
         <table className="w-full min-w-[60rem] text-sm">
           <thead>
@@ -211,7 +209,7 @@ export function Products({ data, range }: { data: Analysis; range: string }) {
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filtrar produto" className="w-full bg-transparent text-sm outline-none placeholder:text-fg-faint" />
           </label>
         </div>
-        {view === "parados" && <p className="mb-4 text-sm text-fg-faint">Produtos ativos no cardápio que não saíram nenhuma vez no período: candidatos a promoção ou a sair do cardápio.</p>}
+        {view === "parados" && <p className="mb-4 text-sm text-fg-faint">No cardápio, mas sem nenhuma venda no período.</p>}
         {list.length === 0 ? (
           <p className="py-6 text-sm text-fg-faint">{view === "parados" ? "Todos os produtos venderam no período." : "Nada encontrado."}</p>
         ) : (

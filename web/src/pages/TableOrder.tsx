@@ -316,7 +316,7 @@ export function TableOrder() {
 
             {order.items.length === 0 ? (
               <Empty icon={<Receipt size={30} strokeWidth={1.1} />} title="Comanda aberta">
-                Lance o primeiro pedido desta mesa. Se ela foi aberta por engano ou o cliente foi embora, use “Cancelar mesa”.
+                Lance o primeiro pedido ou cancele a mesa.
               </Empty>
             ) : (
               <div className="border-t border-line">
@@ -353,9 +353,9 @@ export function TableOrder() {
                 <div className="h-20 sm:hidden" />
                 {/* No computador a barra gruda no rodapé: o total da conta fica sempre à vista. */}
                 <div className="fixed inset-x-0 bottom-[4.4rem] z-30 border-t border-line bg-ink/85 px-5 py-3 backdrop-blur-xl sm:sticky sm:bottom-0 sm:mt-8 sm:px-0 sm:py-4">
-                  <div className="mx-auto flex max-w-6xl items-center gap-2 sm:mx-0 sm:max-w-none sm:gap-3">
+                  <div className="mx-auto flex max-w-6xl items-center gap-1.5 sm:mx-0 sm:max-w-none sm:gap-3">
                     {may("lancar") && (
-                      <Button size="lg" className="flex-1 sm:flex-none" onClick={() => setSheet("add")}>
+                      <Button size="lg" className="min-w-0 flex-1 px-3 sm:flex-none sm:px-7" onClick={() => setSheet("add")}>
                         <Plus size={16} /> Pedido <Kbd>P</Kbd>
                       </Button>
                     )}
@@ -366,15 +366,15 @@ export function TableOrder() {
                         variant="outline"
                         onClick={(e) => bill.choose(menuFrom(e), "Imprimir a conta em", order.bill_requested_at ? printBill : requestBill)}
                         loading={busy}
-                        className="px-3.5 sm:px-4"
+                        className="w-14 flex-col gap-1 px-0 sm:w-auto sm:flex-row sm:gap-2 sm:px-4"
                       >
                         {order.bill_requested_at ? <Printer size={16} /> : <BellRing size={16} />}
-                        <span className="sm:hidden">Conta</span>
+                        <span className="text-[0.55rem] sm:hidden">Conta</span>
                         <span className="hidden sm:inline">{order.bill_requested_at ? "Tirar conta de novo" : "Tirar conta"}</span> <Kbd>C</Kbd>
                       </Button>
                     )}
                     {may("transferir") && live.length > 0 && (
-                      <Button size="lg" variant="danger" onClick={() => (setTransferOnly(null), setSheet("transfer"))} className="px-4" title="Transferir ou juntar mesas">
+                      <Button size="lg" variant="danger" onClick={() => (setTransferOnly(null), setSheet("transfer"))} className="w-12 px-0 sm:w-auto sm:px-4" title="Transferir ou juntar mesas">
                         <ArrowRightLeft size={16} /> <span className="hidden sm:inline">Transferir</span> <Kbd>T</Kbd>
                       </Button>
                     )}
@@ -401,7 +401,7 @@ export function TableOrder() {
                       </div>
                     )}
                     {showMoney && live.length > 0 && (
-                      <Button size="lg" variant="outline" onClick={() => setReceiving(true)} className="px-4">
+                      <Button size="lg" variant="outline" onClick={() => setReceiving(true)} className="w-12 px-0 sm:w-auto sm:px-4">
                         <Wallet size={16} /> <span className="hidden sm:inline">Receber</span> <Kbd>R</Kbd>
                       </Button>
                     )}
@@ -681,7 +681,7 @@ function ItemSheet({
             placeholder="Ou escreva o motivo"
             className="mt-3 h-11 w-full border-b border-line bg-transparent px-1 text-sm outline-none placeholder:text-fg-faint focus:border-accent"
           />
-          {(item.status === "pendente" || item.status === "preparando") && <p className="mt-4 text-xs text-fg-faint">A produção recebe um aviso impresso de cancelamento.</p>}
+          {(item.status === "pendente" || item.status === "preparando") && <p className="mt-4 text-xs text-fg-faint">A cozinha recebe o aviso impresso.</p>}
         </div>
       )}
     </Sheet>
@@ -720,7 +720,7 @@ function TransferSheet({ order, only, onClose, onDone }: { order: Order; only: n
   const same = n === order.table_number;
   const can = !!to && !outside && !same && picked.size > 0;
   const hint = !to
-    ? "Pode ser uma mesa livre: o sistema abre e já transfere."
+    ? "Mesa livre abre na hora."
     : outside
       ? `O salão tem mesas de 1 a ${floor!.count}.`
       : same
@@ -1234,17 +1234,23 @@ function AddItems({
         )}
       </div>
 
-      <div className="sem-barra -mx-6 mt-4 flex gap-2 overflow-x-auto px-6">
-        {categories.map((c) => (
-          <button
-            key={c}
-            onClick={() => (setCategory(c), setHi(0))}
-            className={cx("label shrink-0 border px-3 py-2 text-[0.58rem] transition-colors duration-300", category === c ? "border-accent bg-accent text-white" : "border-line text-fg-faint hover:border-line-strong")}
+      {categories.length > 2 && (
+        <div className="relative mt-3">
+          <select
+            value={category}
+            onChange={(e) => (setCategory(e.target.value), setHi(0))}
+            aria-label="Categoria"
+            className={cx("h-12 w-full appearance-none border bg-surface-2 pr-10 pl-3.5 outline-none transition-colors focus:border-accent", category === "Todos" ? "border-line text-fg-muted" : "border-accent text-fg")}
           >
-            {c}
-          </button>
-        ))}
-      </div>
+            {categories.map((c) => (
+              <option key={c} value={c}>
+                {c === "Todos" ? "Todas as categorias" : c}
+              </option>
+            ))}
+          </select>
+          <ChevronDown size={16} className="pointer-events-none absolute top-1/2 right-3.5 -translate-y-1/2 text-fg-faint" />
+        </div>
+      )}
 
       {!products ? (
         <Loading />
@@ -1259,7 +1265,7 @@ function AddItems({
               <li
                 key={p.id}
                 className={cx(
-                  "border-b border-l-2 border-b-line py-3.5 pl-3 transition-colors",
+                  "border-b border-l-2 border-b-line py-3.5 pr-3 pl-3 transition-colors",
                   idx === Math.min(hi, visible.length - 1) ? "border-l-accent bg-surface-2/60" : "border-l-transparent",
                   total > 0 && "bg-accent/[0.04]",
                 )}
@@ -1335,7 +1341,7 @@ function AddItems({
 function Review({ lines, byId, showMoney, count }: { lines: Line[]; byId: Map<number, Product>; showMoney: boolean; count: number }) {
   return (
     <>
-      <p className="mb-5 text-sm text-fg-muted">Leia para a mesa e confirme. Nada foi enviado ainda: a cozinha e o bar só recebem depois de confirmar.</p>
+      <p className="mb-5 text-sm text-fg-muted">Confira com a mesa. Ainda não foi enviado.</p>
       <ul className="divide-y divide-line border-y border-line">
         {lines.map((l) => {
           const p = byId.get(l.productId);

@@ -70,13 +70,11 @@ export function Payments() {
               setForm({ ...blank });
             }}
           >
-            <Plus size={16} /> Nova forma
+            <Plus size={16} /> <span className="hidden sm:inline">Nova forma</span>
           </Button>
         }
       >
-        <p className="mt-6 max-w-xl text-sm leading-relaxed text-fg-muted">
-          As formas que aparecem ao receber uma conta. Crie quantas precisar (ex.: uma por maquininha), renomeie ou desative. Desativar não apaga o histórico de vendas.
-        </p>
+        <p className="mt-6 max-w-xl text-sm text-fg-muted">Aparecem ao receber a conta. Uma por maquininha, se quiser.</p>
       </PageHeader>
 
       <section className="entra max-w-3xl" style={stagger(1)}>
@@ -137,7 +135,7 @@ export function Payments() {
             <label className="flex items-center justify-between gap-4 border border-line p-4">
               <span>
                 <span className="block text-sm">Aceita troco</span>
-                <span className="text-xs text-fg-faint">Marque só para dinheiro: o caixa pode receber a mais e devolver a diferença.</span>
+                <span className="text-xs text-fg-faint">Só para dinheiro.</span>
               </span>
               <Switch checked={form.kind === "dinheiro"} onChange={(v) => setForm({ ...form, kind: v ? "dinheiro" : "outro" })} label="Aceita troco" />
             </label>

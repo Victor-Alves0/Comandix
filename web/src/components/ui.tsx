@@ -28,7 +28,7 @@ export function Button({ variant = "primary", size = "md", loading, className, c
       disabled={disabled || loading}
       aria-busy={loading || undefined}
       className={cx(
-        "label inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap transition-[color,background-color,box-shadow,border-color,transform] duration-300 active:scale-[0.98]",
+        "label inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap [&_svg]:shrink-0 transition-[color,background-color,box-shadow,border-color,transform] duration-300 active:scale-[0.98]",
         "disabled:pointer-events-none disabled:opacity-40",
         size === "md" ? "h-11 px-5" : "h-14 px-7 text-[0.72rem]",
         variants[variant],
@@ -119,8 +119,8 @@ export function Switch({ checked, onChange, label }: { checked: boolean; onChang
 /** Rótulo magenta seguido de linha fina terminando num círculo: motivo gráfico da referência. */
 export function SectionTitle({ children, right }: { children: ReactNode; right?: ReactNode }) {
   return (
-    <div className="mb-5 flex items-center gap-4">
-      <h2 className="label shrink-0 text-accent">{children}</h2>
+    <div className="mb-5 flex items-center gap-3 sm:gap-4">
+      <h2 className="label min-w-0 truncate text-accent">{children}</h2>
       <span className="relative h-px flex-1 bg-line">
         <span className="absolute top-1/2 right-0 size-2 -translate-y-1/2 rounded-full border border-line-strong bg-ink" />
       </span>
@@ -135,7 +135,7 @@ export function PageHeader({ kicker, title, action, children }: { kicker: string
       <div className="flex items-end justify-between gap-4">
         <div className="min-w-0">
           <p className="label text-fg-faint">{kicker}</p>
-          <h1 className="display cursor-after mt-3 text-[2.75rem] sm:text-7xl">{title}</h1>
+          <h1 className="display cursor-after mt-3 text-[clamp(1.6rem,8vw,2.75rem)] sm:text-7xl">{title}</h1>
         </div>
         {action}
       </div>
@@ -251,7 +251,7 @@ export function DeleteButton({ what, onConfirm }: { what: string; onConfirm: () 
   return (
     <div className="border-l-2 border-accent bg-accent/10 p-4" style={{ animation: "entra .3s var(--ease-out-soft) both" }}>
       <p className="text-sm">Excluir {what}?</p>
-      <p className="mt-1 text-xs text-fg-faint">Se já apareceu em vendas, o histórico continua mostrando o nome.</p>
+      <p className="mt-1 text-xs text-fg-faint">O histórico continua com o nome.</p>
       <div className="mt-3 flex gap-2">
         <Button
           type="button"

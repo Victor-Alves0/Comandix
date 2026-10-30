@@ -27,7 +27,7 @@ export function useView(section: string, fallback: View): [View, (v: View) => vo
 
 export function ViewToggle({ value, options, onChange }: { value: View; options: View[]; onChange: (v: View) => void }) {
   return (
-    <div className="flex border border-line" role="radiogroup" aria-label="Tipo de visualização">
+    <div className="flex shrink-0 border border-line" role="radiogroup" aria-label="Tipo de visualização">
       {options.map((o) => {
         const { icon: Icon, label } = o === "barras" && options.includes("linha") ? { icon: ChartColumn, label: "Colunas" } : VIEW[o];
         return (

@@ -77,10 +77,7 @@ export function Backups() {
   return (
     <>
       <PageHeader kicker="Gestão" title="Backups">
-        <p className="mt-6 max-w-xl text-sm text-fg-muted">
-          Um arquivo com tudo do estabelecimento: cardápio, histórico de vendas, equipe e acessos, caixas, impressoras e configurações. Serve para guardar uma cópia
-          segura ou levar o sistema para outro computador.
-        </p>
+        <p className="mt-6 max-w-xl text-sm text-fg-muted">Tudo do estabelecimento num arquivo: cardápio, vendas, equipe e configurações.</p>
       </PageHeader>
 
       <Alert>{error}</Alert>
@@ -89,7 +86,7 @@ export function Backups() {
         <section className="card flex flex-col p-6">
           <HardDriveDownload size={22} strokeWidth={1.4} className="text-accent" />
           <h2 className="display mt-6 text-2xl">Exportar</h2>
-          <p className="mt-2 flex-1 text-sm leading-relaxed text-fg-faint">Baixa uma cópia completa de agora. Guarde num pendrive ou na nuvem.</p>
+          <p className="mt-2 flex-1 text-sm leading-relaxed text-fg-faint">Cópia completa de agora. Guarde num pendrive ou na nuvem.</p>
           <Button size="lg" className="mt-6 self-start" loading={busy === "export"} onClick={() => run("export", () => download(), "Backup baixado")}>
             <Download size={16} /> Baixar backup
           </Button>
@@ -97,7 +94,7 @@ export function Backups() {
         <section className="card flex flex-col p-6">
           <Upload size={22} strokeWidth={1.4} className="text-accent" />
           <h2 className="display mt-6 text-2xl">Importar</h2>
-          <p className="mt-2 flex-1 text-sm leading-relaxed text-fg-faint">Substitui os dados atuais pelos de um backup. Antes, o sistema guarda uma cópia do que existe hoje.</p>
+          <p className="mt-2 flex-1 text-sm leading-relaxed text-fg-faint">Troca os dados atuais pelos do backup. O atual fica guardado.</p>
           <input
             ref={picker}
             type="file"
@@ -119,7 +116,7 @@ export function Backups() {
         <SectionTitle>Cópias guardadas</SectionTitle>
         <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
           <p className="max-w-xl text-sm text-fg-muted">
-            Todo dia o sistema faz uma cópia automática e guarda as 30 últimas{data ? <> em <code className="text-xs text-fg-faint">{data.folder}</code></> : null}.
+            Cópia automática todo dia (guarda 30){data ? <> em <code className="text-xs text-fg-faint">{data.folder}</code></> : null}.
           </p>
           <Button variant="outline" loading={busy === "now"} onClick={() => run("now", () => api("/backups", { method: "POST" }).then(load), "Cópia guardada")}>
             <DatabaseBackup size={15} /> Guardar cópia agora
@@ -174,13 +171,12 @@ export function Backups() {
           }
         >
           <p className="text-sm leading-relaxed text-fg-muted">
-            Tudo o que está no sistema agora (mesas abertas, vendas, cardápio, equipe e configurações) vai ser trocado pelo conteúdo de{" "}
+            Todos os dados atuais serão trocados por{" "}
             <strong className="text-fg">{restore.file ? restore.file.name : when(restore.stored!.created_at)}</strong>
             {restore.file ? ` (${size(restore.file.size)})` : ""}.
           </p>
           <p className="mt-4 border-l-2 border-warning bg-warning/10 px-4 py-3 text-sm">
-            Antes de trocar, o sistema guarda uma cópia do que existe hoje — dá para voltar atrás pela lista de cópias. Depois todos entram de novo com os acessos do
-            backup.
+            Uma cópia do que existe hoje fica guardada. Depois, todos entram de novo.
           </p>
         </Sheet>
       )}

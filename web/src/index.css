@@ -53,6 +53,10 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     -webkit-tap-highlight-color: transparent;
+    /* Uso como app no celular: sem zoom de toque duplo nem fonte que cresce sozinha ao girar a tela. */
+    touch-action: manipulation;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
   }
   body {
     @apply bg-ink font-sans text-fg;
@@ -60,6 +64,7 @@
     background-image: radial-gradient(120% 60% at 50% -10%, #1f2427 0%, #0e0f10 45%, #000 100%);
     background-attachment: fixed;
     min-height: 100dvh;
+    overflow-x: clip; /* nada passa da largura da tela (é o que fazia o celular afastar o zoom) */
   }
   ::selection {
     @apply bg-accent text-white;

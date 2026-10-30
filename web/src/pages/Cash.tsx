@@ -82,9 +82,7 @@ export function Cash() {
         <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_24rem]">
           <section className="entra" style={stagger(1)}>
             <SectionTitle>Abrir caixa</SectionTitle>
-            <p className="mb-6 max-w-lg text-sm leading-relaxed text-fg-muted">
-              Conte o dinheiro que fica na gaveta para troco. As contas só podem ser recebidas com o caixa aberto, e tudo o que for recebido entra neste turno até o fechamento.
-            </p>
+            <p className="mb-6 max-w-lg text-sm text-fg-muted">Quanto fica na gaveta para troco? Pode deixar em branco.</p>
             <MoneyInput label="Fundo de troco" value={fundo} onChange={setFundo} autoFocus />
             <div className="mt-3 flex flex-wrap gap-2">
               {FUNDOS.map((f) => (
@@ -457,7 +455,7 @@ function CloseSheet({ summary: c, onClose, onDone }: { summary: CashSummary; onC
           </dl>
           <MoneyInput label="Dinheiro contado na gaveta" value={counted} onChange={setCounted} autoFocus />
           {/* Contar a gaveta é opcional: em branco, fecha com R$ 0,00 contado. */}
-          {counted === "" && <p className="mt-3 text-xs text-fg-faint">Não conta a gaveta? Pode fechar assim mesmo: fica registrado como R$ 0,00 contado.</p>}
+          {counted === "" && <p className="mt-3 text-xs text-fg-faint">Em branco fecha como R$ 0,00.</p>}
           {counted !== "" && (
             <p className={cx("mt-4 flex items-center justify-between border px-4 py-3", diff === 0 ? "border-success/40 text-success" : diff > 0 ? "border-warning/40 text-warning" : "border-accent/50 text-accent")}>
               <span className="label text-[0.6rem]">{diff === 0 ? "Confere" : diff > 0 ? "Sobra" : "Falta"}</span>
@@ -468,10 +466,10 @@ function CloseSheet({ summary: c, onClose, onDone }: { summary: CashSummary; onC
             value={note}
             onChange={(e) => setNote(e.target.value)}
             rows={3}
-            placeholder="Observação (opcional): ex. diferença explicada, moedas, cheque…"
+            placeholder="Observação (opcional)"
             className="mt-6 w-full resize-none border border-line bg-surface-2 p-3 text-sm outline-none placeholder:text-fg-faint focus:border-accent"
           />
-          <p className="mt-3 text-xs text-fg-faint">O relatório do fechamento sai na impressora de contas, com espaço para assinatura.</p>
+          <p className="mt-3 text-xs text-fg-faint">O relatório sai na impressora de contas.</p>
         </>
       )}
     </Sheet>

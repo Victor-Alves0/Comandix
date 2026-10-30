@@ -90,10 +90,10 @@ export function Menu() {
         action={
           isAdmin && (
             <div className="flex gap-2">
-              <Button variant="outline" onClick={() => setManaging(true)}>
+              <Button variant="outline" onClick={() => setManaging(true)} className="px-4 sm:px-5">
                 <Tags size={15} /> <span className="hidden sm:inline">Categorias</span>
               </Button>
-              <Button onClick={() => edit()}>
+              <Button onClick={() => edit()} className="px-4 sm:px-5">
                 <Plus size={15} /> <span className="hidden sm:inline">Novo produto</span>
               </Button>
             </div>
@@ -192,7 +192,7 @@ export function Menu() {
             <TextField label="Preço (R$)" inputMode="decimal" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} placeholder="0,00" required />
             <Field label="Sai nas impressoras">
               {printers.filter((pr) => pr.print_orders).length === 0 ? (
-                <p className="border border-dashed border-line px-4 py-3 text-sm text-fg-faint">Nenhuma impressora de pedidos cadastrada. Cadastre em Gestão → Impressoras.</p>
+                <p className="border border-dashed border-line px-4 py-3 text-sm text-fg-faint">Nenhuma impressora de pedidos. Cadastre em Gestão → Impressoras.</p>
               ) : (
                 <div className="flex flex-wrap gap-2">
                   {printers
@@ -217,7 +217,7 @@ export function Menu() {
             <div className="flex items-center justify-between border border-line px-4 py-3">
               <div>
                 <p className="text-sm">Vai para a cozinha</p>
-                <p className="text-xs text-fg-faint">Desligado, sai pronto do bar e não aparece na tela da cozinha.</p>
+                <p className="text-xs text-fg-faint">Desligado, sai pelo bar.</p>
               </div>
               <Switch checked={form.kitchen} onChange={(v) => setForm({ ...form, kitchen: v })} label="Vai para a cozinha" />
             </div>
@@ -225,7 +225,7 @@ export function Menu() {
               <div className="flex items-center justify-between border border-line px-4 py-3">
                 <div>
                   <p className="text-sm">Disponível para os garçons</p>
-                  <p className="text-xs text-fg-faint">Desativado, some na hora da lista de pedidos.</p>
+                  <p className="text-xs text-fg-faint">Desativado, some do pedido.</p>
                 </div>
                 <Switch checked={form.active} onChange={(v) => setForm({ ...form, active: v })} label="Disponível" />
               </div>
@@ -287,7 +287,7 @@ function CategoriesSheet({ cats, onClose, onChanged }: { cats: Category[]; onClo
 
   return (
     <Sheet open onClose={onClose} kicker="Cardápio" title="Categorias">
-      <p className="mb-5 text-sm text-fg-muted">A ordem daqui é a ordem das abas na hora de lançar o pedido. Toque no nome para renomear.</p>
+      <p className="mb-5 text-sm text-fg-muted">A ordem vale para as abas do pedido. Toque no nome para renomear.</p>
       <Alert>{error}</Alert>
       <ul className="divide-y divide-line border border-line">
         {cats.map((c, i) => (

@@ -108,14 +108,14 @@ export function Settings() {
       <section className="entra mt-14 max-w-2xl" style={stagger(2)}>
         <SectionTitle>Conta e atendimento</SectionTitle>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Number_ label="Taxa de serviço" suffix="%" value={service} onChange={setService} max={2} hint="Valor sugerido ao receber a conta; o caixa pode mudar o percentual na hora." />
-          <Number_ label="Mesa ociosa após" suffix="min" value={idle} onChange={setIdle} max={3} hint="Sem pedido novo nesse tempo, a mesa aparece como ociosa no mapa." />
+          <Number_ label="Taxa de serviço" suffix="%" value={service} onChange={setService} max={2} hint="Sugerida ao receber; dá para mudar na hora." />
+          <Number_ label="Mesa ociosa após" suffix="min" value={idle} onChange={setIdle} max={3} hint="Sem pedido novo nesse tempo, fica ociosa." />
         </div>
         <div className="card mt-4 flex items-center gap-4 px-5 py-4">
           <Switch checked={auto} onChange={setAuto} label="Taxa de serviço já marcada" />
           <div>
             <p className="text-sm">Taxa de serviço já vem marcada</p>
-            <p className="mt-0.5 text-xs text-fg-faint">Desligado, o caixa marca a taxa só quando o cliente aceitar.</p>
+            <p className="mt-0.5 text-xs text-fg-faint">Desligado, o caixa marca quando o cliente aceitar.</p>
           </div>
         </div>
 
@@ -130,9 +130,7 @@ export function Settings() {
 
       <section className="entra mt-14 max-w-2xl" style={stagger(3)}>
         <SectionTitle>Impressoras de contas (PDV)</SectionTitle>
-        <p className="mb-6 max-w-lg text-sm leading-relaxed text-fg-muted">
-          Onde saem a conta para o cliente conferir, o comprovante e a 2ª via. Com mais de uma marcada, o sistema pergunta em qual imprimir.
-        </p>
+        <p className="mb-6 max-w-lg text-sm text-fg-muted">Conta, comprovante e 2ª via. Com mais de uma, o sistema pergunta.</p>
         {!printers ? (
           <Loading />
         ) : printers.length === 0 ? (
