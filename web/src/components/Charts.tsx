@@ -1,6 +1,6 @@
-import { ChartBar, ChartColumn, ChartLine, ChartPie, Table2, type LucideIcon } from "lucide-react";
+import { ChartLine, ChartPie, Grid3x3, Table2, type LucideIcon } from "lucide-react";
 import { useState } from "react";
-import { money, type Bucket } from "../lib/api";
+import { money, type Bucket, type Series } from "../lib/api";
 import { shortDate } from "./Period";
 import { cx } from "./ui";
 
@@ -10,9 +10,9 @@ import { cx } from "./ui";
 export const SLICE_COLORS = ["#ed145b", "#3987e5", "#d95926", "#199e70", "#c98500"];
 const OTHER = "#5b6066";
 
-export type View = "barras" | "linha" | "rosca" | "tabela";
+export type View = "linha" | "rosca" | "tabela" | "mapa";
 const VIEW: Record<View, { icon: LucideIcon; label: string }> = {
-  barras: { icon: ChartBar, label: "Barras" },
+  mapa: { icon: Grid3x3, label: "Mapa" },
   linha: { icon: ChartLine, label: "Linha" },
   rosca: { icon: ChartPie, label: "Pizza" },
   tabela: { icon: Table2, label: "Tabela" },
@@ -21,7 +21,10 @@ const VIEW: Record<View, { icon: LucideIcon; label: string }> = {
 /** Visualização escolhida por seção; fica guardada no navegador. */
 export function useView(section: string, fallback: View): [View, (v: View) => void] {
   const key = `comandix.view.${section}`;
-  const [v, setV] = useState<View>(() => (localStorage.getItem(key) as View) || fallback);
+  const [v, setV] = useState<View>(() => {
+    const saved = localStorage.getItem(key) as View | null;
+    return saved && saved in VIEW ? saved : fallback; // quem tinha escolhido as barras antigas cai no padrão
+  });
   return [v, (n) => (localStorage.setItem(key, n), setV(n))];
 }
 
@@ -29,7 +32,7 @@ export function ViewToggle({ value, options, onChange }: { value: View; options:
   return (
     <div className="flex shrink-0 border border-line" role="radiogroup" aria-label="Tipo de visualização">
       {options.map((o) => {
-        const { icon: Icon, label } = o === "barras" && options.includes("linha") ? { icon: ChartColumn, label: "Colunas" } : VIEW[o];
+        const { icon: Icon, label } = VIEW[o];
         return (
           <button
             key={o}
@@ -126,6 +129,134 @@ export function DayLine({ days }: { days: Bucket[] }) {
           ) : null,
         )}
       </div>
+    </div>
+  );
+}
+
+/** Rótulo do eixo do tempo: "14h" ou "30/10". */
+export const bucketLabel = (b: string, hourly: boolean) => (hourly ? `${Number(b)}h` : shortDate(b));
+
+const seriesColor = (s: Series, i: number) => (s.key.startsWith("Outros") ? OTHER : SLICE_COLORS[i % SLICE_COLORS.length]);
+
+/** Várias linhas no mesmo eixo: 2px, cruz + dica com todas as séries, legenda com total e % (identidade nunca só por cor). */
+export function SeriesLine({ series, buckets, hourly }: { series: Series[]; buckets: string[]; hourly: boolean }) {
+  const [hover, setHover] = useState<number | null>(null);
+  const [focus, setFocus] = useState<string | null>(null);
+  if (!series.length || !buckets.length) return <p className="text-sm text-fg-faint">Sem dados no período.</p>;
+  const max = Math.max(...series.flatMap((s) => s.values), 1);
+  const total = series.reduce((sum, s) => sum + s.total_cents, 0) || 1;
+  const x = (i: number) => (buckets.length === 1 ? 50 : (i / (buckets.length - 1)) * 100);
+  const y = (v: number) => 100 - (v / max) * 92;
+  const path = (s: Series) => s.values.map((v, i) => `${i ? "L" : "M"}${x(i) * 10},${y(v)}`).join(" ");
+  const every = Math.ceil(buckets.length / 8);
+
+  return (
+    <div className="border border-line bg-surface-0/60 p-5 pt-8">
+      <div className="relative h-56">
+        {[1, 0.5].map((t) => (
+          <div key={t} className="absolute inset-x-0 border-t border-line/70" style={{ top: `${100 - t * 92}%` }}>
+            <span className="absolute -top-2.5 left-0 bg-surface-0 pr-2 text-[0.65rem] text-fg-faint tabular-nums">{money(max * t)}</span>
+          </div>
+        ))}
+        <div className="absolute inset-x-0 bottom-0 border-t border-line-strong" />
+        <div className="absolute inset-y-0 right-2 left-16">
+          <svg viewBox="0 0 1000 100" preserveAspectRatio="none" className="absolute inset-0 size-full overflow-visible" aria-hidden>
+            {series.map((s, i) => (
+              <path key={s.key} d={path(s)} fill="none" stroke={seriesColor(s, i)} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" opacity={focus === null || focus === s.key ? 1 : 0.2} className="transition-opacity duration-200" />
+            ))}
+          </svg>
+          {/* Um dia só: sem linha para desenhar, ficam os pontos. Com a cruz, o ponto de cada série. */}
+          {(hover !== null || buckets.length === 1) &&
+            series.map((s, i) => {
+              const at = hover ?? 0;
+              return <span key={s.key} className="pointer-events-none absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-surface-0" style={{ left: `${x(at)}%`, top: `${y(s.values[at])}%`, background: seriesColor(s, i) }} />;
+            })}
+          {hover !== null && (
+            <>
+              <span className="pointer-events-none absolute inset-y-0 w-px bg-line-strong" style={{ left: `${x(hover)}%` }} />
+              <div className={cx("pointer-events-none absolute top-0 z-10 w-max min-w-40 border border-line-strong bg-surface-2 px-3 py-2 text-xs shadow-[0_16px_32px_-8px_rgb(0_0_0/0.8)]", x(hover) > 60 ? "-translate-x-[calc(100%+10px)]" : "translate-x-2.5")} style={{ left: `${x(hover)}%` }}>
+                <p className="mb-1 text-fg-faint">{bucketLabel(buckets[hover], hourly)}</p>
+                {series.map((s, i) => (
+                  <p key={s.key} className="flex items-center gap-2">
+                    <span className="size-2 shrink-0 rounded-[2px]" style={{ background: seriesColor(s, i) }} />
+                    <span className="max-w-40 flex-1 truncate text-fg-muted">{s.key}</span>
+                    <span className="ml-3 font-display tabular-nums">{money(s.values[hover])}</span>
+                  </p>
+                ))}
+              </div>
+            </>
+          )}
+          <div className="absolute inset-0 flex" onMouseLeave={() => setHover(null)}>
+            {buckets.map((b, i) => (
+              <div key={b} className="h-full flex-1" onMouseEnter={() => setHover(i)} onClick={() => setHover(i)} />
+            ))}
+          </div>
+        </div>
+      </div>
+      <div className="relative mt-2 mr-2 ml-16 h-4">
+        {buckets.map((b, i) =>
+          buckets.length <= 12 || i % every === 0 || i === buckets.length - 1 ? (
+            <span key={b} className="absolute -translate-x-1/2 text-[0.6rem] whitespace-nowrap text-fg-faint tabular-nums" style={{ left: `${x(i)}%` }}>
+              {bucketLabel(b, hourly)}
+            </span>
+          ) : null,
+        )}
+      </div>
+      {series.length > 1 && (
+        <ul className="mt-4 grid gap-x-6 border-t border-line pt-3 sm:grid-cols-2">
+          {series.map((s, i) => (
+            <li key={s.key} onMouseEnter={() => setFocus(s.key)} onMouseLeave={() => setFocus(null)} className={cx("flex items-center gap-3 px-2 py-1.5 text-sm transition-colors", focus === s.key && "bg-surface-1")}>
+              <span className="size-2.5 shrink-0 rounded-[2px]" style={{ background: seriesColor(s, i) }} />
+              <span className="min-w-0 flex-1 truncate">{s.key}</span>
+              <span className="shrink-0 tabular-nums">{money(s.total_cents)}</span>
+              <span className="w-9 shrink-0 text-right text-xs text-fg-faint tabular-nums">{Math.round((s.total_cents / total) * 100)}%</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** A mesma informação do gráfico de linhas, em tabela. */
+export function SeriesTable({ series, buckets, hourly, first = "Dia" }: { series: Series[]; buckets: string[]; hourly: boolean; first?: string }) {
+  if (!series.length || !buckets.length) return <p className="text-sm text-fg-faint">Sem dados no período.</p>;
+  return (
+    <div className="overflow-x-auto border border-line">
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="label border-b border-line text-right text-[0.56rem] text-fg-faint">
+            <th className="px-4 py-3 text-left font-normal">{hourly ? "Hora" : first}</th>
+            {series.map((s) => (
+              <th key={s.key} className="max-w-40 truncate px-4 py-3 font-normal">
+                {s.key}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-line">
+          {buckets.map((b, i) => (
+            <tr key={b} className="text-right tabular-nums hover:bg-surface-1">
+              <td className="px-4 py-2.5 text-left">{bucketLabel(b, hourly)}</td>
+              {series.map((s) => (
+                <td key={s.key} className="px-4 py-2.5">
+                  {s.values[i] ? money(s.values[i]) : <span className="text-fg-faint">—</span>}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr className="border-t border-line-strong text-right font-medium tabular-nums">
+            <td className="px-4 py-3 text-left">Total</td>
+            {series.map((s) => (
+              <td key={s.key} className="px-4 py-3">
+                {money(s.total_cents)}
+              </td>
+            ))}
+          </tr>
+        </tfoot>
+      </table>
     </div>
   );
 }
@@ -253,7 +384,7 @@ export function RankTable({ rows, detail, unit }: { rows: Bucket[]; detail: (b: 
         <thead>
           <tr className="label border-b border-line text-left text-[0.56rem] text-fg-faint">
             <th className="w-10 px-4 py-3 font-normal">#</th>
-            <th className="px-2 py-3 font-normal">Nome</th>
+            <th className="w-full px-2 py-3 font-normal">Nome</th>
             <th className="px-4 py-3 text-right font-normal">{unit}</th>
             <th className="px-4 py-3 text-right font-normal">Valor</th>
             <th className="px-4 py-3 text-right font-normal">%</th>
@@ -263,7 +394,7 @@ export function RankTable({ rows, detail, unit }: { rows: Bucket[]; detail: (b: 
           {rows.flatMap((r, i) => [
             <tr key={r.key} className="hover:bg-surface-1">
               <td className="px-4 py-2.5 font-display text-fg-faint tabular-nums">{String(i + 1).padStart(2, "0")}</td>
-              <td className="max-w-0 truncate px-2 py-2.5">{r.key}</td>
+              <td className="max-w-0 truncate px-2 py-2.5" title={r.key}>{r.key}</td>
               <td className="px-4 py-2.5 text-right text-fg-muted tabular-nums">{detail(r)}</td>
               <td className="px-4 py-2.5 text-right tabular-nums">{money(r.total_cents)}</td>
               <td className="px-4 py-2.5 text-right text-fg-faint tabular-nums">{Math.round((r.total_cents / total) * 100)}%</td>

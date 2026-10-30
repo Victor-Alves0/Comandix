@@ -351,7 +351,7 @@ export function Heatmap({ data, range }: { data: Analysis; range: string }) {
 
 // ---- Perdas: cancelamentos e descontos ----
 
-export function Losses({ data, range, gross }: { data: Analysis; range: string; gross: number }) {
+export function Losses({ data, range, gross, chart }: { data: Analysis; range: string; gross: number; chart?: ReactNode }) {
   const units = data.canceled.reduce((s, c) => s + c.units, 0);
   const cents = data.canceled.reduce((s, c) => s + c.cents, 0);
   const max = Math.max(...data.canceled.map((c) => c.cents), 1);
@@ -363,6 +363,8 @@ export function Losses({ data, range, gross }: { data: Analysis; range: string; 
         <SectionTitle right={data.canceled.length > 0 && <Export onClick={csv} />}>Cancelamentos por motivo</SectionTitle>
         {data.canceled.length === 0 ? (
           <p className="text-sm text-fg-faint">Nenhum item cancelado no período.</p>
+        ) : chart ? (
+          chart
         ) : (
           <ul className="space-y-4">
             {data.canceled.map((c) => (

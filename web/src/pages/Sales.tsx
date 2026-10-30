@@ -1,10 +1,10 @@
-import { ChartColumn, ChevronDown } from "lucide-react";
-import { useEffect, useState } from "react";
-import { PRESETS, PeriodPicker, rangeQuery, shortDate, type Range } from "../components/Period";
+import { ChartColumn } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { PRESETS, PeriodPicker, rangeQuery, type Range } from "../components/Period";
 import { Alert, Empty, Loading, PageHeader, SectionTitle, Tabs, cx, stagger } from "../components/ui";
 import { Heatmap, Losses, Products, Waiters, type Analysis } from "./Analysis";
-import { DayLine, DayTable, Donut, RankTable, ViewToggle, useView, type View } from "../components/Charts";
-import { api, paymentLabel, money, type Bucket, type Sales as SalesData } from "../lib/api";
+import { DayLine, DayTable, Donut, RankTable, SeriesLine, SeriesTable, ViewToggle, useView, type View } from "../components/Charts";
+import { api, paymentLabel, money, type Bucket, type Sales as SalesData, type Series } from "../lib/api";
 
 export function Sales() {
   const [range, setRange] = useState<Range>(PRESETS[0].range());
@@ -26,7 +26,7 @@ export function Sales() {
   const gross = analysis?.waiters.reduce((s, w) => s + w.gross_cents, 0) ?? 0;
 
   const ticket = data && data.orders ? Math.round(data.total_cents / data.orders) : 0;
-  const [dayView, setDayView] = useView("vendas-dia", "barras");
+  const [dayView, setDayView] = useView("vendas-dia", "linha");
 
   return (
     <>
@@ -53,13 +53,66 @@ export function Sales() {
       {!data || !analysis ? (
         <Loading />
       ) : tab === "garcons" ? (
-        <Waiters rows={analysis.waiters} range={slug} />
+        <TabView section="garcons" options={["linha", "rosca", "tabela"]} initial="tabela">
+          {(view) =>
+            view === "linha" ? (
+              <SeriesLine series={data.series.waiter} buckets={data.series.buckets} hourly={data.series.hourly} />
+            ) : view === "rosca" ? (
+              <Donut rows={data.by_waiter} detail={accounts} />
+            ) : (
+              <Waiters rows={analysis.waiters} range={slug} />
+            )
+          }
+        </TabView>
       ) : tab === "produtos" ? (
-        <Products data={analysis} range={slug} />
+        <TabView section="produtos" options={["linha", "rosca", "tabela"]} initial="tabela">
+          {(view) =>
+            view === "tabela" ? (
+              <Products data={analysis} range={slug} />
+            ) : (
+              <div className="grid grid-cols-[minmax(0,1fr)] gap-12 xl:grid-cols-2">
+                <section className="entra min-w-0">
+                  <SectionTitle>Produtos</SectionTitle>
+                  {view === "linha" ? <SeriesLine series={data.series.product} buckets={data.series.buckets} hourly={data.series.hourly} /> : <Donut rows={analysis.products.filter((x) => x.qty > 0).map((x) => ({ key: x.name, total_cents: x.total_cents, count: x.qty }))} detail={units} />}
+                </section>
+                <section className="entra min-w-0" style={stagger(1)}>
+                  <SectionTitle>Categorias</SectionTitle>
+                  {view === "linha" ? <SeriesLine series={data.series.category} buckets={data.series.buckets} hourly={data.series.hourly} /> : <Donut rows={analysis.categories} detail={units} />}
+                </section>
+              </div>
+            )
+          }
+        </TabView>
       ) : tab === "horarios" ? (
-        <Heatmap data={analysis} range={slug} />
+        <TabView section="horarios" options={["mapa", "linha", "tabela"]} initial="mapa">
+          {(view) => {
+            if (view === "mapa") return <Heatmap data={analysis} range={slug} />;
+            const hours = byHour(analysis);
+            return (
+              <section className="entra">
+                <SectionTitle>Faturamento por hora do dia</SectionTitle>
+                {view === "linha" ? <SeriesLine series={hours.series} buckets={hours.buckets} hourly /> : <SeriesTable series={hours.series} buckets={hours.buckets} hourly />}
+              </section>
+            );
+          }}
+        </TabView>
       ) : tab === "perdas" ? (
-        <Losses data={analysis} range={slug} gross={gross} />
+        <TabView section="perdas" options={["linha", "rosca", "tabela"]} initial="tabela">
+          {(view) => (
+            <Losses
+              data={analysis}
+              range={slug}
+              gross={gross}
+              chart={
+                view === "linha" ? (
+                  <SeriesLine series={data.series.canceled} buckets={data.series.buckets} hourly={data.series.hourly} />
+                ) : view === "rosca" ? (
+                  <Donut rows={analysis.canceled.map((c) => ({ key: c.reason, total_cents: c.cents, count: c.units }))} detail={(b) => `${b.count} ${b.count === 1 ? "item" : "itens"}`} />
+                ) : undefined
+              }
+            />
+          )}
+        </TabView>
       ) : data.orders === 0 ? (
         <Empty icon={<ChartColumn size={30} strokeWidth={1.2} />} title="Sem vendas no período">
           As vendas aparecem aqui quando as contas são fechadas.
@@ -78,25 +131,37 @@ export function Sales() {
             <Kpi label="Gorjetas · fora do total" value={money(data.tips_cents ?? 0)} last />
           </div>
 
-          {data.by_day.length > 1 && (
+          {/* Um dia só: o eixo vira as horas do dia. */}
+          {(data.by_day.length > 1 || data.series.hourly) && (
             <section className="entra mb-14" style={stagger(1)}>
-              <SectionTitle right={<ViewToggle value={dayView} options={["barras", "linha", "tabela"]} onChange={setDayView} />}>Faturamento por dia</SectionTitle>
-              {dayView === "linha" ? <DayLine days={data.by_day} /> : dayView === "tabela" ? <DayTable days={data.by_day} /> : <DayBars days={data.by_day} />}
+              <SectionTitle right={<ViewToggle value={dayView} options={["linha", "tabela"]} onChange={setDayView} />}>{data.series.hourly ? "Faturamento por hora" : "Faturamento por dia"}</SectionTitle>
+              {data.series.hourly ? (
+                dayView === "tabela" ? (
+                  <SeriesTable series={sumSeries(data)} buckets={data.series.buckets} hourly />
+                ) : (
+                  <SeriesLine series={sumSeries(data)} buckets={data.series.buckets} hourly />
+                )
+              ) : dayView === "tabela" ? (
+                <DayTable days={data.by_day} />
+              ) : (
+                <DayLine days={data.by_day} />
+              )}
             </section>
           )}
 
           <div className="grid grid-cols-[minmax(0,1fr)] gap-12 lg:grid-cols-2">
-            <RankSection section="produtos" title="Produtos mais vendidos" i={2} rows={data.by_product} unit="Unidades" detail={(b) => `${b.count} un.`} />
+            <RankSection section="geral-produtos" title="Produtos mais vendidos" i={2} rows={data.by_product} unit="Unidades" detail={units} line={data.series.product} data={data} initial="tabela" />
             <div className="space-y-12">
-              <RankSection section="garcons" title="Por garçom" i={3} rows={data.by_waiter} unit="Contas" detail={(b) => `${b.count} ${b.count === 1 ? "conta" : "contas"}`} />
+              <RankSection section="geral-garcons" title="Por garçom" i={3} rows={data.by_waiter} unit="Contas" detail={accounts} line={data.series.waiter} data={data} initial="tabela" />
               <RankSection
-                section="pagamentos"
+                section="geral-pagamentos"
                 title="Por forma de pagamento"
                 i={4}
                 rows={data.by_payment.map((b) => ({ ...b, key: paymentLabel(b.key) }))}
                 unit="Contas"
-                detail={(b) => `${b.count} ${b.count === 1 ? "conta" : "contas"}`}
-                share={data.total_cents}
+                detail={accounts}
+                line={data.series.payment.map((x) => ({ ...x, key: paymentLabel(x.key) }))}
+                data={data}
                 initial="rosca"
               />
             </div>
@@ -107,13 +172,45 @@ export function Sales() {
   );
 }
 
-/** Ranking com a visualização escolhida: barras (lista), pizza (rosca) ou tabela. */
-function RankSection({ section, title, i, rows, unit, detail, share, initial = "barras" }: { section: string; title: string; i: number; rows: Bucket[]; unit: string; detail: (b: Bucket) => string; share?: number; initial?: View }) {
-  const [view, setView] = useView(`vendas-${section}`, initial);
+const accounts = (b: Bucket) => `${b.count} ${b.count === 1 ? "conta" : "contas"}`;
+const units = (b: Bucket) => `${b.count} un.`;
+
+/** Total de todas as séries, para a linha única do faturamento por hora. */
+function sumSeries(d: SalesData): Series[] {
+  const values = d.series.buckets.map((_, i) => d.series.waiter.reduce((s, x) => s + x.values[i], 0));
+  return [{ key: "Faturamento", total_cents: values.reduce((a, b) => a + b, 0), values }];
+}
+
+/** Soma o mapa dia × hora em uma linha só, da primeira à última hora com venda. */
+function byHour(a: Analysis) {
+  const totals = Array.from({ length: 24 }, (_, h) => a.heat.reduce((s, day) => s + day[h], 0));
+  const used = totals.flatMap((v, h) => (v ? [h] : []));
+  if (!used.length) return { buckets: [], series: [] as Series[] };
+  const hours = Array.from({ length: used[used.length - 1] - used[0] + 1 }, (_, i) => used[0] + i);
+  const values = hours.map((h) => totals[h]);
+  return { buckets: hours.map(String), series: [{ key: "Faturamento", total_cents: values.reduce((x, y) => x + y, 0), values }] };
+}
+
+/** Aba com os botões de visualização no topo; a escolha fica guardada. */
+function TabView({ section, options, initial, children }: { section: string; options: View[]; initial: View; children: (view: View) => ReactNode }) {
+  const [view, setView] = useView(`aba-${section}`, initial);
   return (
-    <section className="entra" style={stagger(i)}>
-      <SectionTitle right={<ViewToggle value={view} options={["barras", "rosca", "tabela"]} onChange={setView} />}>{title}</SectionTitle>
-      {view === "rosca" ? <Donut rows={rows} detail={detail} /> : view === "tabela" ? <RankTable rows={rows} detail={detail} unit={unit} /> : <Ranking rows={rows} detail={detail} share={share} />}
+    <>
+      <div className="mb-6 flex justify-end">
+        <ViewToggle value={view} options={options} onChange={setView} />
+      </div>
+      {children(view)}
+    </>
+  );
+}
+
+/** Ranking na visualização escolhida: linha (ao longo do tempo), pizza (rosca) ou tabela. */
+function RankSection({ section, title, i, rows, unit, detail, line, data, initial }: { section: string; title: string; i: number; rows: Bucket[]; unit: string; detail: (b: Bucket) => string; line: Series[]; data: SalesData; initial: View }) {
+  const [view, setView] = useView(section, initial);
+  return (
+    <section className="entra min-w-0" style={stagger(i)}>
+      <SectionTitle right={<ViewToggle value={view} options={["linha", "rosca", "tabela"]} onChange={setView} />}>{title}</SectionTitle>
+      {view === "linha" ? <SeriesLine series={line} buckets={data.series.buckets} hourly={data.series.hourly} /> : view === "rosca" ? <Donut rows={rows} detail={detail} /> : <RankTable rows={rows} detail={detail} unit={unit} />}
     </section>
   );
 }
@@ -124,108 +221,5 @@ function Kpi({ label, value, last }: { label: string; value: string; last?: bool
       <p className="label text-[0.6rem] text-fg-faint">{label}</p>
       <p className="mt-3 font-display text-3xl font-light tabular-nums">{value}</p>
     </div>
-  );
-}
-
-/** Barras verticais finas (uma série): linhas de grade discretas, dica ao passar o mouse, rótulo só no maior dia. */
-function DayBars({ days }: { days: Bucket[] }) {
-  const [hover, setHover] = useState<number | null>(null);
-  const max = Math.max(...days.map((d) => d.total_cents), 1);
-  const best = days.findIndex((d) => d.total_cents === max);
-  const ticks = [1, 0.5];
-
-  return (
-    <div className="border border-line bg-surface-0/60 p-5 pt-8">
-      <div className="relative h-56">
-        {ticks.map((t) => (
-          <div key={t} className="absolute inset-x-0 border-t border-line/70" style={{ bottom: `${t * 100}%` }}>
-            <span className="absolute -top-2.5 left-0 bg-surface-0 pr-2 text-[0.65rem] text-fg-faint tabular-nums">{money(max * t)}</span>
-          </div>
-        ))}
-        <div className="absolute inset-x-0 bottom-0 border-t border-line-strong" />
-        <div className="absolute inset-0 flex items-end gap-0.5 pl-16">
-          {days.map((d, i) => (
-            <div
-              key={d.key}
-              className="relative flex h-full flex-1 items-end justify-center"
-              onMouseEnter={() => setHover(i)}
-              onMouseLeave={() => setHover(null)}
-              onClick={() => setHover(i)}
-            >
-              <div
-                className={cx("w-full max-w-10 rounded-t-[4px] transition-[height,opacity] duration-500", hover === null || hover === i ? "bg-accent" : "bg-accent/45")}
-                style={{ height: `${Math.max(1.5, (d.total_cents / max) * 100)}%`, transitionTimingFunction: "var(--ease-out-soft)" }}
-              />
-              {i === best && hover === null && (
-                <span className="absolute -translate-y-1 text-[0.65rem] text-fg-muted tabular-nums" style={{ bottom: `${(d.total_cents / max) * 100}%` }}>
-                  {money(d.total_cents)}
-                </span>
-              )}
-              {hover === i && (
-                <div className="pointer-events-none absolute z-10 w-max border border-line-strong bg-surface-2 px-3 py-2 text-xs shadow-[0_16px_32px_-8px_rgb(0_0_0/0.8)]" style={{ bottom: `calc(${(d.total_cents / max) * 100}% + 8px)` }}>
-                  <p className="text-fg-faint">{shortDate(d.key)}</p>
-                  <p className="font-display text-sm tabular-nums">{money(d.total_cents)}</p>
-                  <p className="text-fg-faint">{d.count} contas</p>
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      </div>
-      <div className="mt-2 flex gap-0.5 pl-16">
-        {days.map((d, i) => (
-          <span key={d.key} className="flex-1 text-center text-[0.6rem] text-fg-faint tabular-nums">
-            {days.length <= 16 || i % Math.ceil(days.length / 10) === 0 ? shortDate(d.key) : ""}
-          </span>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-/** Ranking em lista: nome, barra horizontal fina proporcional ao maior, valor em texto. */
-function Ranking({ rows, detail, share }: { rows: Bucket[]; detail: (b: Bucket) => string; share?: number }) {
-  const [open, setOpen] = useState<string[]>([]);
-  if (rows.length === 0) return <p className="text-sm text-fg-faint">Sem dados.</p>;
-  const max = Math.max(...rows.map((r) => r.total_cents), 1);
-  return (
-    <ul className="space-y-4">
-      {rows.map((r, i) => (
-        <li key={r.key}>
-          {/* Produto com complementos: toque para ver cada opção (Suco → Laranja, Morango…). */}
-          <div
-            className={cx("flex items-baseline justify-between gap-4 text-sm", r.parts && "cursor-pointer")}
-            onClick={() => r.parts && setOpen(open.includes(r.key) ? open.filter((x) => x !== r.key) : [...open, r.key])}
-            aria-expanded={r.parts ? open.includes(r.key) : undefined}
-          >
-            <span className="flex min-w-0 items-center gap-1.5">
-              <span className="mr-1.5 font-display text-fg-faint tabular-nums">{String(i + 1).padStart(2, "0")}</span>
-              <span className="truncate">{r.key}</span>
-              {r.parts && <ChevronDown size={14} className={cx("shrink-0 self-center text-fg-faint transition-transform", open.includes(r.key) && "rotate-180")} />}
-            </span>
-            <span className="shrink-0 tabular-nums">
-              {money(r.total_cents)}
-              <span className="ml-2 text-xs text-fg-faint">{share ? `${Math.round((r.total_cents / share) * 100)}%` : detail(r)}</span>
-            </span>
-          </div>
-          <div className="mt-2 h-1 bg-surface-3">
-            <div className="h-full rounded-r-[2px] bg-accent transition-[width] duration-700" style={{ width: `${(r.total_cents / max) * 100}%`, transitionTimingFunction: "var(--ease-out-soft)" }} />
-          </div>
-          {r.parts && open.includes(r.key) && (
-            <ul className="mt-3 space-y-1.5 border-l-2 border-accent/50 pl-3 text-sm text-fg-muted">
-              {r.parts.map((v) => (
-                <li key={v.key} className="flex items-baseline justify-between gap-4">
-                  <span className="min-w-0 truncate">{v.key}</span>
-                  <span className="shrink-0 tabular-nums">
-                    {money(v.total_cents)}
-                    <span className="ml-2 text-xs text-fg-faint">{v.count} un.</span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </li>
-      ))}
-    </ul>
   );
 }

@@ -159,7 +159,12 @@ export type Sales = {
   by_product: Bucket[];
   by_waiter: Bucket[];
   by_payment: Bucket[];
+  series: SeriesSet;
 };
+
+export type Series = { key: string; total_cents: number; values: number[] };
+/** Valores ao longo do período: por dia ou, num período de um dia só, por hora. */
+export type SeriesSet = { hourly: boolean; buckets: string[]; waiter: Series[]; product: Series[]; category: Series[]; payment: Series[]; canceled: Series[] };
 
 export type Goals = {
   daily_goal_cents: number;

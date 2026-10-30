@@ -148,16 +148,17 @@ func (s *Server) salesReport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var resp struct {
-		From       string   `json:"from"`
-		To         string   `json:"to"`
-		TotalCents int64    `json:"total_cents"`
-		Orders     int      `json:"orders"`
-		Items      int      `json:"items"`
-		TipsCents  int64    `json:"tips_cents"` // gorjetas anotadas, fora do faturamento
-		ByDay      []Bucket `json:"by_day"`
-		ByProduct  []Bucket `json:"by_product"`
-		ByWaiter   []Bucket `json:"by_waiter"`
-		ByPayment  []Bucket `json:"by_payment"`
+		From       string    `json:"from"`
+		To         string    `json:"to"`
+		TotalCents int64     `json:"total_cents"`
+		Orders     int       `json:"orders"`
+		Items      int       `json:"items"`
+		TipsCents  int64     `json:"tips_cents"` // gorjetas anotadas, fora do faturamento
+		ByDay      []Bucket  `json:"by_day"`
+		ByProduct  []Bucket  `json:"by_product"`
+		ByWaiter   []Bucket  `json:"by_waiter"`
+		ByPayment  []Bucket  `json:"by_payment"`
+		Series     SeriesSet `json:"series"`
 	}
 	resp.From, resp.To = from, to
 	if err := s.db.QueryRow(closedTotals+`SELECT COALESCE(SUM(total), 0), COUNT(*), COALESCE(SUM(items), 0), COALESCE(SUM(tip), 0) FROM t`, from, to).
@@ -197,6 +198,7 @@ func (s *Server) salesReport(w http.ResponseWriter, r *http.Request) {
 	for i := range resp.ByProduct {
 		resp.ByProduct[i].Parts = parts[resp.ByProduct[i].Key]
 	}
+	resp.Series = s.reportSeries(from, to)
 	writeJSON(w, http.StatusOK, resp)
 }
 
