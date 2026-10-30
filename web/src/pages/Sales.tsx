@@ -65,14 +65,15 @@ export function Sales() {
       ) : (
         <>
           {/* Número-herói: o faturamento; o resto apoia. */}
-          <div className="entra mb-12 grid border border-line bg-surface-0/60 sm:grid-cols-[1.4fr_1fr_1fr_1fr]">
+          <div className="entra mb-12 grid border border-line bg-surface-0/60 sm:grid-cols-[1.4fr_1fr_1fr_1fr_1fr]">
             <div className="border-b border-line p-6 sm:border-r sm:border-b-0">
               <p className="label text-[0.6rem] text-accent">Faturamento</p>
               <p className="mt-3 font-display text-5xl font-extralight tabular-nums">{money(data.total_cents)}</p>
             </div>
             <Kpi label="Contas fechadas" value={String(data.orders)} />
             <Kpi label="Ticket médio" value={money(ticket)} />
-            <Kpi label="Itens vendidos" value={String(data.items)} last />
+            <Kpi label="Itens vendidos" value={String(data.items)} />
+            <Kpi label="Gorjetas · fora do total" value={money(data.tips_cents ?? 0)} last />
           </div>
 
           {data.by_day.length > 1 && (

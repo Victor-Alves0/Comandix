@@ -1,7 +1,8 @@
-import { Minus, Plus } from "lucide-react";
+import { Minus, Plus, Printer as PrinterIcon } from "lucide-react";
+import { Link } from "react-router";
 import { useEffect, useState } from "react";
-import { Alert, Button, Loading, PageHeader, SectionTitle, cx, stagger, useToast } from "../components/ui";
-import { api, type Settings as SettingsData } from "../lib/api";
+import { Alert, Button, Loading, PageHeader, SectionTitle, Switch, cx, stagger, useToast } from "../components/ui";
+import { api, type Printer, type Settings as SettingsData } from "../lib/api";
 
 const PRESETS = [20, 50, 100, 200, 500, 1000];
 const MAX = 9999;
@@ -12,6 +13,8 @@ export function Settings() {
   const [count, setCount] = useState("");
   const [service, setService] = useState("");
   const [idle, setIdle] = useState("");
+  const [auto, setAuto] = useState(false);
+  const [printers, setPrinters] = useState<Printer[] | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -21,21 +24,34 @@ export function Settings() {
       setCount(String(s.table_count));
       setService(String(s.service_percent));
       setIdle(String(s.idle_minutes));
+      setAuto(s.service_auto);
     });
+    api<Printer[]>("/printers").then(setPrinters, () => setPrinters([]));
   }, []);
+
+  // Liga/desliga na hora: a impressora passa (ou deixa) de tirar pré-conta e comprovante.
+  async function toggleBills(p: Printer, on: boolean) {
+    try {
+      await api(`/printers/${p.id}`, { method: "PUT", body: { ...p, print_bills: on } });
+      setPrinters((ps) => ps?.map((x) => (x.id === p.id ? { ...x, print_bills: on } : x)) ?? null);
+      toast(on ? `${p.name} agora imprime contas` : `${p.name} não imprime mais contas`);
+    } catch (e) {
+      toast((e as Error).message, "error");
+    }
+  }
 
   const n = Number(count);
   const sp = Number(service);
   const im = Number(idle);
   const valid = Number.isInteger(n) && n >= 1 && n <= MAX && service !== "" && sp >= 0 && sp <= 30 && im >= 5 && im <= 600;
-  const changed = valid && (n !== saved?.table_count || sp !== saved?.service_percent || im !== saved?.idle_minutes);
+  const changed = valid && (n !== saved?.table_count || sp !== saved?.service_percent || im !== saved?.idle_minutes || auto !== saved?.service_auto);
   const step = (d: number) => setCount(String(Math.min(MAX, Math.max(1, (Number(count) || 0) + d))));
 
   async function save() {
     setSaving(true);
     setError("");
     try {
-      setSaved(await api<SettingsData>("/settings", { method: "PUT", body: { table_count: n, service_percent: sp, idle_minutes: im } }));
+      setSaved(await api<SettingsData>("/settings", { method: "PUT", body: { table_count: n, service_percent: sp, idle_minutes: im, service_auto: auto } }));
       toast("Configurações salvas");
     } catch (e) {
       setError((e as Error).message);
@@ -92,8 +108,15 @@ export function Settings() {
       <section className="entra mt-14 max-w-2xl" style={stagger(2)}>
         <SectionTitle>Conta e atendimento</SectionTitle>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Number_ label="Taxa de serviço" suffix="%" value={service} onChange={setService} max={2} hint="Sugerida ao receber a conta; o caixa pode tirar. 0 desliga." />
+          <Number_ label="Taxa de serviço" suffix="%" value={service} onChange={setService} max={2} hint="Valor sugerido ao receber a conta; o caixa pode mudar o percentual na hora." />
           <Number_ label="Mesa ociosa após" suffix="min" value={idle} onChange={setIdle} max={3} hint="Sem pedido novo nesse tempo, a mesa aparece como ociosa no mapa." />
+        </div>
+        <div className="card mt-4 flex items-center gap-4 px-5 py-4">
+          <Switch checked={auto} onChange={setAuto} label="Taxa de serviço já marcada" />
+          <div>
+            <p className="text-sm">Taxa de serviço já vem marcada</p>
+            <p className="mt-0.5 text-xs text-fg-faint">Desligado, o caixa marca a taxa só quando o cliente aceitar.</p>
+          </div>
         </div>
 
         <div className="mt-8 space-y-4">
@@ -103,6 +126,39 @@ export function Settings() {
             {changed ? "Salvar alterações" : "Salvo"}
           </Button>
         </div>
+      </section>
+
+      <section className="entra mt-14 max-w-2xl" style={stagger(3)}>
+        <SectionTitle>Impressoras de contas (PDV)</SectionTitle>
+        <p className="mb-6 max-w-lg text-sm leading-relaxed text-fg-muted">
+          Onde saem a conta para o cliente conferir, o comprovante e a 2ª via. Com mais de uma marcada, o sistema pergunta em qual imprimir.
+        </p>
+        {!printers ? (
+          <Loading />
+        ) : printers.length === 0 ? (
+          <p className="text-sm text-fg-faint">
+            Nenhuma impressora cadastrada.{" "}
+            <Link to="/gestao/impressoras" className="text-accent hover:underline">
+              Cadastrar impressora
+            </Link>
+          </p>
+        ) : (
+          <ul className="card divide-y divide-line">
+            {printers.map((p) => (
+              <li key={p.id} className={cx("flex items-center gap-4 px-5 py-4", !p.active && "opacity-50")}>
+                <PrinterIcon size={18} strokeWidth={1.5} className={p.print_bills ? "text-accent" : "text-fg-faint"} />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm">{p.name}</p>
+                  <p className="truncate text-xs text-fg-faint">
+                    {p.address}
+                    {!p.active && " · desativada"}
+                  </p>
+                </div>
+                <Switch checked={p.print_bills} onChange={(on) => toggleBills(p, on)} label={`${p.name} imprime contas`} />
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
     </>
   );

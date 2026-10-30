@@ -180,14 +180,6 @@ func padRight(s string, width int) string {
 	return s
 }
 
-// billTicket escolhe a via: a conferência (conta pedida, para o cliente conferir) ou o comprovante de fechamento.
-func billTicket(paper int, o *Order, closed bool, change int64, cashLast int) []byte {
-	if closed {
-		return receiptTicket(paper, o, change, cashLast)
-	}
-	return conferenceTicket(paper, o)
-}
-
 // conferenceTicket é a conta pedida que vai à mesa para o cliente conferir itens, quantidades, valores e o total.
 // Estilo "Compacto": mesa e título na mesma linha em letra alta, depois a organização da conferência
 // do caixa (atendentes, tempo de mesa, item em cima e "qtd x preço = total" alinhado embaixo).
@@ -264,11 +256,24 @@ func conferenceTicket(paper int, o *Order) []byte {
 }
 
 // receiptTicket é o comprovante de conta fechada, com as formas de pagamento e o troco.
-func receiptTicket(paper int, o *Order, change int64, cashLast int) []byte {
+func receiptTicket(paper int, o *Order, opt billOpts, cashLast int) []byte {
 	t := newTicket(paper)
-	t.align(false).reverse(true).bold(true).line(padRight(" CONTA FECHADA", t.cols)).reverse(false)
+	title, when := " CONTA FECHADA", time.Now()
+	if opt.copy {
+		title = " CONTA FECHADA · 2ª VIA"
+		if o.ClosedAt != nil {
+			when = parseDB(*o.ClosedAt)
+		}
+		// Na 2ª via o troco vem do que ficou gravado: pagamento acima do total (ex.: cartão passado a mais).
+		var paid int64
+		for _, p := range o.Payments {
+			paid += p.AmountCents
+		}
+		opt.change = max(0, paid-*o.TotalCents)
+	}
+	t.align(false).reverse(true).bold(true).line(padRight(title, t.cols)).reverse(false)
 	t.align(true).size(3).line(fmt.Sprintf("MESA %02d", o.TableNumber)).size(0).bold(false)
-	t.line(time.Now().Format("02/01/2006  15:04")).line(fmt.Sprintf("%s  ·  Comanda #%d", o.WaiterName, o.ID))
+	t.line(when.Format("02/01/2006  15:04")).line(fmt.Sprintf("%s  ·  Comanda #%d", o.WaiterName, o.ID))
 	t.align(false).ruleOf('=')
 	for _, it := range o.Items {
 		q := it.Quantity - it.CanceledQty
@@ -302,12 +307,15 @@ func receiptTicket(paper int, o *Order, change int64, cashLast int) []byte {
 	for i, p := range o.Payments {
 		v := p.AmountCents
 		if i == cashLast {
-			v += change
+			v += opt.cashChange
 		}
 		t.pair(p.MethodName, brl(v))
 	}
-	if change > 0 {
-		t.bold(true).pair("Troco", brl(change)).bold(false)
+	if opt.change > 0 {
+		t.bold(true).pair("Troco", brl(opt.change)).bold(false)
+	}
+	if o.TipCents != nil && *o.TipCents > 0 {
+		t.pair("Gorjeta (fora da conta)", brl(*o.TipCents))
 	}
 	t.rule()
 	t.align(true).line("Obrigado pela preferência!").line("Não é documento fiscal")
@@ -446,13 +454,21 @@ func (s *Server) printOrderItems(orderID int64, itemIDs []int64, u User, copy bo
 	return s.dispatch(jobs, u.ID)
 }
 
-// printBill imprime a pré-conta ou o comprovante nas impressoras marcadas para contas.
-func (s *Server) printBill(orderID int64, closed bool, change int64, u User) []PrintResult {
+// billOpts: conta pedida (conferência) ou comprovante da conta fechada, e em qual impressora sai.
+type billOpts struct {
+	closed     bool
+	change     int64 // troco total entregue
+	cashChange int64 // parte do troco que saiu do dinheiro desta conta (o cupom soma de volta na linha do dinheiro)
+	printer    int64 // 0 = todas as impressoras de conta (normalmente só uma)
+	copy       bool  // 2ª via, tirada pelo histórico
+}
+
+// printBill imprime a conferência ou o comprovante nas impressoras de contas (ou só na escolhida).
+func (s *Server) printBill(orderID int64, opt billOpts, u User) []PrintResult {
 	o, err := s.loadOrder(orderID)
 	if err != nil {
 		return nil
 	}
-	// O troco foi descontado da última linha em dinheiro; é nela que o cupom soma o valor entregue.
 	cashLast := -1
 	for i, p := range o.Payments {
 		var kind string
@@ -460,27 +476,56 @@ func (s *Server) printBill(orderID int64, closed bool, change int64, u User) []P
 			cashLast = i
 		}
 	}
-	printers, _ := s.queryPrinters(`WHERE active = 1 AND print_bills = 1`)
+	where := `WHERE active = 1 AND print_bills = 1`
+	if opt.printer > 0 {
+		where += fmt.Sprintf(" AND id = %d", opt.printer)
+	}
+	printers, _ := s.queryPrinters(where)
 	jobs := make([]job, 0, len(printers))
-	kind := "conta"
 	for _, p := range printers {
-		jobs = append(jobs, job{printer: p, kind: kind, orderID: &orderID, table: &o.TableNumber,
-			summary: brl(*o.TotalCents), payload: billTicket(p.Paper, o, closed, change, cashLast)})
+		var payload []byte
+		if opt.closed {
+			payload = receiptTicket(p.Paper, o, opt, cashLast)
+		} else {
+			payload = conferenceTicket(p.Paper, o)
+		}
+		jobs = append(jobs, job{printer: p, kind: "conta", orderID: &orderID, table: &o.TableNumber, summary: brl(*o.TotalCents), payload: payload})
 	}
 	return s.dispatch(jobs, u.ID)
 }
 
+// printBillHandler: pré-conta de mesa aberta ou 2ª via do comprovante de uma conta já paga.
 func (s *Server) printBillHandler(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r, "id")
 	if !ok {
 		return
 	}
-	results := s.printBill(id, false, 0, userFrom(r))
+	var status string
+	if s.db.QueryRow(`SELECT status FROM orders WHERE id = ?`, id).Scan(&status) != nil {
+		writeErr(w, http.StatusNotFound, "comanda não encontrada")
+		return
+	}
+	closed := status == "closed"
+	results := s.printBill(id, billOpts{closed: closed, copy: closed, printer: queryID(r, "printer")}, userFrom(r))
 	if len(results) == 0 {
 		writeErr(w, http.StatusConflict, "nenhuma impressora está marcada para imprimir contas")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"prints": results})
+}
+
+// billPrinters lista as impressoras de contas ativas, para o caixa escolher onde tirar a conta.
+func (s *Server) billPrinters(w http.ResponseWriter, r *http.Request) {
+	printers, err := s.queryPrinters(`WHERE active = 1 AND print_bills = 1`)
+	if err != nil {
+		serverErr(w, err)
+		return
+	}
+	out := make([]map[string]any, 0, len(printers))
+	for _, p := range printers {
+		out = append(out, map[string]any{"id": p.ID, "name": p.Name})
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // printCancel manda o aviso de cancelamento para as impressoras do produto.

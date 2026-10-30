@@ -61,7 +61,7 @@ export type Payment = { method_id: number | null; method_name: string; amount_ce
 
 export type PaymentMethod = { id: number; name: string; kind: "dinheiro" | "outro"; active: boolean; position: number };
 
-export type Settings = { table_count: number; service_percent: number; idle_minutes: number };
+export type Settings = { table_count: number; service_percent: number; idle_minutes: number; service_auto: boolean };
 
 export type Order = {
   id: number;
@@ -76,6 +76,7 @@ export type Order = {
   subtotal_cents?: number;
   discount_cents?: number;
   service_cents?: number;
+  tip_cents?: number; // gorjeta anotada, fora do total
   total_cents?: number;
   payments?: Payment[];
   items: OrderItem[];
@@ -106,6 +107,7 @@ export type ClosedOrder = {
   opened_at: string;
   closed_at: string;
   total_cents: number;
+  tip_cents: number;
   item_count: number;
 };
 
@@ -116,6 +118,7 @@ export type Sales = {
   to: string;
   total_cents: number;
   orders: number;
+  tips_cents: number;
   items: number;
   by_day: Bucket[];
   by_product: Bucket[];
@@ -303,6 +306,7 @@ export type CashSummary = {
   supply_cents: number;
   withdraw_cents: number;
   expected_cents: number;
+  tips_cents: number;
   moves: CashMove[] | null;
   open_tables: number[];
 };

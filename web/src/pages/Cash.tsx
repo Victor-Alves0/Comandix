@@ -165,7 +165,7 @@ export function Cash() {
       <div className="entra mb-12 grid grid-cols-2 border border-line bg-surface-0/60 lg:grid-cols-4" style={stagger(2)}>
         <Kpi label="Total vendido" value={money(c.sales_cents)} detail={`${c.orders} ${c.orders === 1 ? "conta recebida" : "contas recebidas"}`} />
         <Kpi label="Esperado na gaveta" value={money(c.expected_cents)} detail="dinheiro que deve ter agora" accent />
-        <Kpi label="Ticket médio" value={c.orders ? money(Math.round(c.sales_cents / c.orders)) : "—"} detail={c.discount_cents ? `${money(c.discount_cents)} em descontos` : "sem descontos"} />
+        <Kpi label="Ticket médio" value={c.orders ? money(Math.round(c.sales_cents / c.orders)) : "—"} detail={[c.discount_cents ? `${money(c.discount_cents)} em descontos` : "sem descontos", c.tips_cents ? `${money(c.tips_cents)} em gorjetas` : ""].filter(Boolean).join(" · ")} />
         <Kpi
           label="Mesas abertas"
           value={String(c.open_tables.length)}

@@ -34,7 +34,7 @@ func (s *Server) requestBill(w http.ResponseWriter, r *http.Request) {
 		serverErr(w, err)
 		return
 	}
-	prints := s.printBill(id, false, 0, userFrom(r))
+	prints := s.printBill(id, billOpts{printer: queryID(r, "printer")}, userFrom(r))
 	o, err := s.loadOrder(id)
 	if err != nil {
 		serverErr(w, err)
@@ -195,8 +195,9 @@ type PaymentMethod struct {
 	Position int    `json:"position"`
 }
 
-// closeOrder recebe a conta: desconto, taxa de serviço e uma ou mais formas de pagamento.
-// O troco só existe se houver dinheiro; os pagamentos são gravados já sem o troco (somam o total).
+// closeOrder recebe a conta: desconto, taxa de serviço, gorjeta (só anotada) e uma ou mais formas de pagamento.
+// Pagou a mais? O troco sai primeiro do dinheiro recebido (gravado já sem ele); se passar disso
+// (ex.: passou R$ 100 no cartão numa conta de R$ 80), a diferença sai da gaveta e vira sangria automática.
 func (s *Server) closeOrder(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r, "id")
 	if !ok || !s.openOrderOrFail(w, id) {
@@ -205,6 +206,8 @@ func (s *Server) closeOrder(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		DiscountCents int64 `json:"discount_cents"`
 		ServiceCents  int64 `json:"service_cents"`
+		TipCents      int64 `json:"tip_cents"`
+		PrinterID     int64 `json:"printer_id"` // impressora do comprovante (0 = a única de contas)
 		Payments      []struct {
 			MethodID    int64 `json:"method_id"`
 			AmountCents int64 `json:"amount_cents"`
@@ -230,6 +233,10 @@ func (s *Server) closeOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.ServiceCents < 0 || in.ServiceCents > subtotal*30/100 {
 		writeErr(w, http.StatusBadRequest, "taxa de serviço acima de 30%")
+		return
+	}
+	if in.TipCents < 0 {
+		writeErr(w, http.StatusBadRequest, "gorjeta inválida")
 		return
 	}
 	total := subtotal - in.DiscountCents + in.ServiceCents
@@ -260,10 +267,7 @@ func (s *Server) closeOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	change := paid - total
-	if change > cash {
-		writeErr(w, http.StatusBadRequest, "o valor passou do total: troco só pode sair do dinheiro")
-		return
-	}
+	fromDrawer := max(0, change-cash) // troco que não veio do dinheiro desta conta
 
 	// Desconta o troco das linhas em dinheiro, da última para a primeira.
 	for i := len(lines) - 1; i >= 0 && change > 0; i-- {
@@ -296,8 +300,8 @@ func (s *Server) closeOrder(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	res, err := tx.Exec(`UPDATE orders SET status = 'closed', closed_at = CURRENT_TIMESTAMP, closed_by = ?, payment_method = ?,
-		discount_cents = ?, service_cents = ?, session_id = ? WHERE id = ? AND status = 'open'`,
-		userFrom(r).ID, strings.Join(names, " + "), in.DiscountCents, in.ServiceCents, session, id)
+		discount_cents = ?, service_cents = ?, tip_cents = ?, session_id = ? WHERE id = ? AND status = 'open'`,
+		userFrom(r).ID, strings.Join(names, " + "), in.DiscountCents, in.ServiceCents, in.TipCents, session, id)
 	if err != nil {
 		serverErr(w, err)
 		return
@@ -306,11 +310,18 @@ func (s *Server) closeOrder(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "comanda já está fechada")
 		return
 	}
+	if fromDrawer > 0 {
+		if _, err := tx.Exec(`INSERT INTO cash_moves (session_id, kind, amount_cents, reason, created_by) VALUES (?, 'sangria', ?, ?, ?)`,
+			session, fromDrawer, fmt.Sprintf("Troco da mesa %02d (pago a mais em %s)", o.TableNumber, strings.Join(names, " + ")), userFrom(r).ID); err != nil {
+			serverErr(w, err)
+			return
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		serverErr(w, err)
 		return
 	}
-	prints := s.printBill(id, true, changeCents, userFrom(r))
+	prints := s.printBill(id, billOpts{closed: true, change: changeCents, cashChange: changeCents - fromDrawer, printer: in.PrinterID}, userFrom(r))
 	o, err = s.loadOrder(id)
 	if err != nil {
 		serverErr(w, err)

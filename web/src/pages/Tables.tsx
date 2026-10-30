@@ -140,7 +140,7 @@ export function Tables() {
 
         {/* Atalho principal: digitar o número da mesa e ir. */}
         <form onSubmit={go} className="entra card flex items-stretch" style={stagger(1)}>
-          <label htmlFor="mesa" className="flex flex-1 flex-col justify-center px-5 py-4">
+          <label htmlFor="mesa" className="flex flex-1 flex-col justify-center px-5 py-3">
             <span className="label text-accent">Mesa nº</span>
             <input
               id="mesa"
@@ -154,7 +154,7 @@ export function Tables() {
                 setError("");
               }}
               placeholder="—"
-              className="display mt-1 w-full bg-transparent text-6xl text-fg outline-none placeholder:text-line-strong sm:text-7xl"
+              className="display mt-1 w-full bg-transparent text-[3.25rem] text-fg outline-none placeholder:text-line-strong sm:text-6xl"
             />
           </label>
           <button

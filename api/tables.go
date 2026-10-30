@@ -13,13 +13,15 @@ import (
 const maxTables = 9999
 
 type Settings struct {
-	TableCount     int `json:"table_count"`
-	ServicePercent int `json:"service_percent"` // taxa de serviço sugerida no fechamento (0 desliga)
-	IdleMinutes    int `json:"idle_minutes"`    // mesa sem pedido novo há esse tempo fica "Ociosa"
+	TableCount     int  `json:"table_count"`
+	ServicePercent int  `json:"service_percent"` // taxa de serviço sugerida no fechamento (0 desliga)
+	IdleMinutes    int  `json:"idle_minutes"`    // mesa sem pedido novo há esse tempo fica "Ociosa"
+	ServiceAuto    bool `json:"service_auto"`    // a taxa já vem marcada ao receber a conta
 }
 
 func (s *Server) settings() Settings {
-	return Settings{TableCount: s.tableCount(), ServicePercent: s.settingInt("service_percent", 10), IdleMinutes: s.settingInt("idle_minutes", 40)}
+	return Settings{TableCount: s.tableCount(), ServicePercent: s.settingInt("service_percent", 10), IdleMinutes: s.settingInt("idle_minutes", 40),
+		ServiceAuto: s.settingInt("service_auto", 0) == 1}
 }
 
 func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
@@ -45,7 +47,11 @@ func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "a mesa "+strconv.Itoa(highest)+" está aberta; feche-a antes de reduzir o salão")
 		return
 	}
-	for key, v := range map[string]int{"table_count": in.TableCount, "service_percent": in.ServicePercent, "idle_minutes": in.IdleMinutes} {
+	auto := 0
+	if in.ServiceAuto {
+		auto = 1
+	}
+	for key, v := range map[string]int{"table_count": in.TableCount, "service_percent": in.ServicePercent, "idle_minutes": in.IdleMinutes, "service_auto": auto} {
 		if err := s.setSetting(key, v); err != nil {
 			serverErr(w, err)
 			return
@@ -167,6 +173,7 @@ type Order struct {
 	SubtotalCents   *int64      `json:"subtotal_cents,omitempty"`
 	DiscountCents   *int64      `json:"discount_cents,omitempty"`
 	ServiceCents    *int64      `json:"service_cents,omitempty"`
+	TipCents        *int64      `json:"tip_cents,omitempty"` // gorjeta anotada no fechamento, fora do total
 	TotalCents      *int64      `json:"total_cents,omitempty"`
 	Payments        []Payment   `json:"payments,omitempty"`
 	Items           []OrderItem `json:"items"`
@@ -177,7 +184,7 @@ func redact(o *Order, u User) *Order {
 	if o == nil || financial(u) {
 		return o
 	}
-	o.TotalCents, o.SubtotalCents, o.DiscountCents, o.ServiceCents, o.Payments = nil, nil, nil, nil, nil
+	o.TotalCents, o.SubtotalCents, o.DiscountCents, o.ServiceCents, o.TipCents, o.Payments = nil, nil, nil, nil, nil, nil
 	for i := range o.Items {
 		o.Items[i].UnitPriceCents = nil
 	}
@@ -215,14 +222,14 @@ func (s *Server) openOrder(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) loadOrder(id int64) (*Order, error) {
-	var subtotal, discount, service int64
-	o := &Order{Items: []OrderItem{}, SubtotalCents: &subtotal, DiscountCents: &discount, ServiceCents: &service}
+	var subtotal, discount, service, tip int64
+	o := &Order{Items: []OrderItem{}, SubtotalCents: &subtotal, DiscountCents: &discount, ServiceCents: &service, TipCents: &tip}
 	err := s.db.QueryRow(`
 		SELECT o.id, o.table_number, e.name, o.status, o.opened_at, o.closed_at, c.name, o.payment_method,
-		       o.bill_requested_at, o.discount_cents, o.service_cents
+		       o.bill_requested_at, o.discount_cents, o.service_cents, o.tip_cents
 		FROM orders o JOIN employees e ON e.id = o.waiter_id LEFT JOIN employees c ON c.id = o.closed_by
 		WHERE o.id = ?`, id).Scan(&o.ID, &o.TableNumber, &o.WaiterName, &o.Status, &o.OpenedAt, &o.ClosedAt, &o.ClosedBy,
-		&o.Payment, &o.BillRequestedAt, &discount, &service)
+		&o.Payment, &o.BillRequestedAt, &discount, &service, &tip)
 	if err != nil {
 		return nil, err
 	}

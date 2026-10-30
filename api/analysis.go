@@ -62,7 +62,7 @@ func (s *Server) analysisReport(w http.ResponseWriter, r *http.Request) {
 			       COALESCE(SUM((i.quantity - i.canceled_qty) * i.unit_price_cents), 0) AS gross,
 			       COALESCE(SUM(i.quantity - i.canceled_qty), 0) AS items
 			FROM orders o LEFT JOIN order_items i ON i.order_id = o.id
-			WHERE o.status = 'closed' AND o.voided = 0 AND date(o.closed_at, 'localtime') BETWEEN ? AND ?
+			WHERE o.status = 'closed' AND o.voided = 0 AND o.closed_at >= datetime(?, 'utc') AND o.closed_at < datetime(?, '+1 day', 'utc')
 			GROUP BY o.id)
 		SELECT e.name, COUNT(*), SUM(items), SUM(gross), SUM(discount_cents), SUM(service_cents), CAST(AVG(stay) AS INTEGER)
 		FROM o JOIN employees e ON e.id = o.waiter_id GROUP BY e.id ORDER BY 4 DESC`, from, to)
@@ -81,7 +81,7 @@ func (s *Server) analysisReport(w http.ResponseWriter, r *http.Request) {
 	// Itens vendidos no período (contas fechadas), com a categoria atual do produto.
 	const sold = `
 		FROM order_items i JOIN orders o ON o.id = i.order_id JOIN products p ON p.id = i.product_id
-		WHERE o.status = 'closed' AND i.quantity > i.canceled_qty AND date(o.closed_at, 'localtime') BETWEEN ? AND ?`
+		WHERE o.status = 'closed' AND i.quantity > i.canceled_qty AND o.closed_at >= datetime(?, 'utc') AND o.closed_at < datetime(?, '+1 day', 'utc')`
 	rows, err = s.db.Query(`SELECT COALESCE(NULLIF(p.category, ''), 'Sem categoria'), SUM((i.quantity - i.canceled_qty) * i.unit_price_cents), SUM(i.quantity - i.canceled_qty)`+
 		sold+` GROUP BY 1 ORDER BY 2 DESC`, from, to)
 	if err == nil {
@@ -125,7 +125,7 @@ func (s *Server) analysisReport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	rows, err = s.db.Query(`SELECT COALESCE(NULLIF(cancel_reason, ''), 'Sem motivo'), SUM(canceled_qty), SUM(canceled_qty * unit_price_cents)
-		FROM order_items WHERE canceled_qty > 0 AND date(canceled_at, 'localtime') BETWEEN ? AND ? GROUP BY 1 ORDER BY 3 DESC`, from, to)
+		FROM order_items WHERE canceled_qty > 0 AND canceled_at >= datetime(?, 'utc') AND canceled_at < datetime(?, '+1 day', 'utc') GROUP BY 1 ORDER BY 3 DESC`, from, to)
 	if err == nil {
 		for rows.Next() {
 			var c CancelStats
@@ -136,7 +136,7 @@ func (s *Server) analysisReport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.db.QueryRow(`SELECT COUNT(*), COALESCE(SUM(discount_cents), 0) FROM orders
-		WHERE status = 'closed' AND discount_cents > 0 AND date(closed_at, 'localtime') BETWEEN ? AND ?`, from, to).
+		WHERE status = 'closed' AND discount_cents > 0 AND closed_at >= datetime(?, 'utc') AND closed_at < datetime(?, '+1 day', 'utc')`, from, to).
 		Scan(&a.Discounts.Orders, &a.Discounts.Cents)
 
 	writeJSON(w, http.StatusOK, a)

@@ -1,8 +1,9 @@
-import { ChevronDown, History, Search, X } from "lucide-react";
+import { ChevronDown, History, Printer, Search, X } from "lucide-react";
+import { printerQuery, useBillPrinters } from "../components/BillPrinter";
 import { useEffect, useState } from "react";
 import { PRESETS, PeriodPicker, rangeQuery, shortDate, type Range } from "../components/Period";
-import { Alert, Empty, Loading, PageHeader, Tag, cx } from "../components/ui";
-import { api, paymentLabel, clock, isoDay, money, normalize, pad, parseDate, type ClosedOrder, type Order } from "../lib/api";
+import { Alert, Button, Empty, Loading, PageHeader, Tag, cx, menuFrom, useToast } from "../components/ui";
+import { api, paymentLabel, clock, isoDay, money, normalize, pad, parseDate, type ClosedOrder, type Order, type PrintResult } from "../lib/api";
 
 export function HistoryPage() {
   const [range, setRange] = useState<Range>(PRESETS[0].range());
@@ -11,6 +12,20 @@ export function HistoryPage() {
   const [open, setOpen] = useState<number | null>(null);
   const [detail, setDetail] = useState<Record<number, Order>>({});
   const [error, setError] = useState("");
+  const bill = useBillPrinters();
+  const toast = useToast();
+
+  // 2ª via do comprovante: para quando o cliente pede de novo ou deu problema na impressão.
+  async function reprint(o: ClosedOrder, printer?: number) {
+    try {
+      const r = await api<{ prints: PrintResult[] }>(`/orders/${o.id}/print-bill${printerQuery(printer)}`, { method: "POST" });
+      const bad = r.prints.filter((p) => !p.ok);
+      if (bad.length) toast(`${bad[0].printer}: na fila, ${bad[0].error ?? "aguardando"}`, "error");
+      else toast(`2ª via da mesa ${pad(o.table_number)} impressa`, "print");
+    } catch (e) {
+      toast((e as Error).message, "error");
+    }
+  }
 
   useEffect(() => {
     api<ClosedOrder[]>(`/orders?${rangeQuery(range)}`)
@@ -29,6 +44,7 @@ export function HistoryPage() {
   const q = normalize(query.trim());
   const shown = (orders ?? []).filter((o) => !q || pad(o.table_number).includes(q) || normalize(o.waiter_name).includes(q));
   const total = shown.reduce((s, o) => s + o.total_cents, 0);
+  const tips = shown.reduce((s, o) => s + (o.tip_cents ?? 0), 0);
 
   return (
     <>
@@ -56,6 +72,12 @@ export function HistoryPage() {
         <>
           <p className="label mb-4 text-fg-faint">
             {shown.length} contas · <span className="text-fg">{money(total)}</span>
+            {tips > 0 && (
+              <>
+                {" "}
+                · gorjetas <span className="text-fg">{money(tips)}</span>
+              </>
+            )}
           </p>
           <div className="border border-line">
             {shown.map((o) => {
@@ -98,9 +120,14 @@ export function HistoryPage() {
                         </ul>
                       )}
                       {detail[o.id] && <Breakdown o={detail[o.id]} />}
-                      <p className="mt-3 text-xs text-fg-faint">
-                        Aberta às {clock(o.opened_at)} · fechada às {clock(o.closed_at)}{detail[o.id]?.closed_by ? ` por ${detail[o.id].closed_by}` : ""} · {o.item_count} itens
-                      </p>
+                      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                        <p className="text-xs text-fg-faint">
+                          Aberta às {clock(o.opened_at)} · fechada às {clock(o.closed_at)}{detail[o.id]?.closed_by ? ` por ${detail[o.id].closed_by}` : ""} · {o.item_count} itens
+                        </p>
+                        <Button variant="outline" onClick={(e) => bill.choose(menuFrom(e), "Imprimir 2ª via em", (id) => reprint(o, id))}>
+                          <Printer size={14} /> Imprimir 2ª via da conta
+                        </Button>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -122,6 +149,9 @@ function Breakdown({ o }: { o: Order }) {
     if (o.service_cents) rows.push(["Serviço", money(o.service_cents)]);
   }
   for (const p of o.payments ?? []) rows.push([p.method_name, money(p.amount_cents), "text-fg"]);
+  const paid = (o.payments ?? []).reduce((s, p) => s + p.amount_cents, 0);
+  if (o.payments?.length && paid > (o.total_cents ?? 0)) rows.push(["Troco", money(paid - (o.total_cents ?? 0))]);
+  if (o.tip_cents) rows.push(["Gorjeta (fora da conta)", money(o.tip_cents), "text-success"]);
   if (!rows.length) return null;
   return (
     <dl className="mt-3 space-y-1 border-t border-line pt-3 text-sm">

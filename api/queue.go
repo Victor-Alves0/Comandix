@@ -62,6 +62,13 @@ type spooler struct {
 
 func newSpooler(s *Server) *spooler {
 	sp := &spooler{s: s, wake: map[int64]chan struct{}{}, waiters: map[int64][]chan PrintResult{}, health: map[int64]*printerHealth{}}
+	// Cupons já impressos não precisam ficar guardados para sempre (a fila cresceria alguns MB por dia).
+	go func() {
+		for {
+			s.db.Exec(`DELETE FROM print_jobs WHERE status IN ('ok', 'descartado') AND created_at < datetime('now', '-30 days')`)
+			time.Sleep(24 * time.Hour)
+		}
+	}()
 	// Retoma o que ficou na fila antes de o Comandix ser fechado.
 	rows, err := s.db.Query(`SELECT DISTINCT printer_id FROM print_jobs WHERE status = 'fila'`)
 	if err == nil {

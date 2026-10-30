@@ -87,6 +87,7 @@ func main() {
 	mux.HandleFunc("POST /api/cash/sessions/{id}/print", s.auth(s.printCashReport, "caixa"))
 	mux.HandleFunc("POST /api/orders/{id}/reprint", s.auth(s.reprintItems, "garcom", "caixa"))
 	mux.HandleFunc("POST /api/orders/{id}/print-bill", s.auth(s.printBillHandler, "caixa"))
+	mux.HandleFunc("GET /api/bill-printers", s.auth(s.billPrinters))
 
 	mux.Handle("/", spaHandler())
 
@@ -134,6 +135,12 @@ func pathID(w http.ResponseWriter, r *http.Request, name string) (int64, bool) {
 		return 0, false
 	}
 	return id, true
+}
+
+// queryID lê um id opcional da query string (?printer=3); 0 quando ausente.
+func queryID(r *http.Request, name string) int64 {
+	id, _ := strconv.ParseInt(r.URL.Query().Get(name), 10, 64)
+	return id
 }
 
 func serverErr(w http.ResponseWriter, err error) {

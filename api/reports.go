@@ -69,12 +69,12 @@ func period(r *http.Request) (string, string, bool) {
 // closedTotals: uma linha por conta fechada no período, com o total já descontando itens cancelados.
 const closedTotals = `
 	WITH t AS (
-		SELECT o.id, o.table_number, o.waiter_id, o.payment_method, o.opened_at, o.closed_at,
+		SELECT o.id, o.table_number, o.waiter_id, o.payment_method, o.opened_at, o.closed_at, o.tip_cents AS tip,
 		       date(o.closed_at, 'localtime') AS day,
 		       COALESCE(SUM((i.quantity - i.canceled_qty) * i.unit_price_cents), 0) - o.discount_cents + o.service_cents AS total,
 		       COALESCE(SUM(i.quantity - i.canceled_qty), 0) AS items
 		FROM orders o LEFT JOIN order_items i ON i.order_id = o.id
-		WHERE o.status = 'closed' AND o.voided = 0 AND date(o.closed_at, 'localtime') BETWEEN ? AND ?
+		WHERE o.status = 'closed' AND o.voided = 0 AND o.closed_at >= datetime(?, 'utc') AND o.closed_at < datetime(?, '+1 day', 'utc')
 		GROUP BY o.id
 	)`
 
@@ -88,6 +88,7 @@ type ClosedOrder struct {
 	OpenedAt    string  `json:"opened_at"`
 	ClosedAt    string  `json:"closed_at"`
 	TotalCents  int64   `json:"total_cents"`
+	TipCents    int64   `json:"tip_cents"`
 	ItemCount   int     `json:"item_count"`
 }
 
@@ -98,7 +99,7 @@ func (s *Server) listClosedOrders(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows, err := s.db.Query(closedTotals+`
-		SELECT t.id, t.table_number, e.name, t.payment_method, t.opened_at, t.closed_at, t.total, t.items
+		SELECT t.id, t.table_number, e.name, t.payment_method, t.opened_at, t.closed_at, t.total, t.tip, t.items
 		FROM t JOIN employees e ON e.id = t.waiter_id
 		ORDER BY t.closed_at DESC LIMIT 1000`, from, to)
 	if err != nil {
@@ -109,7 +110,7 @@ func (s *Server) listClosedOrders(w http.ResponseWriter, r *http.Request) {
 	list := []ClosedOrder{}
 	for rows.Next() {
 		var o ClosedOrder
-		rows.Scan(&o.ID, &o.TableNumber, &o.WaiterName, &o.Payment, &o.OpenedAt, &o.ClosedAt, &o.TotalCents, &o.ItemCount)
+		rows.Scan(&o.ID, &o.TableNumber, &o.WaiterName, &o.Payment, &o.OpenedAt, &o.ClosedAt, &o.TotalCents, &o.TipCents, &o.ItemCount)
 		list = append(list, o)
 	}
 	writeJSON(w, http.StatusOK, list)
@@ -150,14 +151,15 @@ func (s *Server) salesReport(w http.ResponseWriter, r *http.Request) {
 		TotalCents int64    `json:"total_cents"`
 		Orders     int      `json:"orders"`
 		Items      int      `json:"items"`
+		TipsCents  int64    `json:"tips_cents"` // gorjetas anotadas, fora do faturamento
 		ByDay      []Bucket `json:"by_day"`
 		ByProduct  []Bucket `json:"by_product"`
 		ByWaiter   []Bucket `json:"by_waiter"`
 		ByPayment  []Bucket `json:"by_payment"`
 	}
 	resp.From, resp.To = from, to
-	if err := s.db.QueryRow(closedTotals+`SELECT COALESCE(SUM(total), 0), COUNT(*), COALESCE(SUM(items), 0) FROM t`, from, to).
-		Scan(&resp.TotalCents, &resp.Orders, &resp.Items); err != nil {
+	if err := s.db.QueryRow(closedTotals+`SELECT COALESCE(SUM(total), 0), COUNT(*), COALESCE(SUM(items), 0), COALESCE(SUM(tip), 0) FROM t`, from, to).
+		Scan(&resp.TotalCents, &resp.Orders, &resp.Items, &resp.TipsCents); err != nil {
 		serverErr(w, err)
 		return
 	}
@@ -184,7 +186,7 @@ func (s *Server) salesReport(w http.ResponseWriter, r *http.Request) {
 	if resp.ByProduct, err = buckets(`
 		SELECT i.product_name, SUM((i.quantity - i.canceled_qty) * i.unit_price_cents), SUM(i.quantity - i.canceled_qty)
 		FROM order_items i JOIN orders o ON o.id = i.order_id
-		WHERE o.status = 'closed' AND i.quantity > i.canceled_qty AND date(o.closed_at, 'localtime') BETWEEN ? AND ?
+		WHERE o.status = 'closed' AND i.quantity > i.canceled_qty AND o.closed_at >= datetime(?, 'utc') AND o.closed_at < datetime(?, '+1 day', 'utc')
 		GROUP BY i.product_name ORDER BY 2 DESC LIMIT 15`); err != nil {
 		serverErr(w, err)
 		return

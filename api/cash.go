@@ -54,6 +54,7 @@ type CashSummary struct {
 	SupplyCents    int64         `json:"supply_cents"`
 	WithdrawCents  int64         `json:"withdraw_cents"`
 	ExpectedCents  int64         `json:"expected_cents"` // fundo + vendas em dinheiro + suprimentos − sangrias
+	TipsCents      int64         `json:"tips_cents"`     // gorjetas anotadas nas contas do turno (fora das vendas)
 	Moves          []CashMove    `json:"moves"`
 	OpenTables     []int         `json:"open_tables"` // mesas que ainda impedem o fechamento
 }
@@ -122,6 +123,7 @@ func (s *Server) cashSummary(id int64) (*CashSummary, error) {
 		rows.Close()
 	}
 	c.ExpectedCents = c.Session.OpeningCents + c.CashSalesCents + c.SupplyCents - c.WithdrawCents
+	s.db.QueryRow(`SELECT COALESCE(SUM(tip_cents), 0) FROM orders WHERE session_id = ? AND voided = 0`, id).Scan(&c.TipsCents)
 
 	// Cancelamentos feitos durante o turno.
 	end := "9999-12-31"

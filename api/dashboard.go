@@ -92,12 +92,12 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	d.TopProducts = list(`
 		SELECT i.product_name, SUM((i.quantity - i.canceled_qty) * i.unit_price_cents), SUM(i.quantity - i.canceled_qty)
 		FROM order_items i JOIN orders o ON o.id = i.order_id
-		WHERE i.quantity > i.canceled_qty AND date(i.created_at, 'localtime') = ?
-		GROUP BY i.product_name ORDER BY 3 DESC, 2 DESC LIMIT 5`, today)
+		WHERE i.quantity > i.canceled_qty AND i.created_at >= datetime(?, 'utc') AND i.created_at < datetime(?, '+1 day', 'utc')
+		GROUP BY i.product_name ORDER BY 3 DESC, 2 DESC LIMIT 5`, today, today)
 	d.TopWaiters = list(closedTotals+`SELECT e.name, SUM(t.total), COUNT(*) FROM t JOIN employees e ON e.id = t.waiter_id GROUP BY e.id ORDER BY 2 DESC LIMIT 3`, today, today)
 	d.Payments = list(`
 		SELECT p.method_name, SUM(p.amount_cents), COUNT(DISTINCT p.order_id) FROM order_payments p JOIN orders o ON o.id = p.order_id
-		WHERE date(o.closed_at, 'localtime') = ? GROUP BY p.method_name ORDER BY 2 DESC`, today)
+		WHERE o.closed_at >= datetime(?, 'utc') AND o.closed_at < datetime(?, '+1 day', 'utc') GROUP BY p.method_name ORDER BY 2 DESC`, today, today)
 
 	s.db.QueryRow(`
 		SELECT COALESCE(SUM(i.status = 'pendente'), 0), COALESCE(SUM(i.status = 'preparando'), 0), COALESCE(SUM(i.status = 'pronto'), 0),
@@ -108,7 +108,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 		Scan(&d.Kitchen.Pending, &d.Kitchen.Preparing, &d.Kitchen.Ready, &d.Kitchen.AvgWaitMin, &d.Kitchen.OldestMin)
 
 	s.db.QueryRow(`SELECT COALESCE(SUM(canceled_qty), 0), COALESCE(SUM(canceled_qty * unit_price_cents), 0) FROM order_items
-		WHERE canceled_qty > 0 AND date(canceled_at, 'localtime') = ?`, today).Scan(&d.Canceled.Units, &d.Canceled.Cents)
+		WHERE canceled_qty > 0 AND canceled_at >= datetime(?, 'utc') AND canceled_at < datetime(?, '+1 day', 'utc')`, today, today).Scan(&d.Canceled.Units, &d.Canceled.Cents)
 
 	d.Goals.DailyCents = int64(s.settingInt("goal_daily_cents", 0))
 	d.Goals.MonthlyCents = int64(s.settingInt("goal_monthly_cents", 0))

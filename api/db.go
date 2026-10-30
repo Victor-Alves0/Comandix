@@ -253,6 +253,7 @@ func upgrade(db *sql.DB) {
 	addColumn(db, "orders", "session_id", "INTEGER REFERENCES cash_sessions(id)")
 	// Mesa fechada sem venda (todos os itens cancelados): fica no banco, mas não entra nas vendas.
 	addColumn(db, "orders", "voided", "INTEGER NOT NULL DEFAULT 0")
+	addColumn(db, "orders", "tip_cents", "INTEGER NOT NULL DEFAULT 0") // gorjeta: anotação, fora do total
 	if addColumn(db, "order_items", "canceled_qty", "INTEGER NOT NULL DEFAULT 0") {
 		// Itens cancelados antes do cancelamento parcial existir: a quantidade inteira foi cancelada.
 		db.Exec(`UPDATE order_items SET canceled_qty = quantity WHERE status = 'cancelado'`)
@@ -282,6 +283,24 @@ func upgrade(db *sql.DB) {
 			}
 		}
 	}
+
+	// Índices: com anos de histórico (centenas de milhares de contas) as telas continuam instantâneas.
+	for _, ix := range []string{
+		`CREATE INDEX IF NOT EXISTS order_items_order ON order_items(order_id)`,
+		`CREATE INDEX IF NOT EXISTS order_items_created ON order_items(created_at)`,
+		`CREATE INDEX IF NOT EXISTS order_items_canceled ON order_items(canceled_at) WHERE canceled_qty > 0`,
+		`CREATE INDEX IF NOT EXISTS orders_closed ON orders(closed_at)`,
+		`CREATE INDEX IF NOT EXISTS orders_session ON orders(session_id)`,
+		`CREATE INDEX IF NOT EXISTS order_payments_order ON order_payments(order_id)`,
+		`CREATE INDEX IF NOT EXISTS cash_moves_session ON cash_moves(session_id)`,
+		`CREATE INDEX IF NOT EXISTS print_jobs_queue ON print_jobs(status, printer_id)`,
+		`CREATE INDEX IF NOT EXISTS print_jobs_created ON print_jobs(created_at)`,
+	} {
+		if _, err := db.Exec(ix); err != nil {
+			log.Fatal("índice: ", err)
+		}
+	}
+	db.Exec(`ANALYZE`)
 
 	var methods int
 	db.QueryRow(`SELECT COUNT(*) FROM payment_methods`).Scan(&methods)
