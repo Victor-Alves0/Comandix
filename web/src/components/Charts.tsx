@@ -395,8 +395,8 @@ export function RankTable({ rows, detail, unit }: { rows: Bucket[]; detail: (b: 
             <tr key={r.key} className="hover:bg-surface-1">
               <td className="px-4 py-2.5 font-display text-fg-faint tabular-nums">{String(i + 1).padStart(2, "0")}</td>
               <td className="max-w-0 truncate px-2 py-2.5" title={r.key}>{r.key}</td>
-              <td className="px-4 py-2.5 text-right text-fg-muted tabular-nums">{detail(r)}</td>
-              <td className="px-4 py-2.5 text-right tabular-nums">{money(r.total_cents)}</td>
+              <td className="px-4 py-2.5 text-right whitespace-nowrap text-fg-muted tabular-nums">{detail(r)}</td>
+              <td className="px-4 py-2.5 text-right whitespace-nowrap tabular-nums">{money(r.total_cents)}</td>
               <td className="px-4 py-2.5 text-right text-fg-faint tabular-nums">{Math.round((r.total_cents / total) * 100)}%</td>
             </tr>,
             // Complementos aparecem logo abaixo do produto, recuados.
