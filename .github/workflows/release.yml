@@ -1,0 +1,50 @@
+# Publica uma release com os instaladores para Linux.
+# Actions → Gerar release → Run workflow (ou: gh workflow run release.yml). Versão opcional; sem ela, usa a data.
+# Empurrar uma tag v* também publica.
+name: Gerar release
+
+on:
+  workflow_dispatch:
+    inputs:
+      versao:
+        description: "Versão (ex.: v1.2.0). Em branco, usa a data de hoje."
+        required: false
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write # criar a release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: api/go.mod
+          cache-dependency-path: api/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Escolher a versão
+        env:
+          INFORMADA: ${{ inputs.versao }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then v="$GITHUB_REF_NAME"
+          elif [ -n "$INFORMADA" ]; then v="$INFORMADA"
+          else v="v$(date +%Y.%m.%d)-$GITHUB_RUN_NUMBER"; fi
+          echo "VERSAO=$v" >> "$GITHUB_ENV"
+
+      - name: Gerar os instaladores
+        run: ./empacotar.sh
+
+      - name: Publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Com uma tag já empurrada, a release usa essa tag; sem ela, cria no commit atual.
+          gh release create "$VERSAO" dist/*.run --title "Comandix $VERSAO" --target "$GITHUB_SHA" --generate-notes

@@ -20,11 +20,10 @@ cd web && npm install && cd ..
 
 ### Instalar no computador do restaurante (Linux)
 
-```bash
-./empacotar.sh     # gera dist/Comandix-instalar-linux-amd64.run (e -arm64, para Raspberry Pi)
-```
+Para gerar uma versão nova: **Actions → Gerar release → Run workflow** no GitHub. A release sai com os
+instaladores `Comandix-instalar-linux-amd64.run` e `-arm64` (Raspberry Pi). Para gerar aqui mesmo: `./empacotar.sh`.
 
-Leve o `.run` para o outro computador (pendrive, Drive…) e rode, sem sudo:
+Baixe o `.run` no outro computador e rode, sem sudo:
 
 ```bash
 sh Comandix-instalar-linux-amd64.run

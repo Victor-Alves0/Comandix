@@ -8,8 +8,11 @@ cd "$(dirname "$0")"
 
 ARQS=("${@:-amd64 arm64}")
 read -ra ARQS <<<"${ARQS[*]}"
-VERSAO="$(date +%Y.%m.%d)-$(git rev-parse --short HEAD)"
-git diff --quiet HEAD -- api web deploy || VERSAO="$VERSAO+alterado"
+# O GitHub Actions informa a versão da release; aqui, usa a data e o commit.
+if [ -z "${VERSAO:-}" ]; then
+	VERSAO="$(date +%Y.%m.%d)-$(git rev-parse --short HEAD)"
+	git diff --quiet HEAD -- api web deploy || VERSAO="$VERSAO+alterado"
+fi
 
 [ -d web/node_modules ] || (cd web && npm ci)
 (cd web && npm run build)
