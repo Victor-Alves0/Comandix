@@ -54,16 +54,16 @@ func main() {
 
 	mux.HandleFunc("GET /api/orders", s.auth(s.listClosedOrders, "caixa"))
 	mux.HandleFunc("GET /api/orders/{id}", s.auth(s.getOrder))
-	mux.HandleFunc("POST /api/orders/{id}/items", s.auth(s.addItems, "garcom", "caixa"))
+	mux.HandleFunc("POST /api/orders/{id}/items", s.perm("lancar", s.addItems))
 	mux.HandleFunc("PATCH /api/orders/{id}/items/{itemId}", s.auth(s.updateItemStatus))
 	// Fechar conta mexe com dinheiro: só caixa e gerente.
 	mux.HandleFunc("POST /api/orders/{id}/close", s.auth(s.closeOrder, "caixa"))
 	mux.HandleFunc("GET /api/items", s.auth(s.listActiveItems))
-	mux.HandleFunc("POST /api/orders/{id}/request-bill", s.auth(s.requestBill, "garcom", "caixa"))
-	mux.HandleFunc("POST /api/orders/{id}/transfer", s.auth(s.transferOrder, "garcom", "caixa"))
+	mux.HandleFunc("POST /api/orders/{id}/request-bill", s.perm("conta", s.requestBill))
+	mux.HandleFunc("POST /api/orders/{id}/transfer", s.perm("transferir", s.transferOrder))
 	mux.HandleFunc("POST /api/orders/{id}/release", s.auth(s.releaseTable, "garcom", "caixa"))
 	// Cancelar item lançado mexe na conta: só caixa e gerente (fica registrado quem e por quê).
-	mux.HandleFunc("POST /api/orders/{id}/items/{itemId}/cancel", s.auth(s.cancelItem, "caixa"))
+	mux.HandleFunc("POST /api/orders/{id}/items/{itemId}/cancel", s.perm("cancelar", s.cancelItem))
 
 	mux.HandleFunc("GET /api/payment-methods", s.auth(s.listPaymentMethods, "caixa"))
 	mux.HandleFunc("POST /api/payment-methods", s.auth(s.savePaymentMethod, "admin"))
@@ -94,8 +94,8 @@ func main() {
 	mux.HandleFunc("GET /api/cash/sessions", s.auth(s.listCashSessions, "caixa"))
 	mux.HandleFunc("GET /api/cash/sessions/{id}", s.auth(s.getCashSession, "caixa"))
 	mux.HandleFunc("POST /api/cash/sessions/{id}/print", s.auth(s.printCashReport, "caixa"))
-	mux.HandleFunc("POST /api/orders/{id}/reprint", s.auth(s.reprintItems, "garcom", "caixa"))
-	mux.HandleFunc("POST /api/orders/{id}/print-bill", s.auth(s.printBillHandler, "caixa"))
+	mux.HandleFunc("POST /api/orders/{id}/reprint", s.perm("reimprimir", s.reprintItems))
+	mux.HandleFunc("POST /api/orders/{id}/print-bill", s.perm("conta", s.printBillHandler))
 	mux.HandleFunc("GET /api/bill-printers", s.auth(s.billPrinters))
 	mux.HandleFunc("GET /api/backups", s.auth(s.listBackups, "admin"))
 	mux.HandleFunc("POST /api/backups", s.auth(s.createBackup, "admin"))

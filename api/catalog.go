@@ -10,20 +10,33 @@ import (
 // ---- Funcionários ----
 
 type Employee struct {
-	ID        int64  `json:"id"`
-	Name      string `json:"name"`
-	Username  string `json:"username"`
-	Role      string `json:"role"`
-	Active    bool   `json:"active"`
-	CreatedAt string `json:"created_at"`
+	ID        int64    `json:"id"`
+	Name      string   `json:"name"`
+	Username  string   `json:"username"`
+	Role      string   `json:"role"`
+	Active    bool     `json:"active"`
+	Perms     []string `json:"perms"`
+	CreatedAt string   `json:"created_at"`
 }
 
 type employeeInput struct {
-	Name     string `json:"name"`
-	Username string `json:"username"`
-	Password string `json:"password"`
-	Role     string `json:"role"`
-	Active   *bool  `json:"active"`
+	Name     string    `json:"name"`
+	Username string    `json:"username"`
+	Password string    `json:"password"`
+	Role     string    `json:"role"`
+	Active   *bool     `json:"active"`
+	Perms    *[]string `json:"perms"` // só vale para garçom; ausente = padrão (novo) ou mantém (edição)
+}
+
+// permsText guarda só permissões conhecidas, na ordem de allPerms.
+func permsText(list []string) string {
+	var out []string
+	for _, p := range allPerms {
+		if contains(list, p) {
+			out = append(out, p)
+		}
+	}
+	return strings.Join(out, ",")
 }
 
 var validRoles = []string{"admin", "garcom", "cozinha", "caixa"}
@@ -47,7 +60,7 @@ func (in *employeeInput) validate(creating bool) string {
 }
 
 func (s *Server) listEmployees(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.db.Query(`SELECT id, name, username, role, active, created_at FROM employees ORDER BY active DESC, name`)
+	rows, err := s.db.Query(`SELECT id, name, username, role, active, created_at, perms FROM employees ORDER BY active DESC, name`)
 	if err != nil {
 		serverErr(w, err)
 		return
@@ -56,7 +69,11 @@ func (s *Server) listEmployees(w http.ResponseWriter, r *http.Request) {
 	list := []Employee{}
 	for rows.Next() {
 		var e Employee
-		rows.Scan(&e.ID, &e.Name, &e.Username, &e.Role, &e.Active, &e.CreatedAt)
+		var perms string
+		rows.Scan(&e.ID, &e.Name, &e.Username, &e.Role, &e.Active, &e.CreatedAt, &perms)
+		u := User{Role: e.Role}
+		u.withPerms(perms)
+		e.Perms = u.Perms
 		list = append(list, e)
 	}
 	writeJSON(w, http.StatusOK, list)
@@ -72,8 +89,12 @@ func (s *Server) createEmployee(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hash, _ := bcrypt.GenerateFromPassword([]byte(in.Password), bcrypt.DefaultCost)
-	res, err := s.db.Exec(`INSERT INTO employees (name, username, password_hash, role) VALUES (?, ?, ?, ?)`,
-		in.Name, in.Username, string(hash), in.Role)
+	perms := defaultWaiterPerms
+	if in.Perms != nil {
+		perms = permsText(*in.Perms)
+	}
+	res, err := s.db.Exec(`INSERT INTO employees (name, username, password_hash, role, perms) VALUES (?, ?, ?, ?, ?)`,
+		in.Name, in.Username, string(hash), in.Role, perms)
 	if isUnique(err) {
 		writeErr(w, http.StatusConflict, "esse usuário já existe")
 		return
@@ -111,6 +132,9 @@ func (s *Server) updateEmployee(w http.ResponseWriter, r *http.Request) {
 	} else if err != nil {
 		serverErr(w, err)
 		return
+	}
+	if in.Perms != nil {
+		s.db.Exec(`UPDATE employees SET perms = ? WHERE id = ?`, permsText(*in.Perms), id)
 	}
 	if in.Password != "" {
 		hash, _ := bcrypt.GenerateFromPassword([]byte(in.Password), bcrypt.DefaultCost)

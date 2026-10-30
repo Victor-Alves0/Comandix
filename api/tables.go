@@ -184,7 +184,10 @@ func redact(o *Order, u User) *Order {
 	if o == nil || financial(u) {
 		return o
 	}
-	o.TotalCents, o.SubtotalCents, o.DiscountCents, o.ServiceCents, o.TipCents, o.Payments = nil, nil, nil, nil, nil, nil
+	if !u.can("ver_total") {
+		o.TotalCents, o.SubtotalCents, o.DiscountCents, o.ServiceCents = nil, nil, nil, nil
+	}
+	o.TipCents, o.Payments = nil, nil
 	for i := range o.Items {
 		o.Items[i].UnitPriceCents = nil
 	}

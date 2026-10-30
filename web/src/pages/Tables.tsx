@@ -2,7 +2,7 @@ import { ArrowRight, ArrowRightLeft, BellRing, Coffee, DoorOpen, Plus, Printer, 
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { Empty, Loading, SectionTitle, cx, stagger, useHotkeys, useMenu, useToast, type MenuItem } from "../components/ui";
-import { STATE_LABEL, api, isFinancial, money, pad, since, tableState, type Floor, type OpenTable, type PrintResult, type TableState } from "../lib/api";
+import { STATE_LABEL, api, can, isFinancial, money, pad, since, tableState, type Floor, type OpenTable, type PrintResult, type TableState } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { usePolling } from "../lib/usePolling";
 
@@ -40,11 +40,9 @@ export function Tables() {
   function tableMenu(n: number, t: OpenTable | undefined): MenuItem[] {
     const go = (acao?: string) => navigate(`/mesa/${n}${acao ? `?acao=${acao}` : ""}`);
     if (!t) return [{ label: `Abrir mesa ${pad(n)}`, icon: <DoorOpen size={15} />, onSelect: () => go() }];
-    const items: MenuItem[] = [
-      { label: "Ver mesa", icon: <ArrowRight size={15} />, onSelect: () => go() },
-      { label: "Lançar pedido", icon: <Plus size={15} />, onSelect: () => go("pedido") },
-    ];
-    if (!t.bill_requested_at)
+    const items: MenuItem[] = [{ label: "Ver mesa", icon: <ArrowRight size={15} />, onSelect: () => go() }];
+    if (can(user, "lancar")) items.push({ label: "Lançar pedido", icon: <Plus size={15} />, onSelect: () => go("pedido") });
+    if (can(user, "conta") && !t.bill_requested_at)
       items.push({
         label: "Pedir conta",
         hint: "imprime a conferência",
@@ -59,9 +57,9 @@ export function Tables() {
           }
         },
       });
-    else if (showMoney)
+    else if (can(user, "conta"))
       items.push({
-        label: "Reimprimir conferência",
+        label: "Tirar conta de novo",
         icon: <Printer size={15} />,
         onSelect: async () => {
           try {
@@ -71,7 +69,7 @@ export function Tables() {
           }
         },
       });
-    items.push({ label: "Transferir / juntar", icon: <ArrowRightLeft size={15} />, onSelect: () => go("transferir") });
+    if (can(user, "transferir")) items.push({ label: "Transferir / juntar", icon: <ArrowRightLeft size={15} />, onSelect: () => go("transferir") });
     if (showMoney) items.push("-", { label: "Receber conta", hint: t.total_cents !== undefined ? money(t.total_cents) : undefined, icon: <Wallet size={15} />, onSelect: () => go("receber") });
     return items;
   }

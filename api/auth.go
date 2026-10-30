@@ -17,9 +17,51 @@ import (
 const tokenTTL = 12 * time.Hour // um turno
 
 type User struct {
-	ID   int64  `json:"id"`
-	Name string `json:"name"`
-	Role string `json:"role"`
+	ID    int64    `json:"id"`
+	Name  string   `json:"name"`
+	Role  string   `json:"role"`
+	Perms []string `json:"perms"` // o que pode fazer na mesa; gerente e caixa podem tudo
+}
+
+// Permissões de mesa. Gerente e caixa têm todas; cada garçom tem as suas (Gestão → Funcionários).
+var allPerms = []string{"lancar", "transferir", "cancelar", "reimprimir", "conta", "ver_total"}
+
+// defaultWaiterPerms: o que um garçom novo já pode fazer.
+const defaultWaiterPerms = "lancar,transferir,reimprimir,conta"
+
+var permLabel = map[string]string{
+	"lancar": "lançar itens", "transferir": "transferir itens", "cancelar": "cancelar itens",
+	"reimprimir": "reimprimir itens", "conta": "tirar a conta", "ver_total": "ver o valor da conta",
+}
+
+func (u User) can(p string) bool { return contains(u.Perms, p) }
+
+// withPerms preenche as permissões a partir da função e do que foi marcado para o garçom.
+func (u *User) withPerms(saved string) {
+	switch u.Role {
+	case "admin", "caixa":
+		u.Perms = allPerms
+	case "garcom":
+		u.Perms = []string{}
+		for _, p := range strings.Split(saved, ",") {
+			if contains(allPerms, p) {
+				u.Perms = append(u.Perms, p)
+			}
+		}
+	default:
+		u.Perms = []string{}
+	}
+}
+
+// perm libera a rota para quem tem a permissão (gerente e caixa sempre têm).
+func (s *Server) perm(p string, next http.HandlerFunc) http.HandlerFunc {
+	return s.auth(func(w http.ResponseWriter, r *http.Request) {
+		if !userFrom(r).can(p) {
+			writeErr(w, http.StatusForbidden, "você não tem permissão para "+permLabel[p]+"; peça ao gerente")
+			return
+		}
+		next(w, r)
+	})
 }
 
 type ctxKey struct{}
@@ -72,11 +114,13 @@ func (s *Server) auth(next http.HandlerFunc, roles ...string) http.HandlerFunc {
 			return
 		}
 		var u User
-		err := s.db.QueryRow(`SELECT id, name, role FROM employees WHERE id = ? AND active = 1`, id).Scan(&u.ID, &u.Name, &u.Role)
+		var perms string
+		err := s.db.QueryRow(`SELECT id, name, role, perms FROM employees WHERE id = ? AND active = 1`, id).Scan(&u.ID, &u.Name, &u.Role, &perms)
 		if err != nil {
 			writeErr(w, http.StatusUnauthorized, "usuário inativo")
 			return
 		}
+		u.withPerms(perms)
 		if len(roles) > 0 && u.Role != "admin" && !contains(roles, u.Role) {
 			writeErr(w, http.StatusForbidden, "sem permissão")
 			return
@@ -91,13 +135,14 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var u User
-	var hash string
-	err := s.db.QueryRow(`SELECT id, name, role, password_hash FROM employees WHERE username = ? AND active = 1`,
-		strings.ToLower(strings.TrimSpace(in.Username))).Scan(&u.ID, &u.Name, &u.Role, &hash)
+	var hash, perms string
+	err := s.db.QueryRow(`SELECT id, name, role, password_hash, perms FROM employees WHERE username = ? AND active = 1`,
+		strings.ToLower(strings.TrimSpace(in.Username))).Scan(&u.ID, &u.Name, &u.Role, &hash, &perms)
 	if err != nil || bcrypt.CompareHashAndPassword([]byte(hash), []byte(in.Password)) != nil {
 		writeErr(w, http.StatusUnauthorized, "usuário ou senha inválidos")
 		return
 	}
+	u.withPerms(perms)
 	writeJSON(w, http.StatusOK, map[string]any{"token": s.signToken(u), "user": u})
 }
 

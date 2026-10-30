@@ -6,6 +6,7 @@ import {
   ago,
   api,
   clock,
+  can,
   isFinancial,
   money,
   normalize,
@@ -14,6 +15,7 @@ import {
   since,
   type ItemStatus,
   type Floor,
+  type Perm,
   type Order,
   type OrderItem,
   type PaymentMethod,
@@ -49,6 +51,9 @@ export function TableOrder() {
   const canOrder = user?.role !== "cozinha";
   // Valores, cancelamento e recebimento ficam com gerente e caixa; o garçom lança, pede a conta e acompanha.
   const showMoney = isFinancial(user);
+  // O que este funcionário pode fazer na mesa (Gestão → Funcionários → permissões).
+  const may = (p: Perm) => can(user, p);
+  const showTotal = showMoney || may("ver_total");
   // Impressões que falharam no último envio: o pedido já está salvo, falta só o papel.
   const [failed, setFailed] = useState<PrintResult[]>([]);
 
@@ -140,13 +145,16 @@ export function TableOrder() {
     const batch = order.items.filter((i) => i.launch === it.launch && left(i) > 0);
     const items: MenuItem[] = [{ label: "Ver detalhes", icon: <Eye size={15} />, onSelect: () => setDetail(it.id) }];
     if (canOrder && q > 0) {
-      items.push("-", { label: "Reimprimir este item", icon: <Printer size={15} />, onSelect: () => reprint([it.id], it.product_name) });
-      if (batch.length > 1)
-        items.push({ label: `Reimprimir pedido das ${clock(it.created_at)}`, hint: `${batch.length} itens`, icon: <Printer size={15} />, onSelect: () => reprint(batch.map((i) => i.id), `pedido das ${clock(it.created_at)}`) });
+      items.push("-");
+      if (may("reimprimir")) {
+        items.push({ label: "Reimprimir este item", icon: <Printer size={15} />, onSelect: () => reprint([it.id], it.product_name) });
+        if (batch.length > 1)
+          items.push({ label: `Reimprimir pedido das ${clock(it.created_at)}`, hint: `${batch.length} itens`, icon: <Printer size={15} />, onSelect: () => reprint(batch.map((i) => i.id), `pedido das ${clock(it.created_at)}`) });
+      }
       if (it.status !== "entregue") items.push({ label: "Marcar como entregue", icon: <Check size={15} />, onSelect: () => setStatus(it.id, "entregue") });
-      items.push({ label: "Transferir item", icon: <ArrowRightLeft size={15} />, onSelect: () => (setTransferOnly([it.id]), setSheet("transfer")) });
+      if (may("transferir")) items.push({ label: "Transferir item", icon: <ArrowRightLeft size={15} />, onSelect: () => (setTransferOnly([it.id]), setSheet("transfer")) });
     }
-    if (showMoney && q > 0) items.push("-", { label: "Cancelar item…", icon: <Ban size={15} />, danger: true, onSelect: () => setDetail(it.id) });
+    if (may("cancelar") && q > 0) items.push("-", { label: "Cancelar item…", icon: <Ban size={15} />, danger: true, onSelect: () => setDetail(it.id) });
     return items;
   }
 
@@ -180,9 +188,9 @@ export function TableOrder() {
   const hasItems = !!order?.items.some((i) => left(i) > 0);
   useHotkeys(
     {
-      p: () => (order ? canOrder && setSheet("add") : canOrder && openTable()),
-      c: () => order && canOrder && hasItems && !order.bill_requested_at && bill.choose(null, "Imprimir a conta em", requestBill),
-      t: () => order && canOrder && (setTransferOnly(null), setSheet("transfer")),
+      p: () => (order ? may("lancar") && setSheet("add") : canOrder && openTable()),
+      c: () => order && may("conta") && hasItems && bill.choose(null, "Imprimir a conta em", order.bill_requested_at ? printBill : requestBill),
+      t: () => order && may("transferir") && (setTransferOnly(null), setSheet("transfer")),
       r: () => order && showMoney && hasItems && setReceiving(true),
       // Fora do recebimento, o Esc volta uma página (atalho global do AppLayout).
     },
@@ -225,9 +233,9 @@ export function TableOrder() {
         </div>
         {order && (
           <div className="text-right">
-            <p className="label text-fg-faint">{showMoney ? "Total" : "Itens"}</p>
-            <p className="mt-2 font-display text-4xl font-light tabular-nums sm:text-5xl">{showMoney ? money(order.total_cents ?? 0) : units}</p>
-            {showMoney && <p className="mt-1 text-xs text-fg-faint">{units} itens</p>}
+            <p className="label text-fg-faint">{showTotal ? "Total" : "Itens"}</p>
+            <p className="mt-2 font-display text-4xl font-light tabular-nums sm:text-5xl">{showTotal ? money(order.total_cents ?? 0) : units}</p>
+            {showTotal && <p className="mt-1 text-xs text-fg-faint">{units} itens</p>}
           </div>
         )}
       </header>
@@ -293,7 +301,7 @@ export function TableOrder() {
             {/* Recebendo: os controles da mesa ficam em cima dos itens, para ainda lançar ou cancelar. */}
             {paying && canOrder && (
               <div className="mb-4 flex flex-wrap items-center gap-2">
-                <Button onClick={() => setSheet("add")}>
+                <Button onClick={() => setSheet("add")} disabled={!may("lancar")}>
                   <Plus size={15} /> Adicionar item <Kbd>P</Kbd>
                 </Button>
                 <Button variant="outline" onClick={(e) => bill.choose(menuFrom(e), "Imprimir a conta em", printBill)}>
@@ -346,15 +354,26 @@ export function TableOrder() {
                 {/* No computador a barra gruda no rodapé: o total da conta fica sempre à vista. */}
                 <div className="fixed inset-x-0 bottom-[4.4rem] z-30 border-t border-line bg-ink/85 px-5 py-3 backdrop-blur-xl sm:sticky sm:bottom-0 sm:mt-8 sm:px-0 sm:py-4">
                   <div className="mx-auto flex max-w-6xl items-center gap-2 sm:mx-0 sm:max-w-none sm:gap-3">
-                    <Button size="lg" className="flex-1 sm:flex-none" onClick={() => setSheet("add")}>
-                      <Plus size={16} /> Pedido <Kbd>P</Kbd>
-                    </Button>
-                    {!order.bill_requested_at && live.length > 0 && (
-                      <Button size="lg" variant="outline" onClick={(e) => bill.choose(menuFrom(e), "Imprimir a conta em", requestBill)} loading={busy} className="px-4">
-                        <BellRing size={16} /> <span className="hidden sm:inline">Pedir conta</span> <Kbd>C</Kbd>
+                    {may("lancar") && (
+                      <Button size="lg" className="flex-1 sm:flex-none" onClick={() => setSheet("add")}>
+                        <Plus size={16} /> Pedido <Kbd>P</Kbd>
                       </Button>
                     )}
-                    {live.length > 0 && (
+                    {/* Tirar a conta: a primeira vez marca a mesa como "conta pedida"; depois só imprime de novo. */}
+                    {may("conta") && live.length > 0 && (
+                      <Button
+                        size="lg"
+                        variant="outline"
+                        onClick={(e) => bill.choose(menuFrom(e), "Imprimir a conta em", order.bill_requested_at ? printBill : requestBill)}
+                        loading={busy}
+                        className="px-3.5 sm:px-4"
+                      >
+                        {order.bill_requested_at ? <Printer size={16} /> : <BellRing size={16} />}
+                        <span className="sm:hidden">Conta</span>
+                        <span className="hidden sm:inline">{order.bill_requested_at ? "Tirar conta de novo" : "Tirar conta"}</span> <Kbd>C</Kbd>
+                      </Button>
+                    )}
+                    {may("transferir") && live.length > 0 && (
                       <Button size="lg" variant="danger" onClick={() => (setTransferOnly(null), setSheet("transfer"))} className="px-4" title="Transferir ou juntar mesas">
                         <ArrowRightLeft size={16} /> <span className="hidden sm:inline">Transferir</span> <Kbd>T</Kbd>
                       </Button>
@@ -375,7 +394,7 @@ export function TableOrder() {
                           <X size={16} /> {order.items.length ? "Fechar mesa" : "Cancelar mesa"}
                         </Button>
                       ))}
-                    {showMoney && (
+                    {showTotal && (
                       <div className="ml-auto hidden items-baseline gap-3 pr-2 sm:flex">
                         <span className="label text-[0.6rem] text-fg-faint">Total</span>
                         <span className="font-display text-3xl font-light tabular-nums">{money(order.total_cents ?? 0)}</span>
@@ -414,8 +433,8 @@ export function TableOrder() {
         <ItemSheet
           order={order}
           item={item}
-          canCancel={showMoney}
-          onReprint={canOrder ? (ids, what) => reprint(ids, what) : undefined}
+          canCancel={may("cancelar")}
+          onReprint={may("reimprimir") ? (ids, what) => reprint(ids, what) : undefined}
           onClose={() => setDetail(null)}
           onCanceled={(o, prints) => {
             setOrder(o);
@@ -1068,7 +1087,23 @@ function AddItems({
   const [products, setProducts] = useState<Product[] | null>(null);
   const [category, setCategory] = useState("Todos");
   const [query, setQuery] = useState("");
-  const [lines, setLines] = useState<Line[]>([]);
+  // Rascunho salvo no aparelho: fechar a janela sem querer não perde o que já foi anotado.
+  const draftKey = `comandix.rascunho.${orderId}`;
+  const [lines, setLines] = useState<Line[]>(() => {
+    try {
+      const saved: Line[] = JSON.parse(localStorage.getItem(draftKey) ?? "[]");
+      nextKey = Math.max(nextKey, ...saved.map((l) => l.key + 1));
+      return saved;
+    } catch {
+      return [];
+    }
+  });
+  useEffect(() => {
+    if (lines.length) localStorage.setItem(draftKey, JSON.stringify(lines));
+    else localStorage.removeItem(draftKey);
+  }, [lines, draftKey]);
+  // Montar → conferir com a mesa → confirmar e lançar.
+  const [step, setStep] = useState<"montar" | "conferir">("montar");
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
   const [hi, setHi] = useState(0); // produto destacado pelas setas
@@ -1105,6 +1140,7 @@ function AddItems({
         method: "POST",
         body: { items: lines.map((l) => ({ product_id: l.productId, quantity: l.qty, notes: l.notes })) },
       });
+      localStorage.removeItem(draftKey);
       onSent(res.order, count, res.prints);
     } catch (e) {
       // Ex.: o gerente desativou um produto enquanto o pedido era montado.
@@ -1115,7 +1151,7 @@ function AddItems({
     }
   }
 
-  useHotkeys({ "ctrl+enter": () => count > 0 && !sending && send() });
+  useHotkeys({ "ctrl+enter": () => count > 0 && !sending && (step === "montar" ? setStep("conferir") : send()) });
 
   // Busca: setas escolhem o produto, Enter soma, Esc limpa antes de fechar.
   function onSearchKey(e: ReactKeyboardEvent<HTMLInputElement>) {
@@ -1139,25 +1175,48 @@ function AddItems({
     <Sheet
       open
       wide
-      onClose={onClose}
+      // Na conferência, fechar (X ou Esc) volta para a montagem em vez de sair.
+      onClose={() => (step === "conferir" ? setStep("montar") : onClose())}
       kicker={`Mesa ${pad(tableNumber)}`}
-      title="Lançar pedido"
+      title={step === "conferir" ? "Conferir pedido" : "Lançar pedido"}
       footer={
-        <div className="space-y-3">
-          <Alert>{error}</Alert>
-          <Button size="lg" className="w-full justify-between" disabled={!count} loading={sending} onClick={send}>
-            <span>{count ? `Enviar ${count} ${count === 1 ? "item" : "itens"}` : "Toque nos produtos"}</span>
-            <span className="flex items-center gap-3">
-              {count > 0 && showMoney && <span className="tabular-nums">{money(subtotal)}</span>}
-              {count > 0 && <Kbd>Ctrl ↵</Kbd>}
-            </span>
-          </Button>
-          <p className="hidden text-center text-[0.7rem] text-fg-faint md:block">
-            Digite para buscar · <Kbd>↑</Kbd> <Kbd>↓</Kbd> escolhe · <Kbd>↵</Kbd> adiciona · <Kbd>Ctrl ↵</Kbd> envia · <Kbd>Esc</Kbd> limpa/fecha
-          </p>
-        </div>
+        step === "conferir" ? (
+          <div className="space-y-3">
+            <Alert>{error}</Alert>
+            <div className="flex gap-2">
+              <Button size="lg" variant="outline" onClick={() => setStep("montar")} className="px-4">
+                <ArrowLeft size={16} /> <span className="hidden sm:inline">Voltar e editar</span>
+              </Button>
+              <Button size="lg" className="min-w-0 flex-1 justify-between" loading={sending} onClick={send}>
+                <span>Confirmar e lançar</span>
+                <span className="flex items-center gap-3">
+                  {showMoney && <span className="tabular-nums">{money(subtotal)}</span>}
+                  <Kbd>Ctrl ↵</Kbd>
+                </span>
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <Alert>{error}</Alert>
+            <Button size="lg" className="w-full justify-between" disabled={!count} onClick={() => setStep("conferir")}>
+              <span>{count ? `Salvar e conferir · ${count} ${count === 1 ? "item" : "itens"}` : "Toque nos produtos"}</span>
+              <span className="flex items-center gap-3">
+                {count > 0 && showMoney && <span className="tabular-nums">{money(subtotal)}</span>}
+                {count > 0 && <Kbd>Ctrl ↵</Kbd>}
+              </span>
+            </Button>
+            <p className="hidden text-center text-[0.7rem] text-fg-faint md:block">
+              Digite para buscar · <Kbd>↑</Kbd> <Kbd>↓</Kbd> escolhe · <Kbd>↵</Kbd> adiciona · <Kbd>Ctrl ↵</Kbd> confere · <Kbd>Esc</Kbd> limpa/fecha
+            </p>
+          </div>
+        )
       }
     >
+      {step === "conferir" ? (
+        <Review lines={lines} byId={byId} showMoney={showMoney} count={count} />
+      ) : (
+      <>
       <div className="flex h-12 items-center gap-3 border border-line bg-surface-2 px-3.5 transition-colors focus-within:border-accent">
         <Search size={16} className="text-fg-faint" />
         <input
@@ -1266,6 +1325,35 @@ function AddItems({
           })}
         </ul>
       )}
+      </>
+      )}
     </Sheet>
+  );
+}
+
+/** Conferência: a lista do pedido em letra grande, para ler para a mesa (ou lembrar enquanto busca no bar). */
+function Review({ lines, byId, showMoney, count }: { lines: Line[]; byId: Map<number, Product>; showMoney: boolean; count: number }) {
+  return (
+    <>
+      <p className="mb-5 text-sm text-fg-muted">Leia para a mesa e confirme. Nada foi enviado ainda: a cozinha e o bar só recebem depois de confirmar.</p>
+      <ul className="divide-y divide-line border-y border-line">
+        {lines.map((l) => {
+          const p = byId.get(l.productId);
+          return (
+            <li key={l.key} className="flex items-start gap-4 py-4">
+              <span className="w-12 shrink-0 font-display text-3xl leading-none font-light text-accent tabular-nums">{l.qty}×</span>
+              <div className="min-w-0 flex-1">
+                <p className="text-lg leading-snug">{p?.name ?? "Produto"}</p>
+                {l.notes && <p className="mt-1 border-l-2 border-orange pl-2 text-orange">{l.notes}</p>}
+              </div>
+              {showMoney && p && <span className="shrink-0 pt-1 text-sm text-fg-muted tabular-nums">{money(l.qty * p.price_cents)}</span>}
+            </li>
+          );
+        })}
+      </ul>
+      <p className="label mt-4 text-right text-[0.6rem] text-fg-faint">
+        {count} {count === 1 ? "item" : "itens"} no total
+      </p>
+    </>
   );
 }

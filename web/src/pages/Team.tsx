@@ -2,7 +2,7 @@ import { Plus, Search, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Combobox } from "../components/Combobox";
 import { Alert, Button, Field, Loading, PageHeader, Sheet, Switch, Tag, TextField, cx, stagger, useToast } from "../components/ui";
-import { ROLE_LABEL, api, normalize, type Employee, type Role } from "../lib/api";
+import { PERMS, ROLE_LABEL, api, normalize, type Employee, type Perm, type Role } from "../lib/api";
 
 const ROLE_TONE: Record<Role, "accent" | "info" | "orange" | "success"> = {
   admin: "accent",
@@ -18,8 +18,10 @@ const ROLE_OPTIONS: { value: Role; label: string; detail: string }[] = [
   { value: "admin", label: "Gerente", detail: "Acesso total: equipe, cardápio e salão" },
 ];
 
-type Form = { id: number; name: string; username: string; password: string; role: Role; active: boolean };
-const blank: Form = { id: 0, name: "", username: "", password: "", role: "garcom", active: true };
+type Form = { id: number; name: string; username: string; password: string; role: Role; active: boolean; perms: Perm[] };
+// Garçom novo já lança, transfere, reimprime e tira conta; cancelar e ver o valor ficam a critério do gerente.
+const DEFAULT_PERMS: Perm[] = ["lancar", "transferir", "reimprimir", "conta"];
+const blank: Form = { id: 0, name: "", username: "", password: "", role: "garcom", active: true, perms: DEFAULT_PERMS };
 
 export function Team() {
   const toast = useToast();
@@ -54,7 +56,7 @@ export function Team() {
 
   const edit = (emp?: Employee) => {
     setError("");
-    setForm(emp ? { id: emp.id, name: emp.name, username: emp.username, password: "", role: emp.role, active: emp.active } : { ...blank });
+    setForm(emp ? { id: emp.id, name: emp.name, username: emp.username, password: "", role: emp.role, active: emp.active, perms: emp.role === "garcom" ? emp.perms : DEFAULT_PERMS } : { ...blank });
   };
 
   if (!team) return <Loading />;
@@ -96,9 +98,10 @@ export function Team() {
             <div className="min-w-0">
               <p className="truncate">{emp.name}</p>
               <p className="text-sm text-fg-faint">@{emp.username}</p>
-              <div className="mt-2.5 flex gap-2">
+              <div className="mt-2.5 flex flex-wrap gap-2">
                 <Tag tone={ROLE_TONE[emp.role]}>{ROLE_LABEL[emp.role]}</Tag>
                 {!emp.active && <Tag>Inativo</Tag>}
+                {emp.role === "garcom" && emp.active && <Tag>{emp.perms.length} de {PERMS.length} permissões</Tag>}
               </div>
             </div>
           </button>
@@ -132,6 +135,28 @@ export function Team() {
               onChange={(e) => setForm({ ...form, password: e.target.value })}
               required={!form.id}
             />
+            {/* Permissões só fazem sentido para garçom: gerente e caixa podem tudo, cozinha só vê os pedidos. */}
+            {form.role === "garcom" ? (
+              <fieldset>
+                <legend className="label mb-3 text-[0.6rem] text-fg-faint">O que pode fazer na mesa</legend>
+                <ul className="divide-y divide-line border border-line">
+                  {PERMS.map((p) => {
+                    const on = form.perms.includes(p.key);
+                    return (
+                      <li key={p.key} className="flex items-center justify-between gap-4 px-4 py-3">
+                        <div>
+                          <p className="text-sm">{p.label}</p>
+                          <p className="text-xs text-fg-faint">{p.hint}</p>
+                        </div>
+                        <Switch checked={on} onChange={(v) => setForm({ ...form, perms: v ? [...form.perms, p.key] : form.perms.filter((x) => x !== p.key) })} label={p.label} />
+                      </li>
+                    );
+                  })}
+                </ul>
+              </fieldset>
+            ) : (
+              form.role !== "cozinha" && <p className="text-xs text-fg-faint">{ROLE_LABEL[form.role]} pode fazer tudo na mesa: lançar, transferir, cancelar, reimprimir, tirar e receber a conta.</p>
+            )}
             {!!form.id && (
               <div className="flex items-center justify-between border border-line px-4 py-3">
                 <div>

@@ -18,7 +18,7 @@ async function load(key: string, role: Role): Promise<Stats> {
     const [floor, items, cash] = await Promise.all([
       safe(api<Floor>("/tables")),
       safe(api<ActiveItem[]>("/items")),
-      isFinancial({ id: 0, name: "", role }) ? safe(api<{ open: { session: { id: number } } | null }>("/cash")) : null,
+      isFinancial({ id: 0, name: "", role, perms: [] }) ? safe(api<{ open: { session: { id: number } } | null }>("/cash")) : null,
     ]);
     if (floor) {
       const bill = floor.open.filter((t) => t.bill_requested_at).length;

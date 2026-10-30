@@ -506,6 +506,10 @@ func (s *Server) printBillHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	closed := status == "closed"
+	if closed && !financial(userFrom(r)) {
+		writeErr(w, http.StatusForbidden, "a 2ª via de conta paga é com o caixa")
+		return
+	}
 	results := s.printBill(id, billOpts{closed: closed, copy: closed, printer: queryID(r, "printer")}, userFrom(r))
 	if len(results) == 0 {
 		writeErr(w, http.StatusConflict, "nenhuma impressora está marcada para imprimir contas")

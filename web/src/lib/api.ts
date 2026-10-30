@@ -1,6 +1,18 @@
 export type Role = "admin" | "garcom" | "cozinha" | "caixa";
 
-export type User = { id: number; name: string; role: Role };
+export type User = { id: number; name: string; role: Role; perms: Perm[] };
+
+// Permissões de mesa (gerente e caixa têm todas; cada garçom tem as suas).
+export type Perm = "lancar" | "transferir" | "cancelar" | "reimprimir" | "conta" | "ver_total";
+export const PERMS: { key: Perm; label: string; hint: string }[] = [
+  { key: "lancar", label: "Lançar itens", hint: "Fazer pedidos na mesa" },
+  { key: "transferir", label: "Transferir itens", hint: "Passar itens ou a mesa inteira para outra" },
+  { key: "cancelar", label: "Cancelar itens", hint: "Tirar itens da conta, com motivo" },
+  { key: "reimprimir", label: "Reimprimir itens", hint: "Mandar de novo para a cozinha ou o bar" },
+  { key: "conta", label: "Tirar a conta", hint: "Imprimir a conta para o cliente conferir" },
+  { key: "ver_total", label: "Ver o valor da conta", hint: "Mostrar o total da mesa no celular" },
+];
+export const can = (u: User | null, p: Perm) => !!u?.perms?.includes(p);
 
 export type Employee = User & { username: string; active: boolean; created_at: string };
 
