@@ -13,6 +13,7 @@ import {
   parseDate,
   since,
   type ItemStatus,
+  type Floor,
   type Order,
   type OrderItem,
   type PaymentMethod,
@@ -183,8 +184,7 @@ export function TableOrder() {
       c: () => order && canOrder && hasItems && !order.bill_requested_at && bill.choose(null, "Imprimir a conta em", requestBill),
       t: () => order && canOrder && (setTransferOnly(null), setSheet("transfer")),
       r: () => order && showMoney && hasItems && setReceiving(true),
-      // Recebendo, o Esc fica com o painel (fecha o recebimento).
-      ...(receiving ? {} : { escape: () => navigate("/mesas") }),
+      // Fora do recebimento, o Esc volta uma página (atalho global do AppLayout).
     },
     free,
   );
@@ -431,8 +431,8 @@ export function TableOrder() {
           order={order}
           only={transferOnly}
           onClose={() => setSheet(null)}
-          onDone={(to, whole) => {
-            toast(whole ? `Mesa ${pad(data.number)} passou para a ${pad(to)}` : `Itens passados para a mesa ${pad(to)}`);
+          onDone={(to, whole, opened) => {
+            toast(whole ? `Mesa ${pad(data.number)} passou para a ${pad(to)}` : opened ? `Mesa ${pad(to)} aberta com os itens transferidos` : `Itens passados para a mesa ${pad(to)}`);
             setSheet(null);
             if (whole) navigate(`/mesa/${to}`);
             else refresh();
@@ -670,9 +670,13 @@ function ItemSheet({
 }
 
 /** Leva a comanda (ou só alguns itens) para outra mesa; se ela estiver aberta, junta as contas. */
-function TransferSheet({ order, only, onClose, onDone }: { order: Order; only: number[] | null; onClose: () => void; onDone: (to: number, whole: boolean) => void }) {
+function TransferSheet({ order, only, onClose, onDone }: { order: Order; only: number[] | null; onClose: () => void; onDone: (to: number, whole: boolean, opened: boolean) => void }) {
   const items = order.items.filter((i) => left(i) > 0);
   const [to, setTo] = useState("");
+  const [floor, setFloor] = useState<Floor | null>(null);
+  useEffect(() => {
+    api<Floor>("/tables").then(setFloor, () => {});
+  }, []);
   const [picked, setPicked] = useState<Set<number>>(() => new Set(only ?? items.map((i) => i.id)));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -683,12 +687,28 @@ function TransferSheet({ order, only, onClose, onDone }: { order: Order; only: n
     setError("");
     try {
       await api(`/orders/${order.id}/transfer`, { method: "POST", body: { table_number: Number(to), item_ids: whole ? [] : [...picked] } });
-      onDone(Number(to), whole);
+      onDone(Number(to), whole, !dest);
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);
     }
   }
+
+  // Situação da mesa de destino: livre abre na hora; aberta recebe os itens na conta dela.
+  const n = Number(to);
+  const dest = floor?.open.find((t) => t.number === n);
+  const outside = !!floor && !!to && (n < 1 || n > floor.count);
+  const same = n === order.table_number;
+  const can = !!to && !outside && !same && picked.size > 0;
+  const hint = !to
+    ? "Pode ser uma mesa livre: o sistema abre e já transfere."
+    : outside
+      ? `O salão tem mesas de 1 a ${floor!.count}.`
+      : same
+        ? "Escolha outra mesa."
+        : dest
+          ? `Mesa ${pad(n)} está aberta (${dest.waiter_name.split(" ")[0]}): os itens entram na conta dela.`
+          : `Mesa ${pad(n)} está livre: ela é aberta agora e recebe os itens.`;
 
   const toggle = (id: number) =>
     setPicked((p) => {
@@ -705,7 +725,7 @@ function TransferSheet({ order, only, onClose, onDone }: { order: Order; only: n
       kicker={`Mesa ${pad(order.table_number)}`}
       title="Transferir"
       footer={
-        <Button size="lg" className="w-full justify-between" onClick={send} loading={busy} disabled={!to || picked.size === 0}>
+        <Button size="lg" className="w-full justify-between" onClick={send} loading={busy} disabled={!can}>
           <span>{whole ? "Transferir a mesa" : `Transferir ${picked.size} ${picked.size === 1 ? "item" : "itens"}`}</span>
           <span className="tabular-nums">{to ? `→ ${pad(Number(to))}` : ""}</span>
         </Button>
@@ -719,11 +739,15 @@ function TransferSheet({ order, only, onClose, onDone }: { order: Order; only: n
           autoFocus
           value={to}
           onChange={(e) => setTo(e.target.value.replace(/\D/g, "").slice(0, 4))}
+          onKeyDown={(e) => e.key === "Enter" && can && !busy && send()}
           placeholder="—"
           className="display mt-1 w-full bg-transparent text-6xl outline-none placeholder:text-line-strong"
         />
       </label>
-      <p className="mt-3 text-xs text-fg-faint">Se a mesa de destino já estiver aberta, os itens entram na conta dela.</p>
+      <p className={cx("mt-3 flex items-center gap-2 text-xs", outside || same ? "text-accent" : dest ? "text-warning" : to ? "text-success" : "text-fg-faint")}>
+        {to && !outside && !same && <span className={cx("size-1.5 rounded-full", dest ? "bg-warning" : "bg-success")} />}
+        {hint}
+      </p>
 
       <div className="mt-8 mb-3 flex items-center justify-between">
         <p className="label text-fg-faint">Itens</p>

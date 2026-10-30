@@ -376,7 +376,9 @@ func (s *Server) updateItemStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, err := s.db.Exec(`
-		UPDATE order_items SET status = ?
+		UPDATE order_items SET status = ?1,
+		       ready_at = CASE WHEN ?1 = 'pronto' THEN CURRENT_TIMESTAMP WHEN ?1 IN ('pendente', 'preparando') THEN NULL ELSE ready_at END,
+		       delivered_at = CASE WHEN ?1 = 'entregue' THEN CURRENT_TIMESTAMP ELSE NULL END
 		WHERE id = ? AND order_id = ? AND status != 'cancelado' AND order_id IN (SELECT id FROM orders WHERE status = 'open')`,
 		in.Status, itemID, id)
 	if err != nil {

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { PRESETS, PeriodPicker, rangeQuery, shortDate, type Range } from "../components/Period";
 import { Alert, Empty, Loading, PageHeader, SectionTitle, Tabs, cx, stagger } from "../components/ui";
 import { Heatmap, Losses, Products, Waiters, type Analysis } from "./Analysis";
+import { DayLine, DayTable, Donut, RankTable, ViewToggle, useView, type View } from "../components/Charts";
 import { api, paymentLabel, money, type Bucket, type Sales as SalesData } from "../lib/api";
 
 export function Sales() {
@@ -25,6 +26,7 @@ export function Sales() {
   const gross = analysis?.waiters.reduce((s, w) => s + w.gross_cents, 0) ?? 0;
 
   const ticket = data && data.orders ? Math.round(data.total_cents / data.orders) : 0;
+  const [dayView, setDayView] = useView("vendas-dia", "barras");
 
   return (
     <>
@@ -78,30 +80,41 @@ export function Sales() {
 
           {data.by_day.length > 1 && (
             <section className="entra mb-14" style={stagger(1)}>
-              <SectionTitle>Faturamento por dia</SectionTitle>
-              <DayBars days={data.by_day} />
+              <SectionTitle right={<ViewToggle value={dayView} options={["barras", "linha", "tabela"]} onChange={setDayView} />}>Faturamento por dia</SectionTitle>
+              {dayView === "linha" ? <DayLine days={data.by_day} /> : dayView === "tabela" ? <DayTable days={data.by_day} /> : <DayBars days={data.by_day} />}
             </section>
           )}
 
           <div className="grid gap-12 lg:grid-cols-2">
-            <section className="entra" style={stagger(2)}>
-              <SectionTitle>Produtos mais vendidos</SectionTitle>
-              <Ranking rows={data.by_product} detail={(b) => `${b.count} un.`} />
-            </section>
+            <RankSection section="produtos" title="Produtos mais vendidos" i={2} rows={data.by_product} unit="Unidades" detail={(b) => `${b.count} un.`} />
             <div className="space-y-12">
-              <section className="entra" style={stagger(3)}>
-                <SectionTitle>Por garçom</SectionTitle>
-                <Ranking rows={data.by_waiter} detail={(b) => `${b.count} ${b.count === 1 ? "conta" : "contas"}`} />
-              </section>
-              <section className="entra" style={stagger(4)}>
-                <SectionTitle>Por forma de pagamento</SectionTitle>
-                <Ranking rows={data.by_payment.map((b) => ({ ...b, key: paymentLabel(b.key) }))} detail={(b) => `${b.count} ${b.count === 1 ? "conta" : "contas"}`} share={data.total_cents} />
-              </section>
+              <RankSection section="garcons" title="Por garçom" i={3} rows={data.by_waiter} unit="Contas" detail={(b) => `${b.count} ${b.count === 1 ? "conta" : "contas"}`} />
+              <RankSection
+                section="pagamentos"
+                title="Por forma de pagamento"
+                i={4}
+                rows={data.by_payment.map((b) => ({ ...b, key: paymentLabel(b.key) }))}
+                unit="Contas"
+                detail={(b) => `${b.count} ${b.count === 1 ? "conta" : "contas"}`}
+                share={data.total_cents}
+                initial="rosca"
+              />
             </div>
           </div>
         </>
       )}
     </>
+  );
+}
+
+/** Ranking com a visualização escolhida: barras (lista), pizza (rosca) ou tabela. */
+function RankSection({ section, title, i, rows, unit, detail, share, initial = "barras" }: { section: string; title: string; i: number; rows: Bucket[]; unit: string; detail: (b: Bucket) => string; share?: number; initial?: View }) {
+  const [view, setView] = useView(`vendas-${section}`, initial);
+  return (
+    <section className="entra" style={stagger(i)}>
+      <SectionTitle right={<ViewToggle value={view} options={["barras", "rosca", "tabela"]} onChange={setView} />}>{title}</SectionTitle>
+      {view === "rosca" ? <Donut rows={rows} detail={detail} /> : view === "tabela" ? <RankTable rows={rows} detail={detail} unit={unit} /> : <Ranking rows={rows} detail={detail} share={share} />}
+    </section>
   );
 }
 

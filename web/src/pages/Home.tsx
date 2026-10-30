@@ -2,7 +2,7 @@ import { ArrowDownRight, ArrowUpRight, ChefHat, ChevronRight, CircleCheck, Clock
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { Loading, Tag, cx, stagger } from "../components/ui";
-import { api, money, type Bucket, type Dashboard } from "../lib/api";
+import { api, money, pad, since, type Bucket, type Dashboard } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { usePolling } from "../lib/usePolling";
 
@@ -135,11 +135,32 @@ export function Home() {
             <Occupancy d={d} />
           </Card>
           <Card title="Cozinha agora" to="/cozinha/pedidos" i={6}>
-            <div className="grid grid-cols-3 gap-4">
+            <div className="grid grid-cols-4 gap-4">
               <Mini label="Pendentes" value={d.kitchen.pending} />
               <Mini label="Preparando" value={d.kitchen.preparing} />
-              <Mini label="Prontos" value={d.kitchen.ready} accent={d.kitchen.ready > 0} />
+              <Mini label="A levar" value={d.kitchen.ready} accent={d.kitchen.ready > 0} />
+              <Mini label="Concluídos" value={d.kitchen.done} />
             </div>
+            {/* O que já saiu da cozinha e ainda não chegou na mesa (ou no cliente, se for para viagem). */}
+            {d.kitchen.to_deliver.length > 0 && (
+              <ul className="mt-5 space-y-1.5 border-t border-line pt-4">
+                {d.kitchen.to_deliver.slice(0, 6).map((t, i) => {
+                  const late = Date.now() - new Date(t.ready_at.replace(" ", "T") + "Z").getTime() > 5 * 60000;
+                  return (
+                    <li key={i} className="flex items-center gap-3 text-sm">
+                      <span className="w-9 shrink-0 font-display text-lg font-light text-accent tabular-nums">{pad(t.table)}</span>
+                      <span className="min-w-0 flex-1 truncate">
+                        {t.qty}× {t.product}
+                        <span className="text-fg-faint"> · {t.waiter.split(" ")[0]}</span>
+                      </span>
+                      {t.takeaway && <Tag tone="orange">Viagem</Tag>}
+                      <span className={cx("shrink-0 text-xs tabular-nums", late ? "text-accent" : "text-fg-faint")}>{since(t.ready_at) === "agora" ? "pronto agora" : `pronto há ${since(t.ready_at)}`}</span>
+                    </li>
+                  );
+                })}
+                {d.kitchen.to_deliver.length > 6 && <li className="text-xs text-fg-faint">+ {d.kitchen.to_deliver.length - 6} esperando</li>}
+              </ul>
+            )}
             <p className="mt-5 flex items-center gap-2 border-t border-line pt-4 text-sm text-fg-muted">
               <Clock size={13} className="text-fg-faint" />
               {d.kitchen.pending + d.kitchen.preparing === 0 ? (

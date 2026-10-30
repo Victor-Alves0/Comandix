@@ -18,6 +18,7 @@ import { Menu } from "./pages/Menu";
 import { Orders } from "./pages/Orders";
 import { Payments } from "./pages/Payments";
 import { Printers } from "./pages/Printers";
+import { Backups } from "./pages/Backups";
 import { Sales } from "./pages/Sales";
 import { Settings } from "./pages/Settings";
 import { TableOrder } from "./pages/TableOrder";
@@ -46,6 +47,7 @@ const router = createBrowserRouter([
       { path: "gestao/impressoras", element: only(["admin"], <Printers />) },
       { path: "gestao/pagamentos", element: only(["admin"], <Payments />) },
       { path: "gestao/salao", element: only(["admin"], <Settings />) },
+      { path: "gestao/backups", element: only(["admin"], <Backups />) },
       // Relatórios
       { path: "relatorios/vendas", element: only(["admin"], <Sales />) },
       { path: "relatorios/metas", element: only(["admin"], <Goals />) },

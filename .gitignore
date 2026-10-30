@@ -10,3 +10,4 @@ api/static/*
 # Web
 web/node_modules
 web/*.tsbuildinfo
+api/backups/

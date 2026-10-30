@@ -7,6 +7,16 @@ import (
 
 // Início do gerente e do caixa: o dia em números, comparado com o mesmo dia da semana passada.
 
+// Delivery é um prato pronto esperando ser levado à mesa (ou buscado, se for para viagem).
+type Delivery struct {
+	Table    int    `json:"table"`
+	Product  string `json:"product"`
+	Qty      int    `json:"qty"`
+	Waiter   string `json:"waiter"`
+	ReadyAt  string `json:"ready_at"`
+	Takeaway bool   `json:"takeaway"`
+}
+
 type Dashboard struct {
 	Today struct {
 		RevenueCents int64 `json:"revenue_cents"`
@@ -31,11 +41,14 @@ type Dashboard struct {
 	TopWaiters  []Bucket `json:"top_waiters"`
 	Payments    []Bucket `json:"payments"`
 	Kitchen     struct {
-		Pending    int `json:"pending"`
-		Preparing  int `json:"preparing"`
-		Ready      int `json:"ready"`
-		AvgWaitMin int `json:"avg_wait_min"`
-		OldestMin  int `json:"oldest_min"`
+		Pending   int `json:"pending"`
+		Preparing int `json:"preparing"`
+		Ready     int `json:"ready"`
+		Done      int `json:"done"` // pratos entregues hoje
+		// Prontos esperando o garçom levar (ou o cliente buscar, quando é para viagem).
+		ToDeliver  []Delivery `json:"to_deliver"`
+		AvgWaitMin int        `json:"avg_wait_min"`
+		OldestMin  int        `json:"oldest_min"`
 	} `json:"kitchen"`
 	Canceled struct {
 		Units int   `json:"units"`
@@ -106,6 +119,23 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 		FROM order_items i JOIN orders o ON o.id = i.order_id AND o.status = 'open' JOIN products p ON p.id = i.product_id AND p.kitchen = 1
 		WHERE i.status IN ('pendente', 'preparando', 'pronto') AND i.quantity > i.canceled_qty`).
 		Scan(&d.Kitchen.Pending, &d.Kitchen.Preparing, &d.Kitchen.Ready, &d.Kitchen.AvgWaitMin, &d.Kitchen.OldestMin)
+
+	s.db.QueryRow(`SELECT COALESCE(SUM(i.quantity - i.canceled_qty), 0) FROM order_items i JOIN products p ON p.id = i.product_id AND p.kitchen = 1
+		WHERE i.status = 'entregue' AND i.created_at >= datetime(?, 'utc') AND i.created_at < datetime(?, '+1 day', 'utc')`, today, today).Scan(&d.Kitchen.Done)
+	d.Kitchen.ToDeliver = []Delivery{}
+	if rows, err := s.db.Query(`
+		SELECT o.table_number, i.product_name, i.quantity - i.canceled_qty, e.name, COALESCE(i.ready_at, i.created_at),
+		       lower(i.notes) LIKE '%viagem%'
+		FROM order_items i JOIN orders o ON o.id = i.order_id AND o.status = 'open' JOIN employees e ON e.id = o.waiter_id
+		JOIN products p ON p.id = i.product_id AND p.kitchen = 1
+		WHERE i.status = 'pronto' AND i.quantity > i.canceled_qty ORDER BY COALESCE(i.ready_at, i.created_at) LIMIT 30`); err == nil {
+		for rows.Next() {
+			var t Delivery
+			rows.Scan(&t.Table, &t.Product, &t.Qty, &t.Waiter, &t.ReadyAt, &t.Takeaway)
+			d.Kitchen.ToDeliver = append(d.Kitchen.ToDeliver, t)
+		}
+		rows.Close()
+	}
 
 	s.db.QueryRow(`SELECT COALESCE(SUM(canceled_qty), 0), COALESCE(SUM(canceled_qty * unit_price_cents), 0) FROM order_items
 		WHERE canceled_qty > 0 AND canceled_at >= datetime(?, 'utc') AND canceled_at < datetime(?, '+1 day', 'utc')`, today, today).Scan(&d.Canceled.Units, &d.Canceled.Cents)

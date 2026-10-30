@@ -29,7 +29,7 @@ func userFrom(r *http.Request) User { return r.Context().Value(ctxKey{}).(User) 
 // Token: base64(id:role:exp).base64(hmac)
 func (s *Server) signToken(u User) string {
 	payload := fmt.Sprintf("%d:%s:%d", u.ID, u.Role, time.Now().Add(tokenTTL).Unix())
-	mac := hmac.New(sha256.New, s.secret)
+	mac := hmac.New(sha256.New, s.key())
 	mac.Write([]byte(payload))
 	enc := base64.RawURLEncoding
 	return enc.EncodeToString([]byte(payload)) + "." + enc.EncodeToString(mac.Sum(nil))
@@ -46,7 +46,7 @@ func (s *Server) parseToken(tok string) (int64, bool) {
 	if err1 != nil || err2 != nil {
 		return 0, false
 	}
-	mac := hmac.New(sha256.New, s.secret)
+	mac := hmac.New(sha256.New, s.key())
 	mac.Write(payload)
 	if !hmac.Equal(got, mac.Sum(nil)) {
 		return 0, false

@@ -171,7 +171,15 @@ export type Dashboard = {
   top_products: Bucket[];
   top_waiters: Bucket[];
   payments: Bucket[];
-  kitchen: { pending: number; preparing: number; ready: number; avg_wait_min: number; oldest_min: number };
+  kitchen: {
+    pending: number;
+    preparing: number;
+    ready: number;
+    done: number;
+    avg_wait_min: number;
+    oldest_min: number;
+    to_deliver: { table: number; product: string; qty: number; waiter: string; ready_at: string; takeaway: boolean }[];
+  };
   canceled: { units: number; cents: number };
   goals: { daily_cents: number; monthly_cents: number; month_cents: number };
   cash_session: number | null;

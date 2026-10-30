@@ -162,13 +162,21 @@ func openDB(path string) *sql.DB {
 	}
 	// SQLite só aceita um escritor por vez; uma conexão evita "database is locked".
 	db.SetMaxOpenConns(1)
+	if err := prepare(db); err != nil {
+		log.Fatal("schema: ", err)
+	}
+	return db
+}
+
+// prepare deixa o banco na versão atual: tabelas novas, colunas e índices. Roda ao abrir e após restaurar um backup antigo.
+func prepare(db *sql.DB) error {
 	migrate(db)
 	if _, err := db.Exec(schema); err != nil {
-		log.Fatal("schema: ", err)
+		return err
 	}
 	upgrade(db)
 	seed(db)
-	return db
+	return nil
 }
 
 // seed cria o admin inicial e alguns dados de exemplo na primeira execução.
@@ -261,6 +269,8 @@ func upgrade(db *sql.DB) {
 	addColumn(db, "order_items", "cancel_reason", "TEXT NOT NULL DEFAULT ''")
 	addColumn(db, "order_items", "canceled_by", "INTEGER REFERENCES employees(id)")
 	addColumn(db, "order_items", "canceled_at", "DATETIME")
+	addColumn(db, "order_items", "ready_at", "DATETIME")     // cozinha marcou pronto: desde quando espera ser levado
+	addColumn(db, "order_items", "delivered_at", "DATETIME") // garçom levou à mesa
 	if addColumn(db, "order_items", "launch", "INTEGER NOT NULL DEFAULT 0") {
 		// Antes não havia lançamento: cada item antigo vira o seu próprio.
 		db.Exec(`UPDATE order_items SET launch = id`)

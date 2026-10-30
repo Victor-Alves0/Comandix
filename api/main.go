@@ -6,23 +6,32 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
+	"sync/atomic"
 	"time"
 )
 
 type Server struct {
-	db     *sql.DB
-	secret []byte
-	spool  *spooler
+	db      *sql.DB
+	dbPath  string
+	secret  atomic.Pointer[[]byte] // trocado ao restaurar um backup (todo mundo entra de novo)
+	spool   *spooler
+	backups string // pasta dos backups automáticos, ao lado do banco
 }
+
+func (s *Server) key() []byte { return *s.secret.Load() }
 
 func main() {
 	dbPath := env("COMANDIX_DB", "comandix.db")
 	addr := env("COMANDIX_ADDR", ":8080")
 
 	db := openDB(dbPath)
-	s := &Server{db: db, secret: loadSecret(db)}
+	s := &Server{db: db, dbPath: dbPath, backups: filepath.Join(filepath.Dir(dbPath), "backups")}
+	secret := loadSecret(db)
+	s.secret.Store(&secret)
 	s.spool = newSpooler(s)
+	go s.autoBackup()
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/auth/login", s.login)
@@ -88,6 +97,10 @@ func main() {
 	mux.HandleFunc("POST /api/orders/{id}/reprint", s.auth(s.reprintItems, "garcom", "caixa"))
 	mux.HandleFunc("POST /api/orders/{id}/print-bill", s.auth(s.printBillHandler, "caixa"))
 	mux.HandleFunc("GET /api/bill-printers", s.auth(s.billPrinters))
+	mux.HandleFunc("GET /api/backups", s.auth(s.listBackups, "admin"))
+	mux.HandleFunc("POST /api/backups", s.auth(s.createBackup, "admin"))
+	mux.HandleFunc("GET /api/backups/export", s.auth(s.exportBackup, "admin"))
+	mux.HandleFunc("POST /api/backups/restore", s.auth(s.restoreBackup, "admin"))
 
 	mux.Handle("/", spaHandler())
 

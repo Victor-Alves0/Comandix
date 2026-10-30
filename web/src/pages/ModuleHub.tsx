@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Link, Navigate, useParams } from "react-router";
 import { modulesFor } from "../components/AppLayout";
 import { PageHeader, cx, stagger } from "../components/ui";
-import { api, isFinancial, money, type ActiveItem, type Dashboard, type Employee, type Floor, type PaymentMethod, type Printer, type Product, type Role, type Settings } from "../lib/api";
+import { api, isFinancial, money, since, type ActiveItem, type Dashboard, type Employee, type Floor, type PaymentMethod, type Printer, type Product, type Role, type Settings } from "../lib/api";
 import { useAuth } from "../lib/auth";
 
 type Stats = Record<string, { text: string; alert?: boolean }>;
@@ -48,6 +48,8 @@ async function load(key: string, role: Role): Promise<Stats> {
         : { text: "Nenhuma impressora cadastrada", alert: true };
     }
     if (methods) out["/gestao/pagamentos"] = { text: `${n(methods.filter((m) => m.active).length, "forma ativa", "formas ativas")}` };
+    const backups = await safe(api<{ files: { created_at: string }[] }>("/backups"));
+    if (backups) out["/gestao/backups"] = backups.files.length ? { text: `última cópia ${since(backups.files[0].created_at) === "agora" ? "agora" : "há " + since(backups.files[0].created_at)}` } : { text: "Nenhuma cópia ainda", alert: true };
     if (settings) out["/gestao/salao"] = { text: `${settings.table_count} mesas · serviço ${settings.service_percent}%` };
   }
   if (key === "relatorios") {

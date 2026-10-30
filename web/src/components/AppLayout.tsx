@@ -1,5 +1,6 @@
 import {
   CreditCard,
+  DatabaseBackup,
   LockKeyhole,
   HandCoins,
   House,
@@ -60,7 +61,8 @@ export const MODULES: Module[] = [
       { to: "/gestao/funcionarios", label: "Funcionários", icon: UsersRound, roles: ["admin"], desc: "Garçons, caixa e cozinha, com login e função" },
       { to: "/gestao/impressoras", label: "Impressoras", icon: Printer, roles: ["admin"], desc: "Impressoras de rede e a fila de impressão" },
       { to: "/gestao/pagamentos", label: "Pagamentos", icon: CreditCard, roles: ["admin"], desc: "Formas de pagamento aceitas no caixa" },
-      { to: "/gestao/salao", label: "Salão", icon: Settings2, roles: ["admin"], desc: "Quantidade de mesas, taxa de serviço e mesa ociosa" },
+      { to: "/gestao/salao", label: "Salão", icon: Settings2, roles: ["admin"], desc: "Quantidade de mesas, taxa de serviço e impressoras de conta" },
+      { to: "/gestao/backups", label: "Backups", icon: DatabaseBackup, roles: ["admin"], desc: "Exportar e importar todos os dados do estabelecimento" },
     ],
   },
   {
@@ -141,6 +143,21 @@ export function AppLayout() {
   const keys: Record<string, () => void> = { "?": () => setHelp((h) => !h) };
   jump.slice(0, 9).forEach((to, i) => (keys[`alt+${i + 1}`] = () => navigate(to)));
   useHotkeys(keys, !!user);
+
+  // Esc volta uma página (não há botão de voltar no topo). Janela, menu ou painel aberto ficam com o Esc.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      const modal = document.querySelector('[role="dialog"], [role="menu"]');
+      setTimeout(() => {
+        if (modal || e.defaultPrevented) return;
+        if ((window.history.state?.idx ?? 0) > 0) navigate(-1);
+        else if (window.location.pathname !== "/") navigate("/");
+      });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [navigate]);
 
   if (loading) return <Splash />;
   if (!user) return <Navigate to="/login" replace />;
