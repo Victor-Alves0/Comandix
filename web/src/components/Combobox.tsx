@@ -17,6 +17,8 @@ export function Combobox<T extends string | number>({
   onChange,
   placeholder = "Digite para buscar",
   creatable,
+  icon,
+  label,
 }: {
   id?: string;
   options: Option<T>[];
@@ -24,6 +26,8 @@ export function Combobox<T extends string | number>({
   onChange: (v: T) => void;
   placeholder?: string;
   creatable?: (text: string) => T;
+  icon?: React.ReactNode; // aparece com a lista fechada
+  label?: string;
 }) {
   const auto = useId();
   const inputId = id ?? auto;
@@ -53,6 +57,11 @@ export function Combobox<T extends string | number>({
     document.addEventListener("pointerdown", outside);
     return () => document.removeEventListener("pointerdown", outside);
   }, [open]);
+
+  // Dentro de um painel com rolagem, a lista aberta não fica escondida embaixo do rodapé.
+  useEffect(() => {
+    if (open) list.current?.scrollIntoView({ block: "nearest" });
+  }, [open, total]);
 
   useEffect(() => {
     list.current?.querySelector(`[data-index="${active}"]`)?.scrollIntoView({ block: "nearest" });
@@ -90,10 +99,11 @@ export function Combobox<T extends string | number>({
   return (
     <div ref={root} className="relative">
       <div className={cx(fieldBox, open ? "border-accent" : "border-line")}>
-        {open && <Search size={15} className="shrink-0 text-fg-faint" aria-hidden />}
+        {open ? <Search size={15} className="shrink-0 text-fg-faint" aria-hidden /> : icon}
         <input
           id={inputId}
           role="combobox"
+          aria-label={label}
           aria-expanded={open}
           aria-controls={listId}
           aria-autocomplete="list"

@@ -288,6 +288,13 @@ func upgrade(db *sql.DB) {
 		// Itens cancelados antes do cancelamento parcial existir: a quantidade inteira foi cancelada.
 		db.Exec(`UPDATE order_items SET canceled_qty = quantity WHERE status = 'cancelado'`)
 	}
+	// Adiantamentos: pagamento com a mesa aberta, com quem recebeu, o turno do caixa e o cancelamento (devolução).
+	addColumn(db, "order_payments", "advance", "INTEGER NOT NULL DEFAULT 0")
+	addColumn(db, "order_payments", "created_by", "INTEGER REFERENCES employees(id)")
+	addColumn(db, "order_payments", "session_id", "INTEGER")
+	addColumn(db, "order_payments", "canceled_at", "DATETIME")
+	addColumn(db, "order_payments", "canceled_by", "INTEGER REFERENCES employees(id)")
+	addColumn(db, "order_payments", "cancel_reason", "TEXT NOT NULL DEFAULT ''")
 	addColumn(db, "order_items", "cancel_reason", "TEXT NOT NULL DEFAULT ''")
 	addColumn(db, "order_items", "canceled_by", "INTEGER REFERENCES employees(id)")
 	addColumn(db, "order_items", "canceled_at", "DATETIME")

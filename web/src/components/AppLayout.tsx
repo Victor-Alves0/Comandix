@@ -318,7 +318,7 @@ export { ALL };
 
 const SHORTCUTS: [string, [string, string][]][] = [
   ["Mapa de mesas", [["0–9", "digitar o número da mesa"], ["↵", "abrir a mesa digitada"], ["/", "focar o campo da mesa"]]],
-  ["Dentro da mesa", [["P", "lançar pedido (ou abrir a mesa livre)"], ["C", "pedir a conta"], ["T", "transferir / juntar"], ["R", "receber a conta"], ["Esc", "voltar ao mapa"]]],
+  ["Dentro da mesa", [["P", "lançar pedido (ou abrir a mesa livre)"], ["C", "pedir a conta"], ["T", "transferir / juntar"], ["A", "adiantamentos"], ["R", "receber a conta"], ["Esc", "voltar ao mapa"]]],
   ["Lançar pedido", [["digitar", "busca no cardápio (o cursor já começa lá)"], ["↑ ↓", "escolher o produto"], ["↵", "adicionar o produto destacado"], ["Ctrl ↵", "enviar o pedido"], ["Esc", "limpar a busca / fechar"]]],
   ["Receber conta", [["1–9", "lançar a forma de pagamento"], ["Ctrl ↵", "confirmar o recebimento"]]],
 ];

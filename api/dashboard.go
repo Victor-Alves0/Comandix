@@ -110,7 +110,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	d.TopWaiters = list(closedTotals+`SELECT e.name, SUM(t.total), COUNT(*) FROM t JOIN employees e ON e.id = t.waiter_id GROUP BY e.id ORDER BY 2 DESC LIMIT 3`, today, today)
 	d.Payments = list(`
 		SELECT p.method_name, SUM(p.amount_cents), COUNT(DISTINCT p.order_id) FROM order_payments p JOIN orders o ON o.id = p.order_id
-		WHERE o.closed_at >= datetime(?, 'utc') AND o.closed_at < datetime(?, '+1 day', 'utc') GROUP BY p.method_name ORDER BY 2 DESC`, today, today)
+		WHERE p.canceled_at IS NULL AND o.closed_at >= datetime(?, 'utc') AND o.closed_at < datetime(?, '+1 day', 'utc') GROUP BY p.method_name ORDER BY 2 DESC`, today, today)
 
 	s.db.QueryRow(`
 		SELECT COALESCE(SUM(i.status = 'pendente'), 0), COALESCE(SUM(i.status = 'preparando'), 0), COALESCE(SUM(i.status = 'pronto'), 0),

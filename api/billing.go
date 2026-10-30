@@ -170,8 +170,12 @@ func (s *Server) transferOrder(w http.ResponseWriter, r *http.Request) {
 		}
 		tx.Exec(`UPDATE orders SET bill_requested_at = NULL WHERE id = ?`, target)
 		if whole {
-			// Comanda de origem ficou vazia: o histórico de impressão passa para a de destino e ela some.
+			// Comanda de origem ficou vazia: impressões e adiantamentos passam para a de destino e ela some.
 			tx.Exec(`UPDATE print_jobs SET order_id = ? WHERE order_id = ?`, target, id)
+			if _, err := tx.Exec(`UPDATE order_payments SET order_id = ? WHERE order_id = ?`, target, id); err != nil {
+				serverErr(w, err)
+				return
+			}
 			if _, err := tx.Exec(`DELETE FROM orders WHERE id = ?`, id); err != nil {
 				serverErr(w, err)
 				return
@@ -246,9 +250,30 @@ func (s *Server) closeOrder(w http.ResponseWriter, r *http.Request) {
 		name     string
 		cash     bool
 		amount   int64
+		advance  int64 // id do adiantamento que já está gravado (0 = pagamento de agora)
+		original int64
 	}
 	var lines []line
 	var paid, cash int64
+	// Adiantamentos entram primeiro: já foram pagos e abatem do total.
+	advances, err := s.db.Query(`SELECT p.id, COALESCE(p.method_id, 0), p.method_name, COALESCE(m.kind = 'dinheiro', 0), p.amount_cents
+		FROM order_payments p LEFT JOIN payment_methods m ON m.id = p.method_id
+		WHERE p.order_id = ? AND p.advance = 1 AND p.canceled_at IS NULL ORDER BY p.id`, id)
+	if err != nil {
+		serverErr(w, err)
+		return
+	}
+	for advances.Next() {
+		var l line
+		advances.Scan(&l.advance, &l.methodID, &l.name, &l.cash, &l.amount)
+		l.original = l.amount
+		lines = append(lines, l)
+		paid += l.amount
+		if l.cash {
+			cash += l.amount
+		}
+	}
+	advances.Close()
 	for _, p := range in.Payments {
 		var m PaymentMethod
 		err := s.db.QueryRow(`SELECT id, name, kind FROM payment_methods WHERE id = ? AND active = 1`, p.MethodID).Scan(&m.ID, &m.Name, &m.Kind)
@@ -256,7 +281,7 @@ func (s *Server) closeOrder(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, "forma de pagamento inválida")
 			return
 		}
-		lines = append(lines, line{m.ID, m.Name, m.Kind == "dinheiro", p.AmountCents})
+		lines = append(lines, line{methodID: m.ID, name: m.Name, cash: m.Kind == "dinheiro", amount: p.AmountCents})
 		paid += p.AmountCents
 		if m.Kind == "dinheiro" {
 			cash += p.AmountCents
@@ -269,7 +294,7 @@ func (s *Server) closeOrder(w http.ResponseWriter, r *http.Request) {
 	change := paid - total
 	fromDrawer := max(0, change-cash) // troco que não veio do dinheiro desta conta
 
-	// Desconta o troco das linhas em dinheiro, da última para a primeira.
+	// Desconta o troco das linhas em dinheiro, da última para a primeira (o adiantamento é o último a ser mexido).
 	for i := len(lines) - 1; i >= 0 && change > 0; i-- {
 		if !lines[i].cash {
 			continue
@@ -288,12 +313,21 @@ func (s *Server) closeOrder(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback()
 	var names []string
 	for _, l := range lines {
-		if l.amount == 0 {
-			continue
+		var err error
+		switch {
+		case l.advance > 0 && l.amount == 0: // a conta diminuiu depois do adiantamento: ele voltou inteiro como troco
+			_, err = tx.Exec(`UPDATE order_payments SET canceled_at = CURRENT_TIMESTAMP, canceled_by = ?, cancel_reason = 'Devolvido como troco' WHERE id = ?`, userFrom(r).ID, l.advance)
+		case l.advance > 0 && l.amount != l.original:
+			_, err = tx.Exec(`UPDATE order_payments SET amount_cents = ? WHERE id = ?`, l.amount, l.advance)
+		case l.advance == 0 && l.amount > 0:
+			_, err = tx.Exec(`INSERT INTO order_payments (order_id, method_id, method_name, amount_cents, created_by, session_id) VALUES (?, ?, ?, ?, ?, ?)`, id, l.methodID, l.name, l.amount, userFrom(r).ID, session)
 		}
-		if _, err := tx.Exec(`INSERT INTO order_payments (order_id, method_id, method_name, amount_cents) VALUES (?, ?, ?, ?)`, id, l.methodID, l.name, l.amount); err != nil {
+		if err != nil {
 			serverErr(w, err)
 			return
+		}
+		if l.amount == 0 {
+			continue
 		}
 		if !contains(names, l.name) {
 			names = append(names, l.name)
@@ -423,28 +457,23 @@ func (s *Server) reprintItems(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"prints": prints})
 }
 
-// releaseTable libera uma mesa aberta por engano ou que desistiu: sem itens, a comanda some;
-// com todos os itens cancelados, fecha zerada e marcada como cancelada (fora das vendas, mas no histórico de cancelamentos).
+// releaseTable libera uma mesa aberta por engano ou que desistiu, quando não há nada na conta (veja voidOrder).
 func (s *Server) releaseTable(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r, "id")
 	if !ok || !s.openOrderOrFail(w, id) {
 		return
 	}
-	var items, active int
-	s.db.QueryRow(`SELECT COUNT(*), COALESCE(SUM(quantity > canceled_qty), 0) FROM order_items WHERE order_id = ?`, id).Scan(&items, &active)
+	var active int
+	s.db.QueryRow(`SELECT COALESCE(SUM(quantity > canceled_qty), 0) FROM order_items WHERE order_id = ?`, id).Scan(&active)
 	if active > 0 {
 		writeErr(w, http.StatusConflict, "a mesa tem itens na conta: receba a conta ou cancele os itens antes")
 		return
 	}
-	var err error
-	if items == 0 {
-		s.db.Exec(`DELETE FROM print_jobs WHERE order_id = ?`, id)
-		_, err = s.db.Exec(`DELETE FROM orders WHERE id = ? AND status = 'open'`, id)
-	} else {
-		_, err = s.db.Exec(`UPDATE orders SET status = 'closed', voided = 1, closed_at = CURRENT_TIMESTAMP, closed_by = ?, payment_method = 'Mesa cancelada'
-			WHERE id = ? AND status = 'open'`, userFrom(r).ID, id)
+	if s.activeAdvances(id) > 0 {
+		writeErr(w, http.StatusConflict, "a mesa tem adiantamento pago: cancele o adiantamento (devolva o valor) antes")
+		return
 	}
-	if err != nil {
+	if err := voidOrder(s.db, id, userFrom(r).ID, s.hasHistory(id)); err != nil {
 		serverErr(w, err)
 		return
 	}

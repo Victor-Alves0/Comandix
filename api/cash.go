@@ -82,7 +82,7 @@ func (s *Server) cashSummary(id int64) (*CashSummary, error) {
 		return nil, err
 	}
 
-	// Vendas do turno: as contas recebidas nele.
+	// Vendas do turno: as contas recebidas nele. Adiantamento de mesa aberta só entra nas formas e na gaveta.
 	s.db.QueryRow(`
 		SELECT COUNT(*), COALESCE(SUM(total), 0), COALESCE(SUM(discount_cents), 0), COALESCE(SUM(service_cents), 0) FROM (
 			SELECT o.discount_cents, o.service_cents,
@@ -94,7 +94,7 @@ func (s *Server) cashSummary(id int64) (*CashSummary, error) {
 	rows, err := s.db.Query(`
 		SELECT p.method_name, COALESCE(m.kind = 'dinheiro', 0), SUM(p.amount_cents), COUNT(DISTINCT p.order_id)
 		FROM order_payments p JOIN orders o ON o.id = p.order_id LEFT JOIN payment_methods m ON m.id = p.method_id
-		WHERE o.session_id = ? GROUP BY p.method_name ORDER BY 3 DESC`, id)
+		WHERE COALESCE(p.session_id, o.session_id) = ? AND p.canceled_at IS NULL GROUP BY p.method_name ORDER BY 3 DESC`, id)
 	if err == nil {
 		for rows.Next() {
 			var m MethodTotal

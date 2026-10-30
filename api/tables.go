@@ -158,6 +158,7 @@ type Payment struct {
 	MethodID    *int64 `json:"method_id"`
 	MethodName  string `json:"method_name"`
 	AmountCents int64  `json:"amount_cents"`
+	Advance     bool   `json:"advance,omitempty"`
 }
 
 type Order struct {
@@ -176,6 +177,8 @@ type Order struct {
 	TipCents        *int64      `json:"tip_cents,omitempty"` // gorjeta anotada no fechamento, fora do total
 	TotalCents      *int64      `json:"total_cents,omitempty"`
 	Payments        []Payment   `json:"payments,omitempty"`
+	PaidCents       *int64      `json:"paid_cents,omitempty"` // pago até agora (adiantamentos, na mesa aberta)
+	Advances        []Advance   `json:"advances,omitempty"`
 	Items           []OrderItem `json:"items"`
 }
 
@@ -187,7 +190,7 @@ func redact(o *Order, u User) *Order {
 	if !u.can("ver_total") {
 		o.TotalCents, o.SubtotalCents, o.DiscountCents, o.ServiceCents = nil, nil, nil, nil
 	}
-	o.TipCents, o.Payments = nil, nil
+	o.TipCents, o.Payments, o.PaidCents, o.Advances = nil, nil, nil, nil
 	for i := range o.Items {
 		o.Items[i].UnitPriceCents = nil
 	}
@@ -257,15 +260,21 @@ func (s *Server) loadOrder(id int64) (*Order, error) {
 	total := subtotal - discount + service
 	o.TotalCents = &total
 
-	pays, err := s.db.Query(`SELECT method_id, method_name, amount_cents FROM order_payments WHERE order_id = ? ORDER BY id`, id)
+	pays, err := s.db.Query(`SELECT method_id, method_name, amount_cents, advance FROM order_payments WHERE order_id = ? AND canceled_at IS NULL ORDER BY id`, id)
 	if err != nil {
 		return nil, err
 	}
-	defer pays.Close()
+	var paid int64
 	for pays.Next() {
 		var p Payment
-		pays.Scan(&p.MethodID, &p.MethodName, &p.AmountCents)
+		pays.Scan(&p.MethodID, &p.MethodName, &p.AmountCents, &p.Advance)
+		paid += p.AmountCents
 		o.Payments = append(o.Payments, p)
+	}
+	pays.Close()
+	o.PaidCents = &paid
+	if o.Advances, err = s.loadAdvances(id); err != nil {
+		return nil, err
 	}
 	return o, nil
 }

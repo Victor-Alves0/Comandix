@@ -1,0 +1,206 @@
+package main
+
+import (
+	"net/http"
+)
+
+// Adiantamentos: parte da conta paga com a mesa ainda aberta (um cliente vai embora, os outros continuam).
+// Ficam em order_payments com advance = 1: entram no caixa na hora (pela sessão em que foram recebidos)
+// e abatem do total quando a conta fecha. Cancelar devolve o valor: a linha fica no histórico, fora das somas.
+
+type Advance struct {
+	ID           int64   `json:"id"`
+	MethodName   string  `json:"method_name"`
+	AmountCents  int64   `json:"amount_cents"`
+	CreatedBy    string  `json:"created_by"`
+	CreatedAt    string  `json:"created_at"`
+	CanceledBy   *string `json:"canceled_by,omitempty"`
+	CanceledAt   *string `json:"canceled_at,omitempty"`
+	CancelReason string  `json:"cancel_reason,omitempty"`
+}
+
+// loadAdvances traz todos os adiantamentos da comanda, inclusive os cancelados (para o histórico da mesa).
+func (s *Server) loadAdvances(orderID int64) ([]Advance, error) {
+	rows, err := s.db.Query(`
+		SELECT p.id, p.method_name, p.amount_cents, COALESCE(e.name, ''), p.created_at, c.name, p.canceled_at, p.cancel_reason
+		FROM order_payments p LEFT JOIN employees e ON e.id = p.created_by LEFT JOIN employees c ON c.id = p.canceled_by
+		WHERE p.order_id = ? AND p.advance = 1 ORDER BY p.id`, orderID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	list := []Advance{}
+	for rows.Next() {
+		var a Advance
+		rows.Scan(&a.ID, &a.MethodName, &a.AmountCents, &a.CreatedBy, &a.CreatedAt, &a.CanceledBy, &a.CanceledAt, &a.CancelReason)
+		list = append(list, a)
+	}
+	return list, nil
+}
+
+// addAdvance recebe parte da conta. Vai até o que ainda falta dos itens lançados.
+func (s *Server) addAdvance(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "id")
+	if !ok || !s.openOrderOrFail(w, id) {
+		return
+	}
+	var in struct {
+		MethodID    int64 `json:"method_id"`
+		AmountCents int64 `json:"amount_cents"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	session, err := s.openSession()
+	if err != nil {
+		writeErr(w, http.StatusConflict, err.Error())
+		return
+	}
+	var name string
+	if s.db.QueryRow(`SELECT name FROM payment_methods WHERE id = ? AND active = 1`, in.MethodID).Scan(&name) != nil {
+		writeErr(w, http.StatusBadRequest, "forma de pagamento inválida")
+		return
+	}
+	o, err := s.loadOrder(id)
+	if err != nil {
+		serverErr(w, err)
+		return
+	}
+	due := *o.SubtotalCents - *o.PaidCents
+	if due <= 0 {
+		writeErr(w, http.StatusBadRequest, "a conta já está toda paga: receba a conta para fechar")
+		return
+	}
+	if in.AmountCents <= 0 || in.AmountCents > due {
+		writeErr(w, http.StatusBadRequest, "o adiantamento vai até "+brl(due))
+		return
+	}
+	if _, err := s.db.Exec(`INSERT INTO order_payments (order_id, method_id, method_name, amount_cents, advance, created_by, session_id)
+		VALUES (?, ?, ?, ?, 1, ?, ?)`, id, in.MethodID, name, in.AmountCents, userFrom(r).ID, session); err != nil {
+		serverErr(w, err)
+		return
+	}
+	s.sendOrder(w, r, http.StatusCreated, id)
+}
+
+// cancelAdvance devolve um adiantamento ao cliente: sai das somas (e do dinheiro esperado na gaveta).
+func (s *Server) cancelAdvance(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	advID, ok := pathID(w, r, "advId")
+	if !ok || !s.openOrderOrFail(w, id) {
+		return
+	}
+	var in struct {
+		Reason string `json:"reason"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if !updated(s.db.Exec(`UPDATE order_payments SET canceled_at = CURRENT_TIMESTAMP, canceled_by = ?, cancel_reason = ?
+		WHERE id = ? AND order_id = ? AND advance = 1 AND canceled_at IS NULL`, userFrom(r).ID, cleanText(in.Reason, maxShort), advID, id)) {
+		writeErr(w, http.StatusNotFound, "adiantamento não encontrado ou já cancelado")
+		return
+	}
+	s.sendOrder(w, r, http.StatusOK, id)
+}
+
+// cancelTable cancela a mesa inteira: todos os itens que estão na conta (com motivo) e a comanda.
+// A cozinha recebe o aviso do que ainda não saiu. Com adiantamento pago, ele precisa ser devolvido antes.
+func (s *Server) cancelTable(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "id")
+	if !ok || !s.openOrderOrFail(w, id) {
+		return
+	}
+	var in struct {
+		Reason string `json:"reason"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	reason := cleanText(in.Reason, maxShort)
+	if s.activeAdvances(id) > 0 {
+		writeErr(w, http.StatusConflict, "a mesa tem adiantamento pago: cancele o adiantamento (devolva o valor) antes")
+		return
+	}
+	type live struct {
+		id     int64
+		qty    int
+		status string
+	}
+	var items []live
+	rows, err := s.db.Query(`SELECT id, quantity - canceled_qty, status FROM order_items WHERE order_id = ? AND quantity > canceled_qty`, id)
+	if err != nil {
+		serverErr(w, err)
+		return
+	}
+	for rows.Next() {
+		var it live
+		rows.Scan(&it.id, &it.qty, &it.status)
+		items = append(items, it)
+	}
+	rows.Close()
+	if len(items) > 0 && reason == "" {
+		writeErr(w, http.StatusBadRequest, "informe o motivo do cancelamento")
+		return
+	}
+
+	keep := s.hasHistory(id) // antes da transação: com uma conexão só, consulta fora dela trava
+	tx, err := s.db.Begin()
+	if err != nil {
+		serverErr(w, err)
+		return
+	}
+	defer tx.Rollback()
+	for _, it := range items {
+		if _, err := tx.Exec(`UPDATE order_items SET canceled_qty = quantity, status = 'cancelado', canceled_by = ?, canceled_at = CURRENT_TIMESTAMP,
+			cancel_reason = CASE WHEN cancel_reason = '' THEN ? ELSE cancel_reason || '; ' || ? END WHERE id = ?`,
+			userFrom(r).ID, reason, reason, it.id); err != nil {
+			serverErr(w, err)
+			return
+		}
+	}
+	if err := voidOrder(tx, id, userFrom(r).ID, keep); err != nil {
+		serverErr(w, err)
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		serverErr(w, err)
+		return
+	}
+	var prints []PrintResult
+	for _, it := range items {
+		if it.status == "pendente" || it.status == "preparando" {
+			prints = append(prints, s.printCancel(id, it.id, it.qty, reason, userFrom(r))...)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"prints": prints})
+}
+
+func (s *Server) activeAdvances(orderID int64) int {
+	var n int
+	s.db.QueryRow(`SELECT COUNT(*) FROM order_payments WHERE order_id = ? AND canceled_at IS NULL`, orderID).Scan(&n)
+	return n
+}
+
+// hasHistory diz se a comanda já teve algo lançado ou pago (mesmo que cancelado depois).
+func (s *Server) hasHistory(id int64) bool {
+	var n int
+	s.db.QueryRow(`SELECT (SELECT COUNT(*) FROM order_items WHERE order_id = ?) + (SELECT COUNT(*) FROM order_payments WHERE order_id = ?)`, id, id).Scan(&n)
+	return n > 0
+}
+
+// voidOrder tira a mesa do salão sem cobrar: comanda sem histórico some; com histórico, fecha zerada e
+// marcada como cancelada (fora das vendas, mas no histórico de cancelamentos).
+func voidOrder(db execer, id, userID int64, keep bool) error {
+	if !keep {
+		db.Exec(`DELETE FROM print_jobs WHERE order_id = ?`, id)
+		_, err := db.Exec(`DELETE FROM orders WHERE id = ? AND status = 'open'`, id)
+		return err
+	}
+	_, err := db.Exec(`UPDATE orders SET status = 'closed', voided = 1, closed_at = CURRENT_TIMESTAMP, closed_by = ?, payment_method = 'Mesa cancelada'
+		WHERE id = ? AND status = 'open'`, userID, id)
+	return err
+}

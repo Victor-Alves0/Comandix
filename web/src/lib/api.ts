@@ -97,7 +97,20 @@ export type Order = {
   tip_cents?: number; // gorjeta anotada, fora do total
   total_cents?: number;
   payments?: Payment[];
+  paid_cents?: number; // já pago (adiantamentos, na mesa aberta)
+  advances?: Advance[];
   items: OrderItem[];
+};
+
+export type Advance = {
+  id: number;
+  method_name: string;
+  amount_cents: number;
+  created_by: string;
+  created_at: string;
+  canceled_by?: string;
+  canceled_at?: string;
+  cancel_reason?: string;
 };
 
 export type ActiveItem = {

@@ -210,3 +210,12 @@
     transform: none;
   }
 }
+
+/* Recebendo no computador: o painel fixo ocupa a lateral direita e a página usa o que sobra. */
+@media (min-width: 64rem) {
+  body.com-painel main {
+    width: auto;
+    max-width: none;
+    margin-right: 28rem;
+  }
+}

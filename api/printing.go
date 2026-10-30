@@ -329,7 +329,13 @@ func conferenceTicket(p Printer, o *Order) []byte {
 			t.pair(label, num(*o.ServiceCents))
 		}
 	}
-	t.size(1).bold(true).pair("TOTAL A PAGAR", brl(*o.TotalCents)).bold(false).size(0)
+	if *o.PaidCents > 0 {
+		t.pair("Total", num(*o.TotalCents))
+		for _, p := range o.Payments {
+			t.pair("Adiantado · "+p.MethodName, "- "+num(p.AmountCents))
+		}
+	}
+	t.size(1).bold(true).pair("TOTAL A PAGAR", brl(max(0, *o.TotalCents-*o.PaidCents))).bold(false).size(0)
 	t.rule()
 	t.align(true).line("Não é documento fiscal")
 	return t.cut()
@@ -386,7 +392,11 @@ func receiptTicket(p Printer, o *Order, opt billOpts, cashLast int) []byte {
 		if i == cashLast {
 			v += opt.cashChange
 		}
-		t.pair(p.MethodName, brl(v))
+		name := p.MethodName
+		if p.Advance {
+			name = "Adiantado · " + name
+		}
+		t.pair(name, brl(v))
 	}
 	if opt.change > 0 {
 		t.bold(true).pair("Troco", brl(opt.change)).bold(false)

@@ -177,10 +177,10 @@ func (s *Server) salesReport(w http.ResponseWriter, r *http.Request) {
 	// Por forma de pagamento: soma cada pagamento (uma conta pode ter vários); contas antigas usam o campo único.
 	if resp.ByPayment, err = buckets(closedTotals + `
 		SELECT key, SUM(v), COUNT(DISTINCT oid) FROM (
-			SELECT p.method_name AS key, p.amount_cents AS v, p.order_id AS oid FROM order_payments p JOIN t ON t.id = p.order_id
+			SELECT p.method_name AS key, p.amount_cents AS v, p.order_id AS oid FROM order_payments p JOIN t ON t.id = p.order_id WHERE p.canceled_at IS NULL
 			UNION ALL
 			SELECT COALESCE(t.payment_method, 'outro'), t.total, t.id FROM t
-			WHERE NOT EXISTS (SELECT 1 FROM order_payments p WHERE p.order_id = t.id)
+			WHERE NOT EXISTS (SELECT 1 FROM order_payments p WHERE p.order_id = t.id AND p.canceled_at IS NULL)
 		) GROUP BY key ORDER BY 2 DESC`); err != nil {
 		serverErr(w, err)
 		return
