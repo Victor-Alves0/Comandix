@@ -1,8 +1,8 @@
-import { ArrowDown, ArrowUp, Check, Pencil, Settings, Plus, Printer as PrinterIcon, Search, Tags, Trash2, UtensilsCrossed, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { ArrowDown, ArrowUp, Check, Download, FileUp, MoreVertical, Pencil, Settings, Plus, Printer as PrinterIcon, Search, Tags, Trash2, UtensilsCrossed, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Combobox } from "../components/Combobox";
 import { GroupsEditor, fromEdit, priceLabel, toEdit, type EditGroup } from "../components/Options";
-import { Alert, Button, DeleteButton, Empty, Expander, Field, IconButton, Loading, PageHeader, SectionTitle, Sheet, Switch, Tabs, Tag, TextField, cx, stagger, useToast } from "../components/ui";
+import { Alert, Button, DeleteButton, Empty, Expander, Field, menuFrom, useMenu, IconButton, Loading, PageHeader, SectionTitle, Sheet, Switch, Tabs, Tag, TextField, cx, stagger, useToast } from "../components/ui";
 import { api, normalize, type Printer, type Product } from "../lib/api";
 import { useAuth } from "../lib/auth";
 
@@ -24,6 +24,32 @@ export function Menu() {
   const [saving, setSaving] = useState(false);
   const [cats, setCats] = useState<Category[]>([]);
   const [managing, setManaging] = useState(false);
+  const [importing, setImporting] = useState<MenuFile | null>(null);
+  const openMenu = useMenu();
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  async function exportMenu() {
+    try {
+      const data = await api<MenuFile>("/menu/export");
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+      const a = Object.assign(document.createElement("a"), { href: url, download: `cardapio-comandix-${new Date().toISOString().slice(0, 10)}.json` });
+      a.click();
+      URL.revokeObjectURL(url);
+      toast(`Cardápio exportado · ${data.products.length} produtos`);
+    } catch (e) {
+      toast((e as Error).message, "error");
+    }
+  }
+  async function pickFile(f: File | undefined) {
+    if (!f) return;
+    try {
+      const data = JSON.parse(await f.text()) as MenuFile;
+      if (data.format !== "comandix-cardapio" || !Array.isArray(data.products)) throw new Error();
+      setImporting(data);
+    } catch {
+      toast("Esse arquivo não é um cardápio do Comandix", "error");
+    }
+  }
 
   const load = useCallback(() => {
     api<Category[]>("/categories").then(setCats);
@@ -94,6 +120,19 @@ export function Menu() {
               <Button variant="outline" onClick={() => setManaging(true)} className="px-4 sm:px-5" aria-label="Categorias">
                 <Tags size={15} /> <span className="hidden sm:inline">Categorias</span>
               </Button>
+              <IconButton
+                label="Importar ou exportar cardápio"
+                className="size-11"
+                onClick={(e) =>
+                  openMenu(menuFrom(e), [
+                    { label: "Importar cardápio…", icon: <FileUp size={15} />, onSelect: () => fileRef.current?.click() },
+                    { label: "Exportar cardápio", icon: <Download size={15} />, onSelect: exportMenu },
+                  ])
+                }
+              >
+                <MoreVertical size={16} />
+              </IconButton>
+              <input ref={fileRef} type="file" accept=".json,application/json" className="hidden" onChange={(e) => (pickFile(e.target.files?.[0]), (e.target.value = ""))} />
               <Button onClick={() => edit()} className="px-4 sm:px-5" aria-label="Novo produto">
                 <Plus size={15} /> <span className="hidden sm:inline">Novo produto</span>
               </Button>
@@ -259,6 +298,7 @@ export function Menu() {
         )}
       </Sheet>
 
+      {importing && <ImportSheet file={importing} current={products.length} onClose={() => setImporting(null)} onDone={() => (setImporting(null), load())} />}
       {managing && <CategoriesSheet cats={cats} printers={printers.filter((pr) => pr.print_orders)} onClose={() => setManaging(false)} onChanged={load} />}
     </>
   );
@@ -479,5 +519,67 @@ function CategoryTools({ cat, printers, onDone, onError }: { cat: Category; prin
         )}
       </div>
     </div>
+  );
+}
+
+type MenuFile = { format: string; version: number; categories: string[]; products: (Omit<Product, "id" | "printer_ids"> & { groups?: Product["groups"] })[] };
+
+/** Importar cardápio: mostra o que vem no arquivo e se é para somar ou substituir o atual. */
+function ImportSheet({ file, current, onClose, onDone }: { file: MenuFile; current: number; onClose: () => void; onDone: () => void }) {
+  const toast = useToast();
+  const [replace, setReplace] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const cats = [...new Set(file.products.map((p) => p.category))];
+
+  async function run() {
+    setBusy(true);
+    setError("");
+    try {
+      const r = await api<{ created: number; updated: number; removed: number }>(`/menu/import${replace ? "?substituir=1" : ""}`, { method: "POST", body: file });
+      const n = (v: number, one: string, many: string) => `${v} ${v === 1 ? one : many}`;
+      toast([n(r.created, "criado", "criados"), r.updated && n(r.updated, "atualizado", "atualizados"), r.removed && n(r.removed, "retirado", "retirados")].filter(Boolean).join(" · "));
+      onDone();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      kicker="Cardápio"
+      title="Importar cardápio"
+      footer={
+        <Button size="lg" className="w-full" loading={busy} onClick={run}>
+          Importar {file.products.length} produtos
+        </Button>
+      }
+    >
+      <p className="text-sm text-fg-muted">
+        {file.products.length} produtos em {cats.length} categorias. Quem já existe com o mesmo nome é atualizado; impressoras não vêm no arquivo.
+      </p>
+      <ul className="mt-5 divide-y divide-line border-y border-line text-sm">
+        {cats.map((c) => (
+          <li key={c} className="flex justify-between py-2.5">
+            <span>{c}</span>
+            <span className="text-fg-faint tabular-nums">{file.products.filter((p) => p.category === c).length}</span>
+          </li>
+        ))}
+      </ul>
+      <label className="mt-5 flex items-center justify-between gap-4 border border-line px-4 py-3">
+        <span>
+          <span className="block text-sm">Substituir o cardápio atual</span>
+          <span className="block text-xs text-fg-faint">Dos {current} produtos de hoje, os que não estão no arquivo saem. O histórico de vendas continua.</span>
+        </span>
+        <Switch checked={replace} onChange={setReplace} label="Substituir o cardápio atual" />
+      </label>
+      <div className="mt-4">
+        <Alert>{error}</Alert>
+      </div>
+    </Sheet>
   );
 }

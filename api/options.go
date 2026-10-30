@@ -127,14 +127,23 @@ func loadGroups(q interface {
 
 // setProductGroups grava os complementos mantendo os ids que já existem (rascunhos de pedido apontam para eles).
 func (s *Server) setProductGroups(productID int64, groups []OptionGroup) {
+	saveGroups(s.db, productID, groups)
+}
+
+// execer: o banco ou uma transação (a importação do cardápio grava tudo de uma vez).
+type execer interface {
+	Exec(string, ...any) (sql.Result, error)
+}
+
+func saveGroups(db execer, productID int64, groups []OptionGroup) {
 	if groups == nil {
 		return
 	}
 	keepGroups := []any{productID}
 	for gi, g := range groups {
-		if !updated(s.db.Exec(`UPDATE option_groups SET name = ?, min_choices = ?, max_choices = ?, price_mode = ?, same_price = ?, price_cents = ?, position = ?
+		if !updated(db.Exec(`UPDATE option_groups SET name = ?, min_choices = ?, max_choices = ?, price_mode = ?, same_price = ?, price_cents = ?, position = ?
 			WHERE id = ? AND product_id = ?`, g.Name, g.Min, g.Max, g.PriceMode, g.SamePrice, g.PriceCents, gi, g.ID, productID)) {
-			res, err := s.db.Exec(`INSERT INTO option_groups (product_id, name, min_choices, max_choices, price_mode, same_price, price_cents, position)
+			res, err := db.Exec(`INSERT INTO option_groups (product_id, name, min_choices, max_choices, price_mode, same_price, price_cents, position)
 				VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, productID, g.Name, g.Min, g.Max, g.PriceMode, g.SamePrice, g.PriceCents, gi)
 			if err != nil {
 				continue
@@ -144,9 +153,9 @@ func (s *Server) setProductGroups(productID int64, groups []OptionGroup) {
 		keepGroups = append(keepGroups, g.ID)
 		keepOpts := []any{g.ID}
 		for oi, o := range g.Options {
-			if !updated(s.db.Exec(`UPDATE product_options SET name = ?, price_cents = ?, position = ? WHERE id = ? AND group_id = ?`,
+			if !updated(db.Exec(`UPDATE product_options SET name = ?, price_cents = ?, position = ? WHERE id = ? AND group_id = ?`,
 				o.Name, o.PriceCents, oi, o.ID, g.ID)) {
-				res, err := s.db.Exec(`INSERT INTO product_options (group_id, name, price_cents, position) VALUES (?, ?, ?, ?)`, g.ID, o.Name, o.PriceCents, oi)
+				res, err := db.Exec(`INSERT INTO product_options (group_id, name, price_cents, position) VALUES (?, ?, ?, ?)`, g.ID, o.Name, o.PriceCents, oi)
 				if err != nil {
 					continue
 				}
@@ -154,9 +163,9 @@ func (s *Server) setProductGroups(productID int64, groups []OptionGroup) {
 			}
 			keepOpts = append(keepOpts, o.ID)
 		}
-		s.db.Exec(`DELETE FROM product_options WHERE group_id = ? AND id NOT IN (`+marks(len(keepOpts)-1)+`)`, keepOpts...)
+		db.Exec(`DELETE FROM product_options WHERE group_id = ? AND id NOT IN (`+marks(len(keepOpts)-1)+`)`, keepOpts...)
 	}
-	s.db.Exec(`DELETE FROM option_groups WHERE product_id = ? AND id NOT IN (`+marks(len(keepGroups)-1)+`)`, keepGroups...)
+	db.Exec(`DELETE FROM option_groups WHERE product_id = ? AND id NOT IN (`+marks(len(keepGroups)-1)+`)`, keepGroups...)
 }
 
 func updated(res sql.Result, err error) bool {

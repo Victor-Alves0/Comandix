@@ -1,0 +1,1266 @@
+{
+  "format": "comandix-cardapio",
+  "version": 1,
+  "exported": "2026-10-30T15:00:00-03:00",
+  "categories": [
+    "Comidas",
+    "Petiscos",
+    "Espetos",
+    "Caldos",
+    "Sobremesas",
+    "Cervejas",
+    "Long Necks",
+    "Cachaças",
+    "Doses",
+    "Drinks",
+    "Energéticos",
+    "Whisky",
+    "Bebidas",
+    "Sucos"
+  ],
+  "products": [
+    {
+      "name": "Arrumadinho",
+      "description": "",
+      "category": "Comidas",
+      "price_cents": 0,
+      "kitchen": true,
+      "active": true,
+      "groups": [
+        {
+          "id": 0,
+          "name": "Tamanho",
+          "min": 1,
+          "max": 1,
+          "price_mode": "real",
+          "same_price": false,
+          "price_cents": 0,
+          "options": [
+            {
+              "id": 0,
+              "name": "P",
+              "price_cents": 1699
+            },
+            {
+              "id": 0,
+              "name": "M",
+              "price_cents": 2199
+            },
+            {
+              "id": 0,
+              "name": "G",
+              "price_cents": 3099
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Rubacão",
+      "description": "",
+      "category": "Comidas",
+      "price_cents": 0,
+      "kitchen": true,
+      "active": true,
+      "groups": [
+        {
+          "id": 0,
+          "name": "Tamanho",
+          "min": 1,
+          "max": 1,
+          "price_mode": "real",
+          "same_price": false,
+          "price_cents": 0,
+          "options": [
+            {
+              "id": 0,
+              "name": "P",
+              "price_cents": 1699
+            },
+            {
+              "id": 0,
+              "name": "M",
+              "price_cents": 2199
+            },
+            {
+              "id": 0,
+              "name": "G",
+              "price_cents": 3099
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Fava",
+      "description": "",
+      "category": "Comidas",
+      "price_cents": 0,
+      "kitchen": true,
+      "active": true,
+      "groups": [
+        {
+          "id": 0,
+          "name": "Tamanho",
+          "min": 1,
+          "max": 1,
+          "price_mode": "real",
+          "same_price": false,
+          "price_cents": 0,
+          "options": [
+            {
+              "id": 0,
+              "name": "P",
+              "price_cents": 1699
+            },
+            {
+              "id": 0,
+              "name": "M",
+              "price_cents": 2199
+            },
+            {
+              "id": 0,
+              "name": "G",
+              "price_cents": 3099
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Picado de bode",
+      "description": "Acompanha cuscuz",
+      "category": "Comidas",
+      "price_cents": 1799,
+      "kitchen": true,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Jantinha",
+      "description": "Feijão tropeiro, arroz, macaxeira, 1 espeto e salada",
+      "category": "Comidas",
+      "price_cents": 1799,
+      "kitchen": true,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Batata frita",
+      "description": "",
+      "category": "Petiscos",
+      "price_cents": 1999,
+      "kitchen": true,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Batata frita c/ calabresa",
+      "description": "",
+      "category": "Petiscos",
+      "price_cents": 2799,
+      "kitchen": true,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Batata frita supreme",
+      "description": "Batata frita, cheddar e bacon",
+      "category": "Petiscos",
+      "price_cents": 2399,
+      "kitchen": true,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Carne de sol c/ fritas",
+      "description": "",
+      "category": "Petiscos",
+      "price_cents": 3999,
+      "kitchen": true,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Camarão alho e óleo",
+      "description": "",
+      "category": "Petiscos",
+      "price_cents": 3799,
+      "kitchen": true,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Torresmo",
+      "description": "",
+      "category": "Petiscos",
+      "price_cents": 1199,
+      "kitchen": true,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Porção de pastel",
+      "description": "",
+      "category": "Petiscos",
+      "price_cents": 2199,
+      "kitchen": true,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Combo grill",
+      "description": "Batata frita, queijo, ovo de codorna, pão de alho, cupim, frango c/ bacon",
+      "category": "Petiscos",
+      "price_cents": 3999,
+      "kitchen": true,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Cupim",
+      "description": "",
+      "category": "Espetos",
+      "price_cents": 899,
+      "kitchen": true,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Frango c/ bacon",
+      "description": "",
+      "category": "Espetos",
+      "price_cents": 899,
+      "kitchen": true,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Carne de sol c/ queijo",
+      "description": "",
+      "category": "Espetos",
+      "price_cents": 899,
+      "kitchen": true,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Coração",
+      "description": "",
+      "category": "Espetos",
+      "price_cents": 899,
+      "kitchen": true,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Linguiça de bode",
+      "description": "",
+      "category": "Espetos",
+      "price_cents": 899,
+      "kitchen": true,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Pão de alho",
+      "description": "",
+      "category": "Espetos",
+      "price_cents": 799,
+      "kitchen": true,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Queijo",
+      "description": "",
+      "category": "Espetos",
+      "price_cents": 899,
+      "kitchen": true,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Queijo c/ bacon",
+      "description": "",
+      "category": "Espetos",
+      "price_cents": 899,
+      "kitchen": true,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Queijo c/ calabresa",
+      "description": "",
+      "category": "Espetos",
+      "price_cents": 899,
+      "kitchen": true,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Carne moída c/ bacon",
+      "description": "",
+      "category": "Espetos",
+      "price_cents": 899,
+      "kitchen": true,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Cafta",
+      "description": "",
+      "category": "Espetos",
+      "price_cents": 899,
+      "kitchen": true,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Farofa ou vinagrete extra",
+      "description": "",
+      "category": "Espetos",
+      "price_cents": 199,
+      "kitchen": true,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Caldo de peixe",
+      "description": "",
+      "category": "Caldos",
+      "price_cents": 1499,
+      "kitchen": true,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Caldo verde",
+      "description": "",
+      "category": "Caldos",
+      "price_cents": 1299,
+      "kitchen": true,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Creme de galinha",
+      "description": "",
+      "category": "Caldos",
+      "price_cents": 1299,
+      "kitchen": true,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Caldo de camarão",
+      "description": "",
+      "category": "Caldos",
+      "price_cents": 1899,
+      "kitchen": true,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Mousse",
+      "description": "",
+      "category": "Sobremesas",
+      "price_cents": 799,
+      "kitchen": true,
+      "active": true,
+      "groups": [
+        {
+          "id": 0,
+          "name": "Sabor",
+          "min": 1,
+          "max": 1,
+          "price_mode": "soma",
+          "same_price": false,
+          "price_cents": 0,
+          "options": [
+            {
+              "id": 0,
+              "name": "Morango",
+              "price_cents": 0
+            },
+            {
+              "id": 0,
+              "name": "Limão",
+              "price_cents": 0
+            },
+            {
+              "id": 0,
+              "name": "Maracujá",
+              "price_cents": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Itaipava Pilsen 300ml",
+      "description": "",
+      "category": "Cervejas",
+      "price_cents": 499,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Petra 600ml",
+      "description": "",
+      "category": "Cervejas",
+      "price_cents": 1099,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Itaipava Premium 600ml",
+      "description": "",
+      "category": "Cervejas",
+      "price_cents": 1199,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Brahma Chopp 600ml",
+      "description": "",
+      "category": "Cervejas",
+      "price_cents": 1199,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Black Princess 600ml",
+      "description": "",
+      "category": "Cervejas",
+      "price_cents": 1299,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Budweiser 600ml",
+      "description": "",
+      "category": "Cervejas",
+      "price_cents": 1299,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Spaten 600ml",
+      "description": "",
+      "category": "Cervejas",
+      "price_cents": 1399,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Stella Artois 600ml",
+      "description": "",
+      "category": "Cervejas",
+      "price_cents": 1499,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Black Princess 330ml",
+      "description": "",
+      "category": "Long Necks",
+      "price_cents": 699,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Budweiser 330ml",
+      "description": "",
+      "category": "Long Necks",
+      "price_cents": 899,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Heineken",
+      "description": "",
+      "category": "Long Necks",
+      "price_cents": 999,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Cabaré Ice 275ml",
+      "description": "",
+      "category": "Long Necks",
+      "price_cents": 999,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Itaipava 100% Malte 330ml",
+      "description": "",
+      "category": "Long Necks",
+      "price_cents": 599,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Budweiser Zero Álcool",
+      "description": "",
+      "category": "Long Necks",
+      "price_cents": 799,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Matuta",
+      "description": "",
+      "category": "Cachaças",
+      "price_cents": 0,
+      "kitchen": false,
+      "active": true,
+      "groups": [
+        {
+          "id": 0,
+          "name": "Sabor",
+          "min": 1,
+          "max": 1,
+          "price_mode": "soma",
+          "same_price": false,
+          "price_cents": 0,
+          "options": [
+            {
+              "id": 0,
+              "name": "Abelha rainha",
+              "price_cents": 0
+            },
+            {
+              "id": 0,
+              "name": "Canela",
+              "price_cents": 0
+            },
+            {
+              "id": 0,
+              "name": "Banana",
+              "price_cents": 0
+            },
+            {
+              "id": 0,
+              "name": "Maçã verde",
+              "price_cents": 0
+            }
+          ]
+        },
+        {
+          "id": 0,
+          "name": "Tamanho",
+          "min": 1,
+          "max": 1,
+          "price_mode": "real",
+          "same_price": false,
+          "price_cents": 0,
+          "options": [
+            {
+              "id": 0,
+              "name": "Dose",
+              "price_cents": 499
+            },
+            {
+              "id": 0,
+              "name": "Garrafa",
+              "price_cents": 2199
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Matuta Bálsamo/Amburana",
+      "description": "",
+      "category": "Cachaças",
+      "price_cents": 0,
+      "kitchen": false,
+      "active": true,
+      "groups": [
+        {
+          "id": 0,
+          "name": "Sabor",
+          "min": 1,
+          "max": 1,
+          "price_mode": "soma",
+          "same_price": false,
+          "price_cents": 0,
+          "options": [
+            {
+              "id": 0,
+              "name": "Bálsamo",
+              "price_cents": 0
+            },
+            {
+              "id": 0,
+              "name": "Amburana",
+              "price_cents": 0
+            }
+          ]
+        },
+        {
+          "id": 0,
+          "name": "Tamanho",
+          "min": 1,
+          "max": 1,
+          "price_mode": "real",
+          "same_price": false,
+          "price_cents": 0,
+          "options": [
+            {
+              "id": 0,
+              "name": "Dose",
+              "price_cents": 399
+            },
+            {
+              "id": 0,
+              "name": "Garrafa",
+              "price_cents": 1499
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Matuta Cristal 300ml",
+      "description": "",
+      "category": "Cachaças",
+      "price_cents": 0,
+      "kitchen": false,
+      "active": true,
+      "groups": [
+        {
+          "id": 0,
+          "name": "Tamanho",
+          "min": 1,
+          "max": 1,
+          "price_mode": "real",
+          "same_price": false,
+          "price_cents": 0,
+          "options": [
+            {
+              "id": 0,
+              "name": "Dose",
+              "price_cents": 299
+            },
+            {
+              "id": 0,
+              "name": "Garrafa",
+              "price_cents": 1499
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Serra Preta 350ml",
+      "description": "",
+      "category": "Cachaças",
+      "price_cents": 0,
+      "kitchen": false,
+      "active": true,
+      "groups": [
+        {
+          "id": 0,
+          "name": "Tamanho",
+          "min": 1,
+          "max": 1,
+          "price_mode": "real",
+          "same_price": false,
+          "price_cents": 0,
+          "options": [
+            {
+              "id": 0,
+              "name": "Dose",
+              "price_cents": 499
+            },
+            {
+              "id": 0,
+              "name": "Garrafa",
+              "price_cents": 2199
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Serra Limpa 355ml",
+      "description": "Garrafa",
+      "category": "Cachaças",
+      "price_cents": 3499,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Domeq (dose)",
+      "description": "",
+      "category": "Doses",
+      "price_cents": 699,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Gin Beefeater (dose)",
+      "description": "",
+      "category": "Doses",
+      "price_cents": 1199,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Gin Rocks (dose)",
+      "description": "",
+      "category": "Doses",
+      "price_cents": 699,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Montilla (dose)",
+      "description": "",
+      "category": "Doses",
+      "price_cents": 599,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Vodka Absolut (dose)",
+      "description": "",
+      "category": "Doses",
+      "price_cents": 1099,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Vodka Smirnof (dose)",
+      "description": "",
+      "category": "Doses",
+      "price_cents": 799,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Fogo Paulista (dose)",
+      "description": "",
+      "category": "Doses",
+      "price_cents": 499,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Campari (dose)",
+      "description": "",
+      "category": "Doses",
+      "price_cents": 799,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Dreher (dose)",
+      "description": "",
+      "category": "Doses",
+      "price_cents": 499,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Martine (dose)",
+      "description": "",
+      "category": "Doses",
+      "price_cents": 799,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Caipirinha (cachaça)",
+      "description": "",
+      "category": "Drinks",
+      "price_cents": 1099,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Caipiroska (vodka)",
+      "description": "",
+      "category": "Drinks",
+      "price_cents": 1099,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Caipifruta",
+      "description": "Fruta, vodka, leite condensado e gelo",
+      "category": "Drinks",
+      "price_cents": 1899,
+      "kitchen": false,
+      "active": true,
+      "groups": [
+        {
+          "id": 0,
+          "name": "Sabor",
+          "min": 1,
+          "max": 1,
+          "price_mode": "soma",
+          "same_price": false,
+          "price_cents": 0,
+          "options": [
+            {
+              "id": 0,
+              "name": "Uva",
+              "price_cents": 0
+            },
+            {
+              "id": 0,
+              "name": "Cajá",
+              "price_cents": 0
+            },
+            {
+              "id": 0,
+              "name": "Morango",
+              "price_cents": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Lagoa azul",
+      "description": "Vodka, curaçau blue, limão e Sprite",
+      "category": "Drinks",
+      "price_cents": 1799,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Margarita",
+      "description": "Tequila, curaçau triple sec, limão e gelo",
+      "category": "Drinks",
+      "price_cents": 1999,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Nevada",
+      "description": "Vodka, limão, leite condensado e gelo",
+      "category": "Drinks",
+      "price_cents": 1899,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Piña colada",
+      "description": "Abacaxi, coco, vodka, leite condensado e gelo",
+      "category": "Drinks",
+      "price_cents": 1899,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Sex on the beach",
+      "description": "Vodka, licor, grenadine, suco de laranja e gelo",
+      "category": "Drinks",
+      "price_cents": 1899,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Coquetel espanhola",
+      "description": "Vinho, abacaxi, leite condensado e gelo",
+      "category": "Drinks",
+      "price_cents": 1899,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Gin tônica morango",
+      "description": "Gin, tônica citrus, morango, gelo e grenadine",
+      "category": "Drinks",
+      "price_cents": 1999,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Tequila",
+      "description": "Tequila, sal e limão",
+      "category": "Drinks",
+      "price_cents": 799,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Red Bull 250ml",
+      "description": "",
+      "category": "Energéticos",
+      "price_cents": 1399,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "TNT 269ml",
+      "description": "",
+      "category": "Energéticos",
+      "price_cents": 999,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Chivas Regal (dose)",
+      "description": "",
+      "category": "Whisky",
+      "price_cents": 1399,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Ballantines",
+      "description": "",
+      "category": "Whisky",
+      "price_cents": 999,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Red Label (dose)",
+      "description": "",
+      "category": "Whisky",
+      "price_cents": 1199,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Black & White (dose)",
+      "description": "",
+      "category": "Whisky",
+      "price_cents": 799,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Old Parr",
+      "description": "",
+      "category": "Whisky",
+      "price_cents": 1499,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Água mineral s/ gás 500ml",
+      "description": "",
+      "category": "Bebidas",
+      "price_cents": 299,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Água mineral c/ gás 500ml",
+      "description": "",
+      "category": "Bebidas",
+      "price_cents": 399,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Água de coco 500ml",
+      "description": "",
+      "category": "Bebidas",
+      "price_cents": 699,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "H2O 500ml",
+      "description": "",
+      "category": "Bebidas",
+      "price_cents": 699,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Refrigerante 1L",
+      "description": "",
+      "category": "Bebidas",
+      "price_cents": 799,
+      "kitchen": false,
+      "active": true,
+      "groups": [
+        {
+          "id": 0,
+          "name": "Sabor",
+          "min": 1,
+          "max": 1,
+          "price_mode": "soma",
+          "same_price": false,
+          "price_cents": 0,
+          "options": [
+            {
+              "id": 0,
+              "name": "Guaraná",
+              "price_cents": 0
+            },
+            {
+              "id": 0,
+              "name": "Sprite",
+              "price_cents": 0
+            },
+            {
+              "id": 0,
+              "name": "Fanta",
+              "price_cents": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Coca-Cola 1L",
+      "description": "",
+      "category": "Bebidas",
+      "price_cents": 999,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Refrigerante lata",
+      "description": "",
+      "category": "Bebidas",
+      "price_cents": 499,
+      "kitchen": false,
+      "active": true,
+      "groups": [
+        {
+          "id": 0,
+          "name": "Sabor",
+          "min": 1,
+          "max": 1,
+          "price_mode": "soma",
+          "same_price": false,
+          "price_cents": 0,
+          "options": [
+            {
+              "id": 0,
+              "name": "Guaraná",
+              "price_cents": 0
+            },
+            {
+              "id": 0,
+              "name": "Sprite",
+              "price_cents": 0
+            },
+            {
+              "id": 0,
+              "name": "Fanta",
+              "price_cents": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Coca-Cola lata",
+      "description": "",
+      "category": "Bebidas",
+      "price_cents": 599,
+      "kitchen": false,
+      "active": true,
+      "groups": []
+    },
+    {
+      "name": "Schweppes",
+      "description": "",
+      "category": "Bebidas",
+      "price_cents": 599,
+      "kitchen": false,
+      "active": true,
+      "groups": [
+        {
+          "id": 0,
+          "name": "Sabor",
+          "min": 1,
+          "max": 1,
+          "price_mode": "soma",
+          "same_price": false,
+          "price_cents": 0,
+          "options": [
+            {
+              "id": 0,
+              "name": "Citrus",
+              "price_cents": 0
+            },
+            {
+              "id": 0,
+              "name": "Água tônica",
+              "price_cents": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Quinta do Morgado",
+      "description": "Vinho",
+      "category": "Bebidas",
+      "price_cents": 0,
+      "kitchen": false,
+      "active": true,
+      "groups": [
+        {
+          "id": 0,
+          "name": "Tamanho",
+          "min": 1,
+          "max": 1,
+          "price_mode": "real",
+          "same_price": false,
+          "price_cents": 0,
+          "options": [
+            {
+              "id": 0,
+              "name": "Taça",
+              "price_cents": 899
+            },
+            {
+              "id": 0,
+              "name": "Garrafa",
+              "price_cents": 2599
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Suco",
+      "description": "",
+      "category": "Sucos",
+      "price_cents": 0,
+      "kitchen": false,
+      "active": true,
+      "groups": [
+        {
+          "id": 0,
+          "name": "Sabor",
+          "min": 1,
+          "max": 1,
+          "price_mode": "soma",
+          "same_price": false,
+          "price_cents": 0,
+          "options": [
+            {
+              "id": 0,
+              "name": "Uva",
+              "price_cents": 0
+            },
+            {
+              "id": 0,
+              "name": "Caju",
+              "price_cents": 0
+            },
+            {
+              "id": 0,
+              "name": "Cajá",
+              "price_cents": 0
+            },
+            {
+              "id": 0,
+              "name": "Goiaba",
+              "price_cents": 0
+            },
+            {
+              "id": 0,
+              "name": "Maracujá",
+              "price_cents": 0
+            },
+            {
+              "id": 0,
+              "name": "Abacaxi",
+              "price_cents": 0
+            },
+            {
+              "id": 0,
+              "name": "Abacaxi c/ hortelã",
+              "price_cents": 0
+            }
+          ]
+        },
+        {
+          "id": 0,
+          "name": "Tamanho",
+          "min": 1,
+          "max": 1,
+          "price_mode": "real",
+          "same_price": false,
+          "price_cents": 0,
+          "options": [
+            {
+              "id": 0,
+              "name": "Copo",
+              "price_cents": 699
+            },
+            {
+              "id": 0,
+              "name": "Copo c/ leite",
+              "price_cents": 799
+            },
+            {
+              "id": 0,
+              "name": "Jarra",
+              "price_cents": 1399
+            },
+            {
+              "id": 0,
+              "name": "Jarra c/ leite",
+              "price_cents": 1599
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

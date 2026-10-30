@@ -48,6 +48,8 @@ func main() {
 	mux.HandleFunc("POST /api/products", s.auth(s.createProduct, "admin"))
 	mux.HandleFunc("PUT /api/products/{id}", s.auth(s.updateProduct, "admin"))
 	mux.HandleFunc("DELETE /api/products/{id}", s.auth(s.deleteProduct, "admin"))
+	mux.HandleFunc("GET /api/menu/export", s.auth(s.exportMenu, "admin"))
+	mux.HandleFunc("POST /api/menu/import", s.auth(s.importMenu, "admin"))
 	mux.HandleFunc("GET /api/categories", s.auth(s.listCategories))
 	mux.HandleFunc("POST /api/categories", s.auth(s.createCategory, "admin"))
 	mux.HandleFunc("PUT /api/categories/order", s.auth(s.orderCategories, "admin"))

@@ -1272,7 +1272,7 @@ function AddItems({
             </Button>
             <Button size="lg" className="min-w-0 flex-1 justify-between" disabled={!!missing(picked, picking.ids)} onClick={confirmPick}>
               <span className="truncate">{missing(picked, picking.ids) || (picking.key !== undefined ? "Trocar" : "Adicionar")}</span>
-              {showMoney && <span className="tabular-nums">{money(unitPrice(picked, picking.ids))}</span>}
+              {showMoney && !missing(picked, picking.ids) && <span className="tabular-nums">{money(unitPrice(picked, picking.ids))}</span>}
             </Button>
           </div>
         ) : step === "conferir" ? (
