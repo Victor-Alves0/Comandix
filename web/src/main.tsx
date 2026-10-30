@@ -10,6 +10,7 @@ import { CashHistory } from "./pages/CashHistory";
 import "./index.css";
 import { AuthProvider } from "./lib/auth";
 import { Bills } from "./pages/Bills";
+import { Debug } from "./pages/Debug";
 import { Goals } from "./pages/Goals";
 import { HistoryPage } from "./pages/HistoryPage";
 import { Kitchen } from "./pages/Kitchen";
@@ -46,7 +47,8 @@ const router = createBrowserRouter([
       { path: "gestao/funcionarios", element: only(["admin"], <Team />) },
       { path: "gestao/impressoras", element: only(["admin"], <Printers />) },
       { path: "gestao/pagamentos", element: only(["admin"], <Payments />) },
-      { path: "gestao/salao", element: only(["admin"], <Settings />) },
+      { path: "gestao/geral", element: only(["admin"], <Settings />) },
+      { path: "gestao/debug", element: only(["admin"], <Debug />) },
       { path: "gestao/backups", element: only(["admin"], <Backups />) },
       // Relatórios
       { path: "relatorios/vendas", element: only(["admin"], <Sales />) },

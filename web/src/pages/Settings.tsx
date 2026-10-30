@@ -1,4 +1,4 @@
-import { Minus, Plus, Printer as PrinterIcon } from "lucide-react";
+import { Activity, ChevronRight, Minus, Plus, Printer as PrinterIcon } from "lucide-react";
 import { Link } from "react-router";
 import { useEffect, useState } from "react";
 import { Alert, Button, Loading, PageHeader, SectionTitle, Switch, cx, stagger, useToast } from "../components/ui";
@@ -14,6 +14,8 @@ export function Settings() {
   const [service, setService] = useState("");
   const [idle, setIdle] = useState("");
   const [auto, setAuto] = useState(false);
+  const [advanceReceipt, setAdvanceReceipt] = useState(false);
+  const [requireCash, setRequireCash] = useState(true);
   const [printers, setPrinters] = useState<Printer[] | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -25,6 +27,8 @@ export function Settings() {
       setService(String(s.service_percent));
       setIdle(String(s.idle_minutes));
       setAuto(s.service_auto);
+      setAdvanceReceipt(s.advance_receipt);
+      setRequireCash(s.require_cash);
     });
     api<Printer[]>("/printers").then(setPrinters, () => setPrinters([]));
   }, []);
@@ -44,14 +48,14 @@ export function Settings() {
   const sp = Number(service);
   const im = Number(idle);
   const valid = Number.isInteger(n) && n >= 1 && n <= MAX && service !== "" && sp >= 0 && sp <= 30 && im >= 5 && im <= 600;
-  const changed = valid && (n !== saved?.table_count || sp !== saved?.service_percent || im !== saved?.idle_minutes || auto !== saved?.service_auto);
+  const changed = valid && (n !== saved?.table_count || sp !== saved?.service_percent || im !== saved?.idle_minutes || auto !== saved?.service_auto || advanceReceipt !== saved?.advance_receipt || requireCash !== saved?.require_cash);
   const step = (d: number) => setCount(String(Math.min(MAX, Math.max(1, (Number(count) || 0) + d))));
 
   async function save() {
     setSaving(true);
     setError("");
     try {
-      setSaved(await api<SettingsData>("/settings", { method: "PUT", body: { table_count: n, service_percent: sp, idle_minutes: im, service_auto: auto } }));
+      setSaved(await api<SettingsData>("/settings", { method: "PUT", body: { table_count: n, service_percent: sp, idle_minutes: im, service_auto: auto, advance_receipt: advanceReceipt, require_cash: requireCash } }));
       toast("Configurações salvas");
     } catch (e) {
       setError((e as Error).message);
@@ -64,9 +68,22 @@ export function Settings() {
 
   return (
     <>
-      <PageHeader kicker="Configuração" title="Salão" />
+      <PageHeader
+        kicker="Configuração"
+        title="Geral"
+        action={
+          <Button size="lg" onClick={save} disabled={!changed} loading={saving} className="shrink-0">
+            {changed ? "Salvar" : "Salvo"}
+          </Button>
+        }
+      />
+      <div className="mb-8 space-y-4 empty:hidden">
+        {!valid && count !== "" && <Alert>Mesas de 1 a {MAX}, serviço de 0 a 30% e ociosa de 5 a 600 minutos.</Alert>}
+        <Alert>{error}</Alert>
+      </div>
 
-      <section className="entra max-w-2xl" style={stagger(1)}>
+      <div className="grid items-start gap-x-12 gap-y-14 lg:grid-cols-2">
+      <section className="entra" style={stagger(1)}>
         <SectionTitle>Quantidade de mesas</SectionTitle>
         <p className="mb-8 max-w-lg text-sm leading-relaxed text-fg-muted">
           As mesas são numeradas de <strong className="text-fg">1</strong> até a quantidade definida aqui. Os garçons abrem qualquer uma digitando o número. Pode ir até {MAX.toLocaleString("pt-BR")}.
@@ -105,30 +122,26 @@ export function Settings() {
 
       </section>
 
-      <section className="entra mt-14 max-w-2xl" style={stagger(2)}>
+      <section className="entra" style={stagger(2)}>
         <SectionTitle>Conta e atendimento</SectionTitle>
         <div className="grid gap-4 sm:grid-cols-2">
           <Number_ label="Taxa de serviço" suffix="%" value={service} onChange={setService} max={2} hint="Sugerida ao receber; dá para mudar na hora." />
           <Number_ label="Mesa ociosa após" suffix="min" value={idle} onChange={setIdle} max={3} hint="Sem pedido novo nesse tempo, fica ociosa." />
         </div>
-        <div className="card mt-4 flex items-center gap-4 px-5 py-4">
-          <Switch checked={auto} onChange={setAuto} label="Taxa de serviço já marcada" />
-          <div>
-            <p className="text-sm">Taxa de serviço já vem marcada</p>
-            <p className="mt-0.5 text-xs text-fg-faint">Desligado, o caixa marca quando o cliente aceitar.</p>
-          </div>
-        </div>
-
-        <div className="mt-8 space-y-4">
-          {!valid && count !== "" && <Alert>Mesas de 1 a {MAX}, serviço de 0 a 30% e ociosa de 5 a 600 minutos.</Alert>}
-          <Alert>{error}</Alert>
-          <Button size="lg" onClick={save} disabled={!changed} loading={saving}>
-            {changed ? "Salvar alterações" : "Salvo"}
-          </Button>
+        <div className="mt-4">
+          <Toggle checked={auto} onChange={setAuto} title="Taxa de serviço já vem marcada" hint="Desligado, o caixa marca quando o cliente aceitar." />
         </div>
       </section>
 
-      <section className="entra mt-14 max-w-2xl" style={stagger(3)}>
+      <section className="entra" style={stagger(3)}>
+        <SectionTitle>Caixa e comprovantes</SectionTitle>
+        <div className="space-y-4">
+          <Toggle checked={requireCash} onChange={setRequireCash} title="Exigir caixa aberto" hint="Mesas e pedidos só com o caixa aberto. Receber a conta sempre exige." />
+          <Toggle checked={advanceReceipt} onChange={setAdvanceReceipt} title="Comprovante de adiantamento" hint="Imprime um papel para quem pagou só uma parte da conta." />
+        </div>
+      </section>
+
+      <section className="entra" style={stagger(4)}>
         <SectionTitle>Impressoras de contas (PDV)</SectionTitle>
         <p className="mb-6 max-w-lg text-sm text-fg-muted">Conta, comprovante e 2ª via. Com mais de uma, o sistema pergunta.</p>
         {!printers ? (
@@ -158,7 +171,32 @@ export function Settings() {
           </ul>
         )}
       </section>
+
+      <section className="entra" style={stagger(5)}>
+        <SectionTitle>Sistema</SectionTitle>
+        <Link to="/gestao/debug" className="card flex items-center gap-4 px-5 py-4 transition-colors hover:border-accent">
+          <Activity size={18} strokeWidth={1.5} className="text-accent" />
+          <div className="min-w-0 flex-1">
+            <p className="text-sm">Abrir o Debug</p>
+            <p className="mt-0.5 text-xs text-fg-faint">Tempo de cada chamada, histórico, erros e gargalos.</p>
+          </div>
+          <ChevronRight size={16} className="text-fg-faint" />
+        </Link>
+      </section>
+      </div>
     </>
+  );
+}
+
+function Toggle({ checked, onChange, title, hint }: { checked: boolean; onChange: (v: boolean) => void; title: string; hint: string }) {
+  return (
+    <div className="card flex items-center gap-4 px-5 py-4">
+      <Switch checked={checked} onChange={onChange} label={title} />
+      <div>
+        <p className="text-sm">{title}</p>
+        <p className="mt-0.5 text-xs text-fg-faint">{hint}</p>
+      </div>
+    </div>
   );
 }
 

@@ -50,7 +50,7 @@ async function load(key: string, role: Role): Promise<Stats> {
     if (methods) out["/gestao/pagamentos"] = { text: `${n(methods.filter((m) => m.active).length, "forma ativa", "formas ativas")}` };
     const backups = await safe(api<{ files: { created_at: string }[] }>("/backups"));
     if (backups) out["/gestao/backups"] = backups.files.length ? { text: `última cópia ${since(backups.files[0].created_at) === "agora" ? "agora" : "há " + since(backups.files[0].created_at)}` } : { text: "Nenhuma cópia ainda", alert: true };
-    if (settings) out["/gestao/salao"] = { text: `${settings.table_count} mesas · serviço ${settings.service_percent}%` };
+    if (settings) out["/gestao/geral"] = { text: `${settings.table_count} mesas · serviço ${settings.service_percent}%` };
   }
   if (key === "relatorios") {
     const d = await safe(api<Dashboard>("/dashboard"));

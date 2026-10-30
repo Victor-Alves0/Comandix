@@ -19,6 +19,7 @@ type Server struct {
 	spool   *spooler
 	guard   *loginGuard // segura tentativas de senha em sequência
 	backups string      // pasta dos backups automáticos, ao lado do banco
+	debug   *debugLog   // medições de tempo e erros, em arquivo à parte
 }
 
 func (s *Server) key() []byte { return *s.secret.Load() }
@@ -31,6 +32,7 @@ func main() {
 	s := &Server{db: db, dbPath: dbPath, backups: filepath.Join(filepath.Dir(dbPath), "backups")}
 	secret := loadSecret(db)
 	s.secret.Store(&secret)
+	s.debug = newDebugLog(dbPath)
 	s.spool = newSpooler(s)
 	s.guard = newLoginGuard()
 	go s.autoBackup()
@@ -120,13 +122,18 @@ func main() {
 	mux.HandleFunc("GET /api/backups/export", s.auth(s.exportBackup, "admin"))
 	mux.HandleFunc("POST /api/backups/restore", s.auth(s.restoreBackup, "admin"))
 
+	mux.HandleFunc("POST /api/debug/client", s.auth(s.debugClient))
+	mux.HandleFunc("GET /api/debug/summary", s.auth(s.debugSummary, "admin"))
+	mux.HandleFunc("GET /api/debug/events", s.auth(s.debugEvents, "admin"))
+	mux.HandleFunc("DELETE /api/debug/events", s.auth(s.debugClear, "admin"))
+
 	mux.Handle("/", spaHandler())
 
 	log.Printf("Comandix em http://localhost%s", addr)
 	// Tempos limite: um aparelho que abre conexão e não manda nada não prende o servidor.
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           secure(logRequests(mux)),
+		Handler:           secure(s.debug.trace(logRequests(mux))),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       5 * time.Minute, // restaurar backup grande
 		WriteTimeout:      5 * time.Minute, // baixar backup grande
@@ -186,5 +193,8 @@ func queryID(r *http.Request, name string) int64 {
 
 func serverErr(w http.ResponseWriter, err error) {
 	log.Println("erro:", err)
+	if t, ok := w.(*traced); ok {
+		t.internal = err.Error()
+	}
 	writeErr(w, http.StatusInternalServerError, "erro interno")
 }

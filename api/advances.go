@@ -80,7 +80,15 @@ func (s *Server) addAdvance(w http.ResponseWriter, r *http.Request) {
 		serverErr(w, err)
 		return
 	}
-	s.sendOrder(w, r, http.StatusCreated, id)
+	if o, err = s.loadOrder(id); err != nil {
+		serverErr(w, err)
+		return
+	}
+	var prints []PrintResult
+	if s.settingInt("advance_receipt", 0) == 1 {
+		prints = s.printAdvance(o, name, in.AmountCents, userFrom(r))
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"order": o, "prints": prints})
 }
 
 // cancelAdvance devolve um adiantamento ao cliente: sai das somas (e do dinheiro esperado na gaveta).

@@ -57,6 +57,12 @@ Com o celular no mesmo Wi-Fi, acesse `http://IP-DO-PC:8080` (ou `:5173` no modo 
 - **Android/Chrome**: menu ⋮ → "Instalar app" / "Adicionar à tela inicial"
 - **iPhone/Safari**: Compartilhar → "Adicionar à Tela de Início"
 
+## Debug
+
+Em Gestão → Geral → Abrir o Debug (só gerente): tempo de cada endpoint no servidor e no aparelho, do clique até
+a ação terminar, telas, impressões, histórico com filtros, erros e estado do sistema. Fica em `comandix-debug.db`,
+ao lado do banco, guarda os últimos 300 mil registros e não grava o corpo das requisições (senhas ficam de fora).
+
 ## Mesas
 
 O salão não tem cadastro de mesa por mesa: o gerente define a **quantidade** (padrão 100, até 9999) na tela

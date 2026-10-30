@@ -16,11 +16,13 @@ type Settings struct {
 	ServicePercent int  `json:"service_percent"` // taxa de serviço sugerida no fechamento (0 desliga)
 	IdleMinutes    int  `json:"idle_minutes"`    // mesa sem pedido novo há esse tempo fica "Ociosa"
 	ServiceAuto    bool `json:"service_auto"`    // a taxa já vem marcada ao receber a conta
+	AdvanceReceipt bool `json:"advance_receipt"` // imprime comprovante ao receber adiantamento
+	RequireCash    bool `json:"require_cash"`    // mesa e pedido só com o caixa aberto
 }
 
 func (s *Server) settings() Settings {
 	return Settings{TableCount: s.tableCount(), ServicePercent: s.settingInt("service_percent", 10), IdleMinutes: s.settingInt("idle_minutes", 40),
-		ServiceAuto: s.settingInt("service_auto", 0) == 1}
+		ServiceAuto: s.settingInt("service_auto", 0) == 1, AdvanceReceipt: s.settingInt("advance_receipt", 0) == 1, RequireCash: s.settingInt("require_cash", 1) == 1}
 }
 
 func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
@@ -46,11 +48,8 @@ func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "a mesa "+strconv.Itoa(highest)+" está aberta; feche-a antes de reduzir o salão")
 		return
 	}
-	auto := 0
-	if in.ServiceAuto {
-		auto = 1
-	}
-	for key, v := range map[string]int{"table_count": in.TableCount, "service_percent": in.ServicePercent, "idle_minutes": in.IdleMinutes, "service_auto": auto} {
+	for key, v := range map[string]int{"table_count": in.TableCount, "service_percent": in.ServicePercent, "idle_minutes": in.IdleMinutes,
+		"service_auto": b2i(in.ServiceAuto), "advance_receipt": b2i(in.AdvanceReceipt), "require_cash": b2i(in.RequireCash)} {
 		if err := s.setSetting(key, v); err != nil {
 			serverErr(w, err)
 			return
@@ -218,6 +217,9 @@ func (s *Server) openOrder(w http.ResponseWriter, r *http.Request) {
 		s.sendOrder(w, r, http.StatusOK, existing)
 		return
 	}
+	if !s.cashAllowsOrders(w) {
+		return
+	}
 	res, err := s.db.Exec(`INSERT INTO orders (table_number, waiter_id) VALUES (?, ?)`, n, userFrom(r).ID)
 	if err != nil {
 		serverErr(w, err)
@@ -225,6 +227,18 @@ func (s *Server) openOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	id, _ := res.LastInsertId()
 	s.sendOrder(w, r, http.StatusCreated, id)
+}
+
+// cashAllowsOrders barra mesa nova e pedido com o caixa fechado (Gestão → Geral pode desligar a regra).
+func (s *Server) cashAllowsOrders(w http.ResponseWriter) bool {
+	if s.settingInt("require_cash", 1) != 1 {
+		return true
+	}
+	if _, err := s.openSession(); err != nil {
+		writeErr(w, http.StatusConflict, "o caixa está fechado: abra o caixa para abrir mesas e lançar pedidos")
+		return false
+	}
+	return true
 }
 
 func (s *Server) loadOrder(id int64) (*Order, error) {
@@ -298,7 +312,7 @@ func (s *Server) getOrder(w http.ResponseWriter, r *http.Request) {
 // addItems lança vários itens de uma vez — o garçom monta o pedido no celular e envia junto.
 func (s *Server) addItems(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r, "id")
-	if !ok {
+	if !ok || !s.cashAllowsOrders(w) {
 		return
 	}
 	var in struct {

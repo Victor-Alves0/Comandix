@@ -409,6 +409,30 @@ func receiptTicket(p Printer, o *Order, opt billOpts, cashLast int) []byte {
 	return t.cut()
 }
 
+// advanceTicket é o comprovante de quem pagou só uma parte da conta.
+func advanceTicket(p Printer, o *Order, method string, amount int64, by string) []byte {
+	t := styled(p, "destaque")
+	t.header("ADIANTAMENTO", o.TableNumber, time.Now().Format("02/01/2006  15:04"), fmt.Sprintf("%s  ·  Comanda #%d", by, o.ID))
+	t.size(1).bold(true).pair(method, brl(amount)).bold(false).size(0)
+	t.rule()
+	t.pair("Conta até agora", brl(*o.TotalCents))
+	t.pair("Total adiantado", brl(*o.PaidCents))
+	t.bold(true).pair("Falta pagar", brl(max(0, *o.TotalCents-*o.PaidCents))).bold(false)
+	t.rule()
+	t.align(true).line("Não é documento fiscal")
+	return t.cut()
+}
+
+// printAdvance sai na primeira impressora de contas: é um papel só, para quem pagou.
+func (s *Server) printAdvance(o *Order, method string, amount int64, u User) []PrintResult {
+	printers, _ := s.queryPrinters(`WHERE active = 1 AND print_bills = 1`)
+	if len(printers) == 0 {
+		return nil
+	}
+	p := printers[0]
+	return s.dispatch([]job{{printer: p, kind: "conta", orderID: &o.ID, table: &o.TableNumber, summary: "Adiantamento " + brl(amount), payload: advanceTicket(p, o, method, amount, u.Name)}}, u.ID)
+}
+
 // num é o valor sem "R$", como nas colunas da conferência.
 func num(cents int64) string { return strings.TrimPrefix(brl(cents), "R$ ") }
 

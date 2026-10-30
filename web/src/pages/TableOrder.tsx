@@ -444,7 +444,7 @@ export function TableOrder() {
         />
       )}
 
-      {order && sheet === "advances" && <AdvancesSheet order={order} onChange={setOrder} onClose={() => setSheet(null)} />}
+      {order && sheet === "advances" && <AdvancesSheet order={order} onChange={setOrder} onPrints={announcePrints} onClose={() => setSheet(null)} />}
 
       {order && sheet === "cancel" && (
         <CancelTableSheet
@@ -1099,7 +1099,7 @@ function SumRow({ label, value, tone = "text-fg-muted" }: { label: string; value
 }
 
 /** Parte da conta paga com a mesa aberta: receber, ver e cancelar (devolver). Abate no Receber. */
-function AdvancesSheet({ order, onChange, onClose }: { order: Order; onChange: (o: Order) => void; onClose: () => void }) {
+function AdvancesSheet({ order, onChange, onPrints, onClose }: { order: Order; onChange: (o: Order) => void; onPrints: (p: PrintResult[] | null) => void; onClose: () => void }) {
   const toast = useToast();
   const [methods, setMethods] = useState<PaymentMethod[]>([]);
   const [method, setMethod] = useState<number>();
@@ -1125,7 +1125,11 @@ function AdvancesSheet({ order, onChange, onClose }: { order: Order; onChange: (
     setBusy(true);
     setError("");
     try {
-      onChange(await api<Order>(path, { method: "POST", body }));
+      const res = await api<Order | { order: Order; prints: PrintResult[] | null }>(path, { method: "POST", body });
+      if ("order" in res) {
+        onChange(res.order);
+        onPrints(res.prints);
+      } else onChange(res);
       toast(done);
       setAmount("");
       setCanceling(null);

@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, Navigate, Outlet, useLocation, useNavigate } from "react-router";
+import { trackPage } from "../lib/telemetry";
 import { ROLE_LABEL, type Role, type User } from "../lib/api";
 import { PrintStatus } from "./PrintStatus";
 import { useAuth } from "../lib/auth";
@@ -61,7 +62,7 @@ export const MODULES: Module[] = [
       { to: "/gestao/funcionarios", label: "Funcionários", icon: UsersRound, roles: ["admin"], desc: "Garçons, caixa e cozinha, com login e função" },
       { to: "/gestao/impressoras", label: "Impressoras", icon: Printer, roles: ["admin"], desc: "Impressoras de rede e a fila de impressão" },
       { to: "/gestao/pagamentos", label: "Pagamentos", icon: CreditCard, roles: ["admin"], desc: "Formas de pagamento aceitas no caixa" },
-      { to: "/gestao/salao", label: "Salão", icon: Settings2, roles: ["admin"], desc: "Quantidade de mesas, taxa de serviço e impressoras de conta" },
+      { to: "/gestao/geral", label: "Geral", icon: Settings2, roles: ["admin"], desc: "Mesas, conta, caixa, comprovantes, impressoras e debug" },
       { to: "/gestao/backups", label: "Backups", icon: DatabaseBackup, roles: ["admin"], desc: "Exportar e importar todos os dados do estabelecimento" },
     ],
   },
@@ -135,6 +136,7 @@ export function AppLayout() {
   const [menu, setMenu] = useState(false);
   useEffect(() => localStorage.setItem("comandix.menu-fixo", pinned ? "1" : "0"), [pinned]);
   useEffect(() => setMenu(false), [path]);
+  useEffect(() => trackPage(path), [path]);
   const navigate = useNavigate();
   const [help, setHelp] = useState(false);
 

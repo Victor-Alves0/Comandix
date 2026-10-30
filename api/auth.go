@@ -125,6 +125,9 @@ func (s *Server) auth(next http.HandlerFunc, roles ...string) http.HandlerFunc {
 			return
 		}
 		u.withPerms(perms)
+		if t, ok := w.(*traced); ok {
+			t.user = u.Name
+		}
 		if len(roles) > 0 && u.Role != "admin" && !contains(roles, u.Role) {
 			writeErr(w, http.StatusForbidden, "sem permissão")
 			return

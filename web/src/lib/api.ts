@@ -1,3 +1,5 @@
+import { measure, startTelemetry } from "./telemetry";
+
 export type Role = "admin" | "garcom" | "cozinha" | "caixa";
 
 export type User = { id: number; name: string; role: Role; perms: Perm[] };
@@ -79,7 +81,7 @@ export type Payment = { method_id: number | null; method_name: string; amount_ce
 
 export type PaymentMethod = { id: number; name: string; kind: "dinheiro" | "outro"; active: boolean; position: number };
 
-export type Settings = { table_count: number; service_percent: number; idle_minutes: number; service_auto: boolean };
+export type Settings = { table_count: number; service_percent: number; idle_minutes: number; service_auto: boolean; advance_receipt: boolean; require_cash: boolean };
 
 export type Order = {
   id: number;
@@ -246,6 +248,8 @@ export const ROLE_LABEL: Record<Role, string> = {
 
 const TOKEN_KEY = "comandix.token";
 
+startTelemetry(() => tokenStore.get());
+
 export const tokenStore = {
   get: () => localStorage.getItem(TOKEN_KEY),
   set: (t: string) => localStorage.setItem(TOKEN_KEY, t),
@@ -266,19 +270,24 @@ export const setUnauthorizedHandler = (fn: () => void) => (onUnauthorized = fn);
 
 export async function api<T = unknown>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
   const token = tokenStore.get();
+  const method = init.method ?? "GET";
+  const done = measure(method, path);
   let res: Response;
   try {
     res = await fetch(`/api${path}`, {
-      method: init.method ?? "GET",
+      method,
       headers: {
         "Content-Type": "application/json",
+        "X-Req-Id": done.id,
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
     });
   } catch {
+    done(0);
     throw new ApiError(0, "Sem conexão com o servidor. Confira o Wi-Fi.");
   }
+  done(res.status);
   if (res.status === 401 && path !== "/auth/login") {
     tokenStore.clear();
     onUnauthorized();

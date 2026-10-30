@@ -173,6 +173,17 @@ func (sp *spooler) worker(printerID int64, wake chan struct{}) {
 // print envia o cupom; antes pergunta à impressora se tem papel e se a tampa está fechada.
 // Sem essa conferência, uma impressora sem papel aceita os dados e o cupom some sem ninguém perceber.
 func (sp *spooler) print(printerID int64, address string, payload []byte) (string, error) {
+	start := time.Now()
+	warn, err := sp.send(printerID, address, payload)
+	e := debugEvent{Kind: "print", Name: address, Status: 200, Ms: time.Since(start).Seconds() * 1000, Detail: warn}
+	if err != nil {
+		e.Status, e.Detail = 500, err.Error()
+	}
+	sp.s.debug.record(e)
+	return warn, err
+}
+
+func (sp *spooler) send(printerID int64, address string, payload []byte) (string, error) {
 	conn, err := net.DialTimeout("tcp", printerAddr(address), dialTimeout)
 	if err != nil {
 		return "", fmt.Errorf("desligada ou fora da rede (%s)", printerAddr(address))
