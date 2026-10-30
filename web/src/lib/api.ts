@@ -116,6 +116,26 @@ export type Advance = {
   cancel_reason?: string;
 };
 
+export type Notice = { id: number; kind: "recusado" | "pronto" | "chamado"; table_number: number; text: string; created_by: string; created_at: string };
+
+export type KitchenRecord = {
+  id: number;
+  table_number: number;
+  product_name: string;
+  options: string;
+  quantity: number;
+  canceled_qty: number;
+  notes: string;
+  status: ItemStatus;
+  created_by: string;
+  created_at: string;
+  ready_at: string | null;
+  delivered_at: string | null;
+  canceled_by: string | null;
+  canceled_at: string | null;
+  cancel_reason: string;
+};
+
 export type ActiveItem = {
   id: number;
   order_id: number;

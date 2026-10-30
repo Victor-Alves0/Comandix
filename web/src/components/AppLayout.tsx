@@ -28,6 +28,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link, Navigate, Outlet, useLocation, useNavigate } from "react-router";
 import { trackPage } from "../lib/telemetry";
 import { ROLE_LABEL, type Role, type User } from "../lib/api";
+import { Notices, SoundToggle } from "./Notices";
 import { PrintStatus } from "./PrintStatus";
 import { useAuth } from "../lib/auth";
 import { Kbd, Sheet, cx, useHotkeys } from "./ui";
@@ -87,6 +88,7 @@ export const MODULES: Module[] = [
       { to: "/cozinha/pedidos", label: "Pedidos", icon: ChefHat, roles: ["admin", "cozinha"], desc: "Tudo o que chegou, em ordem de chegada" },
       { to: "/cozinha/ordem", label: "Ordem", icon: Flame, roles: ["admin", "cozinha"], desc: "O que está no fogo agora" },
       { to: "/cozinha/entrega", label: "Entrega", icon: BellRing, roles: ["admin", "cozinha"], desc: "Pratos prontos esperando o garçom" },
+      { to: "/cozinha/historico", label: "Histórico", icon: History, roles: ["admin", "cozinha"], desc: "O que saiu, tempos de preparo e o que foi recusado" },
     ],
   },
 ];
@@ -188,7 +190,7 @@ export function AppLayout() {
         style={{ transitionTimingFunction: "var(--ease-out-soft)" }}
       >
         <div className="flex h-16 shrink-0 items-center border-b border-line px-[1.15rem]">
-          <span className="font-display text-2xl font-light text-accent">x</span>
+          <img src="/favicon.svg" alt="" className="size-[1.7rem] shrink-0" />
           <Logo className={cx("ml-3 text-xl", label)} />
         </div>
 
@@ -244,6 +246,7 @@ export function AppLayout() {
               <span className="label text-[0.55rem]">Atalhos</span>
               <Kbd>?</Kbd>
             </button>
+            <SoundToggle />
             <div className="text-right leading-tight">
               <p className="text-sm">{user.name.split(" ")[0]}</p>
               <p className="label mt-0.5 text-[0.55rem] text-accent">{ROLE_LABEL[user.role]}</p>
@@ -253,6 +256,7 @@ export function AppLayout() {
         </header>
 
         <PrintStatus />
+        <Notices />
         <Shortcuts open={help} onClose={() => setHelp(false)} modules={links.map((l) => l.label)} />
         <main key={path} className="mx-auto w-full max-w-7xl px-5 pt-8 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-8 sm:pt-10 md:pb-16 lg:px-10">
           <Outlet />

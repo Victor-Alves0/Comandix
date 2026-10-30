@@ -430,5 +430,8 @@ func (s *Server) updateItemStatus(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "item não encontrado ou comanda fechada")
 		return
 	}
+	if in.Status == "pronto" {
+		s.noticeReady(id, itemID, userFrom(r).Name)
+	}
 	s.sendOrder(w, r, http.StatusOK, id)
 }

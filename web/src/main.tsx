@@ -14,6 +14,7 @@ import { Debug } from "./pages/Debug";
 import { Goals } from "./pages/Goals";
 import { HistoryPage } from "./pages/HistoryPage";
 import { Kitchen } from "./pages/Kitchen";
+import { KitchenHistory } from "./pages/KitchenHistory";
 import { Login } from "./pages/Login";
 import { Menu } from "./pages/Menu";
 import { Orders } from "./pages/Orders";
@@ -58,6 +59,7 @@ const router = createBrowserRouter([
       // Cozinha
       { path: "cozinha/pedidos", element: only(["admin", "cozinha"], <Kitchen key="pedidos" stage="pedidos" />) },
       { path: "cozinha/ordem", element: only(["admin", "cozinha"], <Kitchen key="ordem" stage="ordem" />) },
+      { path: "cozinha/historico", element: only(["admin", "cozinha"], <KitchenHistory />) },
       { path: "cozinha/entrega", element: only(["admin", "cozinha"], <Kitchen key="entrega" stage="entrega" />) },
     ],
   },

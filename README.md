@@ -84,7 +84,7 @@ celular é uma barra embaixo com um botão Menu. Cada funcionário só vê o que
 | **Mesas** | Mesas (digitar o número e ir), Pedidos (o que falta servir), Contas (fechamento) | Mesas e Pedidos: gerente, caixa, garçom · Contas: gerente, caixa |
 | **Gestão** | Produtos, Funcionários, Impressoras, Salão (quantidade de mesas) | gerente |
 | **Relatórios** | Vendas, Metas (diária e mensal), Histórico de contas | gerente |
-| **Cozinha** | Pedidos (novos) → Ordem (em preparo) → Entrega (prontos) | gerente, cozinha |
+| **Cozinha** | Pedidos (novos) → Ordem (em preparo) → Entrega (prontos), Histórico; recusar item e chamar garçom | gerente, cozinha |
 
 **Dados financeiros ficam com gerente e caixa.** A API não envia totais nem valores das comandas para
 garçom e cozinha, e só caixa e gerente fecham contas (com forma de pagamento e troco). Produtos com

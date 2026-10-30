@@ -79,6 +79,10 @@ func main() {
 	// Cancelar item lançado mexe na conta: só caixa e gerente (fica registrado quem e por quê).
 	mux.HandleFunc("POST /api/orders/{id}/items/{itemId}/cancel", s.perm("cancelar", s.cancelItem))
 
+	mux.HandleFunc("POST /api/orders/{id}/items/{itemId}/refuse", s.auth(s.refuseItem, "cozinha"))
+	mux.HandleFunc("GET /api/kitchen/history", s.auth(s.kitchenHistory, "cozinha"))
+	mux.HandleFunc("POST /api/kitchen/call", s.auth(s.callWaiter, "cozinha"))
+	mux.HandleFunc("GET /api/notices", s.auth(s.listNotices))
 	mux.HandleFunc("POST /api/orders/{id}/advances", s.auth(s.addAdvance, "caixa"))
 	mux.HandleFunc("POST /api/orders/{id}/advances/{advId}/cancel", s.auth(s.cancelAdvance, "caixa"))
 	mux.HandleFunc("POST /api/orders/{id}/cancel", s.perm("cancelar", s.cancelTable))
