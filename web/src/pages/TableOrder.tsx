@@ -1,7 +1,7 @@
 import { ArrowLeft, ArrowRightLeft, Ban, Banknote, BellRing, Check, ChevronDown, ChevronUp, Eye, HandCoins, Minus, MoreVertical, Plus, Printer, Receipt, RotateCcw, Search, Trash2, Wallet, X } from "lucide-react";
-import { useEffect, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
-import { Alert, Button, Empty, IconButton, Kbd, Loading, Sheet, Switch, Tag, cx, menuFrom, stagger, useHotkeys, useMenu, useToast, type MenuItem } from "../components/ui";
+import { Alert, Button, Empty, IconButton, Kbd, Loading, Sheet, Switch, Tabs, Tag, cx, menuFrom, stagger, useHotkeys, useMenu, useToast, type MenuItem } from "../components/ui";
 import {
   ago,
   api,
@@ -1355,11 +1355,13 @@ function AddItems({
     if (lines.length || batch.length) localStorage.setItem(draftKey, JSON.stringify(draft));
     else localStorage.removeItem(draftKey);
   }, [draft, lines.length, batch.length, draftKey]);
-  // Montar (salva cada leva com a sua observação) → conferir e editar com a mesa → confirmar e lançar.
+  // Abas: Lançar (salva cada leva com a sua observação) e Conferir (edita o que foi salvo e manda para a mesa).
   const [step, setStep] = useState<"montar" | "conferir">("montar");
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
   const [hi, setHi] = useState(0); // produto destacado pelas setas
+  const [reviewHi, setReviewHi] = useState(0); // linha destacada na conferência
+  const search = useRef<HTMLInputElement>(null);
   // Produto com complementos: abre a escolha antes de entrar na leva (key: trocando as opções de uma linha).
   const [picking, setPicking] = useState<{ productId: number; ids: number[]; key?: number } | null>(null);
   const [notesOpen, setNotesOpen] = useState<number[]>([]); // produtos com a observação aberta
@@ -1420,7 +1422,11 @@ function AddItems({
   const editLine = (key: number, patch: Partial<Line>) => {
     const next = lines.map((l) => (l.key === key ? { ...l, ...patch } : l)).filter((l) => l.qty > 0);
     setLines(() => next);
-    if (!next.length) setStep("montar"); // tirou tudo na conferência: volta a montar
+  };
+  /** Ir para Conferir leva junto o que está aberto: nada fica para trás sem querer. */
+  const openTab = (tab: "montar" | "conferir") => {
+    if (tab === "conferir") save();
+    setStep(tab);
   };
 
   async function send() {
@@ -1442,27 +1448,57 @@ function AddItems({
     }
   }
 
-  useHotkeys({
-    "ctrl+enter": () => {
-      if (picking) return picked && !missing(picked, picking.ids) && confirmPick();
-      if (step === "conferir") return count > 0 && !sending && send();
-      if (batchCount) return save();
-      if (count) setStep("conferir");
-    },
+  // Teclado do PDV. Enter: salva → confere → lança. Setas: ↑ ↓ escolhem, ← → tiram e põem. Ctrl ← → trocam de aba.
+  // Fica na janela, antes dos botões: depois de um clique o foco continua no botão, e o Enter não pode repetir o clique.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement;
+      if (el.tagName === "SELECT" || e.altKey || e.shiftKey) return;
+      const arrow = e.key === "ArrowLeft" || e.key === "ArrowRight";
+      if (e.ctrlKey || e.metaKey) {
+        if (arrow && !picking) {
+          e.preventDefault();
+          openTab(e.key === "ArrowRight" ? "conferir" : "montar");
+        }
+        return;
+      }
+      if (e.key === "Enter") {
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.repeat) return; // segurar a tecla não pode atravessar até lançar o pedido
+        if (picking) return void (picked && !missing(picked, picking.ids) && confirmPick());
+        if (step === "conferir") return void (count > 0 && !sending && send());
+        if (batchCount) return save();
+        if (count) setStep("conferir");
+        return;
+      }
+      if (picking || (el.tagName === "INPUT" && el !== search.current)) return; // na observação, as setas movem o cursor
+      const vertical = e.key === "ArrowUp" || e.key === "ArrowDown";
+      if (!arrow && !vertical) return;
+      e.preventDefault();
+      const dir = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : -1;
+      if (step === "conferir") {
+        const i = Math.min(reviewHi, lines.length - 1);
+        if (vertical) setReviewHi(Math.max(0, Math.min(lines.length - 1, i + dir)));
+        else if (lines[i]) editLine(lines[i].key, { qty: lines[i].qty + dir });
+      } else {
+        const i = Math.min(hi, visible.length - 1);
+        if (vertical) setHi(Math.max(0, Math.min(visible.length - 1, i + dir)));
+        else if (visible[i]) (dir > 0 ? choose : less)(visible[i].id);
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   });
 
-  // Busca: setas escolhem o produto, Enter soma, Esc limpa antes de fechar.
+  // A linha destacada pelas setas acompanha a rolagem.
+  useEffect(() => {
+    document.querySelector("[data-destaque]")?.scrollIntoView({ block: "nearest" });
+  }, [hi, reviewHi, step]);
+
+  // Esc na busca: limpa antes de fechar.
   function onSearchKey(e: ReactKeyboardEvent<HTMLInputElement>) {
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      setHi((h) => Math.max(0, Math.min(visible.length - 1, h + (e.key === "ArrowDown" ? 1 : -1))));
-    } else if (e.key === "Enter" && !e.ctrlKey && !e.metaKey) {
-      const p = visible[Math.min(hi, visible.length - 1)];
-      if (p) {
-        e.preventDefault();
-        choose(p.id);
-      }
-    } else if (e.key === "Escape" && query) {
+    if (e.key === "Escape" && query) {
       e.stopPropagation();
       setQuery("");
       setHi(0);
@@ -1474,10 +1510,9 @@ function AddItems({
       open
       wide
       tall
-      // Na conferência, fechar (X ou Esc) volta para a montagem em vez de sair.
-      onClose={() => (picking ? setPicking(null) : step === "conferir" ? setStep("montar") : onClose())}
+      onClose={() => (picking ? setPicking(null) : onClose())}
       kicker={`Mesa ${pad(tableNumber)}`}
-      title={picked ? picked.name : step === "conferir" ? "Conferir pedido" : "Lançar pedido"}
+      title={picked ? picked.name : "Pedido"}
       footer={
         picking && picked ? (
           <div className="flex gap-2">
@@ -1492,18 +1527,18 @@ function AddItems({
         ) : step === "conferir" ? (
           <div className="space-y-3">
             <Alert>{error}</Alert>
-            <div className="flex gap-2">
-              <Button aria-label="Adicionar mais" size="lg" variant="outline" onClick={() => setStep("montar")} className="px-4">
-                <ArrowLeft size={16} /> <span className="hidden sm:inline">Adicionar mais</span>
-              </Button>
-              <Button size="lg" className="min-w-0 flex-1 justify-between" loading={sending} onClick={send}>
-                <span>Confirmar e lançar</span>
+            <Button size="lg" className="w-full justify-between" loading={sending} disabled={!count} onClick={send}>
+              <span>{count ? "Confirmar e lançar" : "Nada para lançar"}</span>
+              {count > 0 && (
                 <span className="flex items-center gap-3">
                   {showMoney && <span className="tabular-nums">{money(total(lines))}</span>}
-                  <Kbd>Ctrl ↵</Kbd>
+                  <Kbd>↵</Kbd>
                 </span>
-              </Button>
-            </div>
+              )}
+            </Button>
+            <p className="hidden text-center text-[0.7rem] text-fg-faint md:block">
+              <Kbd>↑</Kbd> <Kbd>↓</Kbd> escolhe · <Kbd>←</Kbd> <Kbd>→</Kbd> quantidade · <Kbd>Ctrl ←</Kbd> Lançar · <Kbd>Esc</Kbd> fecha
+            </p>
           </div>
         ) : (
           <div className="space-y-3">
@@ -1515,15 +1550,15 @@ function AddItems({
                 </span>
                 <span className="flex items-center gap-3">
                   {showMoney && <span className="tabular-nums">{money(total(batch))}</span>}
-                  <Kbd>Ctrl ↵</Kbd>
+                  <Kbd>↵</Kbd>
                 </span>
               </Button>
             ) : (
-              <Button size="lg" className="w-full justify-between" disabled={!count} onClick={() => setStep("conferir")}>
+              <Button size="lg" className="w-full justify-between" disabled={!count} onClick={() => openTab("conferir")}>
                 <span>{count ? `Conferir · ${count} ${count === 1 ? "item" : "itens"}` : "Toque nos produtos"}</span>
                 <span className="flex items-center gap-3">
                   {count > 0 && showMoney && <span className="tabular-nums">{money(total(lines))}</span>}
-                  {count > 0 && <Kbd>Ctrl ↵</Kbd>}
+                  {count > 0 && <Kbd>↵</Kbd>}
                 </span>
               </Button>
             )}
@@ -1533,21 +1568,34 @@ function AddItems({
               </p>
             )}
             <p className="hidden text-center text-[0.7rem] text-fg-faint md:block">
-              Digite para buscar · <Kbd>↑</Kbd> <Kbd>↓</Kbd> escolhe · <Kbd>↵</Kbd> adiciona · <Kbd>Ctrl ↵</Kbd> salva/confere · <Kbd>Esc</Kbd> limpa/fecha
+              Digite para buscar · <Kbd>↑</Kbd> <Kbd>↓</Kbd> escolhe · <Kbd>←</Kbd> <Kbd>→</Kbd> quantidade · <Kbd>↵</Kbd> salva/confere · <Kbd>Esc</Kbd> limpa/fecha
             </p>
           </div>
         )
       }
     >
+      {!picking && (
+        <div className="sticky -top-6 z-10 -mt-2 mb-5 bg-surface-1 pt-2">
+          <Tabs
+            value={step}
+            onChange={openTab}
+            options={[
+              { value: "montar", label: "Lançar", count: batchCount || undefined },
+              { value: "conferir", label: "Conferir", count: count + batchCount || undefined },
+            ]}
+          />
+        </div>
+      )}
       {picking && picked ? (
         <OptionPicker product={picked} value={picking.ids} onChange={(ids) => setPicking({ ...picking, ids })} />
       ) : step === "conferir" ? (
-        <Review lines={lines} byId={byId} showMoney={showMoney} count={count} onEdit={editLine} onOptions={(l) => setPicking({ productId: l.productId, ids: l.options ?? [], key: l.key })} />
+        <Review lines={lines} byId={byId} showMoney={showMoney} count={count} hi={Math.min(reviewHi, lines.length - 1)} onEdit={editLine} onOptions={(l) => setPicking({ productId: l.productId, ids: l.options ?? [], key: l.key })} />
       ) : (
       <>
       <div className="flex h-12 items-center gap-3 border border-line bg-surface-2 px-3.5 transition-colors focus-within:border-accent">
         <Search size={16} className="text-fg-faint" />
         <input
+          ref={search}
           // No computador já entra digitando; no celular o teclado não sobe sozinho e a lista fica livre.
           autoFocus={matchMedia("(pointer: fine)").matches}
           value={query}
@@ -1594,6 +1642,7 @@ function AddItems({
             return (
               <li
                 key={p.id}
+                data-destaque={idx === Math.min(hi, visible.length - 1) ? "" : undefined}
                 className={cx(
                   "border-b border-l-2 border-b-line py-3.5 pr-3 pl-3 transition-colors",
                   idx === Math.min(hi, visible.length - 1) ? "border-l-accent bg-surface-2/60" : "border-l-transparent",
@@ -1709,6 +1758,7 @@ function Review({
   byId,
   showMoney,
   count,
+  hi,
   onEdit,
   onOptions,
 }: {
@@ -1716,18 +1766,20 @@ function Review({
   byId: Map<number, Product>;
   showMoney: boolean;
   count: number;
+  hi: number; // linha destacada pelas setas
   onEdit: (key: number, patch: Partial<Line>) => void;
   onOptions: (l: Line) => void;
 }) {
+  if (!lines.length) return <p className="py-10 text-center text-sm text-fg-faint">Nada salvo ainda. Adicione em Lançar.</p>;
   return (
     <>
       <p className="mb-5 text-sm text-fg-muted">Confira com a mesa. Ainda não foi enviado.</p>
       <ul className="divide-y divide-line border-y border-line">
-        {lines.map((l) => {
+        {lines.map((l, i) => {
           const p = byId.get(l.productId);
           if (!p) return null;
           return (
-            <li key={l.key} className="py-4">
+            <li key={l.key} data-destaque={i === hi ? "" : undefined} className={cx("py-4 border-l-2 pl-3", i === hi ? "border-l-accent bg-surface-2/60" : "border-l-transparent")}>
               <div className="flex items-start gap-3">
                 <div className="min-w-0 flex-1">
                   <p className="text-lg leading-snug">{p.name}</p>
