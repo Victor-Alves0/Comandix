@@ -46,14 +46,16 @@ export function Login() {
             <span className="label text-accent">Bar &amp; restaurante</span>
           </div>
           <h1 className="display entra text-[5.5rem] text-fg-subtle xl:text-[6.5rem]" style={{ "--i": 3 } as React.CSSProperties}>
-            Pedido na mão,
+            Pedido
+            <br />
+            na mão,
             <br />
             mesa <span className="font-normal text-accent">feliz</span>
             <span className="text-accent">.</span>
           </h1>
           <p className="entra mt-8 max-w-md text-sm leading-relaxed font-light text-fg-muted uppercase" style={{ "--i": 5 } as React.CSSProperties}>
-            Comandas lançadas direto do celular do garçom. Sem papel, sem erro de anotação, sem cliente esperando.{" "}
-            <strong className="font-medium text-fg">Da mesa à cozinha em um toque.</strong>
+            Salão, cozinha e caixa no mesmo sistema. Cada pedido registrado, cada venda conferida, cada fechamento sob controle.{" "}
+            <strong className="font-medium text-fg">A gestão do seu bar em um só lugar.</strong>
           </p>
         </div>
 
