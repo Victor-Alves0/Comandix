@@ -1,0 +1,20 @@
+[Desktop Entry]
+Type=Application
+Name=Comandix
+GenericName=Comandas
+Comment=Comandas e caixa para bar e restaurante
+Exec=@COMANDIX@
+Icon=comandix
+Terminal=false
+Categories=Office;Finance;
+Keywords=comanda;comandas;pdv;caixa;bar;restaurante;garçom;
+StartupNotify=false
+Actions=reiniciar;parar;
+
+[Desktop Action reiniciar]
+Name=Reiniciar o Comandix
+Exec=@COMANDIX@ reiniciar
+
+[Desktop Action parar]
+Name=Parar o Comandix
+Exec=@COMANDIX@ parar

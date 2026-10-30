@@ -11,3 +11,6 @@ api/static/*
 web/node_modules
 web/*.tsbuildinfo
 api/backups/
+
+# Instaladores gerados por ./empacotar.sh
+dist/

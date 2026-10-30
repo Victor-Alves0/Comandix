@@ -1,0 +1,198 @@
+#!/usr/bin/env bash
+# Comando do Comandix instalado: liga e desliga o servidor e abre a tela no computador.
+# Os dados (banco, backups e log) ficam em ~/.local/share/comandix/dados e sobrevivem a atualizações.
+set -u
+
+APP="${XDG_DATA_HOME:-$HOME/.local/share}/comandix"
+SERVIDOR="$APP/comandix-api"
+DADOS="$APP/dados"
+PID="$DADOS/comandix.pid"
+LOG="$DADOS/comandix.log"
+CONF="${XDG_CONFIG_HOME:-$HOME/.config}/comandix/comandix.conf"
+UNIDADE="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/comandix.service"
+EU="$(readlink -f "$0")"
+
+PORTA=8080
+# shellcheck disable=SC1090
+[ -f "$CONF" ] && . "$CONF" # comandix.conf pode trocar a porta: PORTA=8081
+URL="http://localhost:$PORTA"
+
+ajuda() {
+	cat <<EOF
+Comandix — comandas para bar e restaurante
+
+  comandix                    liga o servidor (se preciso) e abre a tela
+  comandix iniciar            só liga o servidor, em segundo plano
+  comandix parar              desliga o servidor
+  comandix reiniciar          desliga e liga de novo
+  comandix status             diz se está ligado e o endereço para os celulares
+  comandix log                mostra o registro do servidor (Ctrl+C sai)
+  comandix servidor           roda o servidor aqui no terminal (Ctrl+C desliga)
+  comandix iniciar-sozinho    liga/desliga o início junto com o computador
+  comandix desinstalar        remove o programa (os dados ficam)
+
+Dados em $DADOS
+EOF
+}
+
+ligado() {
+	[ -f "$PID" ] || return 1
+	local p
+	p="$(cat "$PID" 2>/dev/null)"
+	[ -n "$p" ] && kill -0 "$p" 2>/dev/null || return 1
+	# Depois de uma atualização o processo antigo aparece como "comandix-api (deleted)": ainda é ele.
+	local exe
+	exe="$(readlink "/proc/$p/exe" 2>/dev/null)"
+	[ "${exe% (deleted)}" = "$(readlink -f "$SERVIDOR")" ]
+}
+
+respondendo() { (exec 3<>"/dev/tcp/127.0.0.1/$PORTA") 2>/dev/null; }
+
+servico() { command -v systemctl >/dev/null && systemctl --user is-enabled comandix >/dev/null 2>&1; }
+
+# enderecos lista os IPs da rede local (Wi-Fi/cabo), sem VPN, Tailscale nem Docker.
+enderecos() {
+	ip -4 -o addr show scope global 2>/dev/null | awk -v porta="$PORTA" '
+		$2 ~ /^(lo|docker|br-|veth|virbr|tailscale|wg|tun|tap|zt)/ || $4 ~ /\/32$/ { next } # /32: ponta de VPN
+		{ sub("/.*", "", $4); print "  http://" $4 ":" porta }'
+}
+
+servidor() {
+	mkdir -p "$DADOS"
+	echo $$ >"$PID"
+	export COMANDIX_DB="$DADOS/comandix.db" COMANDIX_ADDR=":$PORTA"
+	exec "$SERVIDOR"
+}
+
+iniciar() {
+	if ligado; then return 0; fi
+	if respondendo; then
+		echo "A porta $PORTA já está em uso por outro programa. Troque em $CONF (PORTA=8081)." >&2
+		return 1
+	fi
+	if servico; then
+		systemctl --user start comandix
+	else
+		mkdir -p "$DADOS"
+		# Log grande demais vira .1 (fica o último).
+		[ -f "$LOG" ] && [ "$(stat -c %s "$LOG")" -gt 5000000 ] && mv -f "$LOG" "$LOG.1"
+		setsid "$EU" servidor >>"$LOG" 2>&1 </dev/null &
+	fi
+	for _ in $(seq 50); do
+		ligado && respondendo && return 0
+		sleep 0.2
+	done
+	echo "O Comandix não ligou. Veja o registro: comandix log" >&2
+	tail -n 5 "$LOG" >&2 2>/dev/null
+	return 1
+}
+
+parar() {
+	if servico && systemctl --user is-active comandix >/dev/null 2>&1; then
+		systemctl --user stop comandix
+	elif ligado; then
+		kill "$(cat "$PID")"
+		for _ in $(seq 50); do ligado || break; sleep 0.1; done
+	fi
+	rm -f "$PID"
+}
+
+# abrir mostra a tela numa janela própria quando há Chrome/Chromium/Edge/Brave; senão no navegador padrão.
+abrir() {
+	local b
+	for b in google-chrome google-chrome-stable chromium chromium-browser microsoft-edge brave-browser; do
+		if command -v "$b" >/dev/null; then
+			setsid "$b" --app="$URL" >/dev/null 2>&1 </dev/null &
+			return
+		fi
+	done
+	setsid xdg-open "$URL" >/dev/null 2>&1 </dev/null &
+}
+
+status() {
+	if ligado; then
+		echo "Comandix ligado em $URL"
+		echo "Nos celulares (mesmo Wi-Fi):"
+		enderecos
+	elif respondendo; then
+		echo "Comandix desligado, e a porta $PORTA está em uso por outro programa."
+	else
+		echo "Comandix desligado. Para ligar: comandix iniciar"
+	fi
+	if servico; then echo "Inicia sozinho com o computador: sim"; else echo "Inicia sozinho com o computador: não"; fi
+}
+
+iniciar_sozinho() {
+	if ! command -v systemctl >/dev/null; then
+		echo "Este Linux não tem systemd; coloque \"comandix iniciar\" nos aplicativos de inicialização da sessão." >&2
+		return 1
+	fi
+	case "${1:-}" in
+	ligar)
+		parar # se estava ligado à mão, passa a ser ligado pelo sistema
+		mkdir -p "$(dirname "$UNIDADE")"
+		cat >"$UNIDADE" <<EOF
+[Unit]
+Description=Comandix (comandas)
+After=network-online.target
+
+[Service]
+ExecStart=$EU servidor
+Restart=always
+RestartSec=5
+StandardOutput=append:$LOG
+StandardError=append:$LOG
+
+[Install]
+WantedBy=default.target
+EOF
+		systemctl --user daemon-reload
+		systemctl --user enable --now comandix
+		echo "Pronto: o Comandix liga sozinho quando este usuário entrar no computador (e volta se cair)."
+		;;
+	desligar)
+		if [ -f "$UNIDADE" ]; then
+			systemctl --user disable --now comandix 2>/dev/null
+			rm -f "$UNIDADE"
+			systemctl --user daemon-reload
+		fi
+		echo "Pronto: o Comandix não liga mais sozinho. Para usar: comandix"
+		;;
+	*)
+		if servico; then echo "Inicia sozinho: sim (para desligar: comandix iniciar-sozinho desligar)"
+		else echo "Inicia sozinho: não (para ligar: comandix iniciar-sozinho ligar)"; fi
+		;;
+	esac
+}
+
+desinstalar() {
+	iniciar_sozinho desligar >/dev/null 2>&1
+	parar
+	local d="${XDG_DATA_HOME:-$HOME/.local/share}"
+	rm -f "$SERVIDOR" "$APP/VERSAO" "$d/applications/comandix.desktop" \
+		"$d/icons/hicolor/scalable/apps/comandix.svg" "$d/icons/hicolor/512x512/apps/comandix.png"
+	command -v update-desktop-database >/dev/null && update-desktop-database -q "$d/applications" 2>/dev/null
+	echo "Comandix removido. Os dados continuam em $DADOS (apague a pasta se não precisar mais)."
+	rm -f "$EU"
+}
+
+if [ ! -x "$SERVIDOR" ] && [ "${1:-}" != desinstalar ]; then
+	echo "O Comandix não está instalado em $APP. Rode o instalador de novo." >&2
+	exit 1
+fi
+
+case "${1:-}" in
+"" | abrir) iniciar && abrir ;;
+iniciar) iniciar && status ;;
+parar) parar && echo "Comandix desligado." ;;
+reiniciar) parar && iniciar && status ;;
+status) status ;;
+ligado) ligado ;; # para o instalador: sai com 0 se está ligado
+log) tail -n 50 -f "$LOG" ;;
+servidor) servidor ;;
+iniciar-sozinho) iniciar_sozinho "${2:-}" ;;
+desinstalar) desinstalar ;;
+versao | --version) cat "$APP/VERSAO" 2>/dev/null || echo "?" ;;
+-h | --help | ajuda) ajuda ;;
+*) ajuda >&2; exit 2 ;;
+esac

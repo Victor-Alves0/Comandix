@@ -18,11 +18,35 @@ cd web && npm install && cd ..
 ./build.sh      # gera api/comandix-api com o site embutido (./build.sh windows gera também o .exe)
 ```
 
-Para usar de verdade, rode só o executável gerado:
+### Instalar no computador do restaurante (Linux)
 
 ```bash
-cd api && ./comandix-api     # abre em http://localhost:8080
+./empacotar.sh     # gera dist/Comandix-instalar-linux-amd64.run (e -arm64, para Raspberry Pi)
 ```
+
+Leve o `.run` para o outro computador (pendrive, Drive…) e rode, sem sudo:
+
+```bash
+sh Comandix-instalar-linux-amd64.run
+```
+
+Ele instala para o usuário atual e não precisa de internet nem de Go/Node:
+
+- **Comandix** no menu de aplicativos: liga o servidor e abre a tela numa janela própria (Chrome/Chromium,
+  ou o navegador padrão). Com o botão direito no atalho: Reiniciar e Parar.
+- Comando `comandix` no terminal: `comandix iniciar | parar | reiniciar | status | log | servidor | ajuda`.
+  O `status` mostra o endereço para os celulares.
+- Os dados (banco, backups automáticos e log) ficam em `~/.local/share/comandix/dados`. Rodar um
+  instalador mais novo atualiza o programa e mantém os dados, e se estiver ligado ele volta ligado.
+- Ligar junto com o computador é opcional e começa desligado: `comandix iniciar-sozinho ligar`
+  (ou `desligar`). Usa o systemd do usuário, liga quando ele entra na sessão e volta se o programa cair.
+- Outra porta: `PORTA=8081` em `~/.config/comandix/comandix.conf`.
+- `comandix desinstalar` remove o programa e o atalho; os dados ficam.
+
+Se o firewall estiver ativo, os celulares só acessam depois de liberar a porta 8080. O instalador
+avisa e mostra o comando, mas não mexe no firewall.
+
+Para testar o executável direto, sem instalar: `cd api && ./comandix-api` (abre em http://localhost:8080).
 
 Na primeira execução o banco é criado com 100 mesas, um cardápio de exemplo e o login **admin / admin123**
 (troque a senha na tela Equipe).
