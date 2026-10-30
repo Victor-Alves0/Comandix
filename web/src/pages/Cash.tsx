@@ -137,7 +137,7 @@ export function Cash() {
         kicker="Mesas"
         title="Caixa"
         action={
-          <Button size="lg" onClick={() => setClosing(true)}>
+          <Button aria-label="Fechar caixa" size="lg" onClick={() => setClosing(true)}>
             <LockKeyhole size={16} /> <span className="hidden sm:inline">Fechar caixa</span>
           </Button>
         }

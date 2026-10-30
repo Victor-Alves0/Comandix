@@ -402,7 +402,7 @@ export function TableOrder() {
                       </div>
                     )}
                     {showMoney && live.length > 0 && (
-                      <Button size="lg" variant="outline" onClick={() => setReceiving(true)} className="w-12 px-0 sm:w-auto sm:px-4">
+                      <Button aria-label="Receber" size="lg" variant="outline" onClick={() => setReceiving(true)} className="w-12 px-0 sm:w-auto sm:px-4">
                         <Wallet size={16} /> <span className="hidden sm:inline">Receber</span> <Kbd>R</Kbd>
                       </Button>
                     )}
@@ -1223,7 +1223,7 @@ function AddItems({
           <div className="space-y-3">
             <Alert>{error}</Alert>
             <div className="flex gap-2">
-              <Button size="lg" variant="outline" onClick={() => setStep("montar")} className="px-4">
+              <Button aria-label="Voltar e editar" size="lg" variant="outline" onClick={() => setStep("montar")} className="px-4">
                 <ArrowLeft size={16} /> <span className="hidden sm:inline">Voltar e editar</span>
               </Button>
               <Button size="lg" className="min-w-0 flex-1 justify-between" loading={sending} onClick={send}>

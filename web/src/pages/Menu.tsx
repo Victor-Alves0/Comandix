@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Check, Pencil, Plus, Printer as PrinterIcon, Search, Tags, Trash2, UtensilsCrossed, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Pencil, Settings, Plus, Printer as PrinterIcon, Search, Tags, Trash2, UtensilsCrossed, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Combobox } from "../components/Combobox";
 import { GroupsEditor, fromEdit, priceLabel, toEdit, type EditGroup } from "../components/Options";
@@ -91,10 +91,10 @@ export function Menu() {
         action={
           isAdmin && (
             <div className="flex gap-2">
-              <Button variant="outline" onClick={() => setManaging(true)} className="px-4 sm:px-5">
+              <Button variant="outline" onClick={() => setManaging(true)} className="px-4 sm:px-5" aria-label="Categorias">
                 <Tags size={15} /> <span className="hidden sm:inline">Categorias</span>
               </Button>
-              <Button onClick={() => edit()} className="px-4 sm:px-5">
+              <Button onClick={() => edit()} className="px-4 sm:px-5" aria-label="Novo produto">
                 <Plus size={15} /> <span className="hidden sm:inline">Novo produto</span>
               </Button>
             </div>
@@ -259,17 +259,18 @@ export function Menu() {
         )}
       </Sheet>
 
-      {managing && <CategoriesSheet cats={cats} onClose={() => setManaging(false)} onChanged={load} />}
+      {managing && <CategoriesSheet cats={cats} printers={printers.filter((pr) => pr.print_orders)} onClose={() => setManaging(false)} onChanged={load} />}
     </>
   );
 }
 
 /** Categorias do cardápio: criar, renomear, ordenar (é a ordem das abas do garçom) e excluir movendo os produtos. */
-function CategoriesSheet({ cats, onClose, onChanged }: { cats: Category[]; onClose: () => void; onChanged: () => void }) {
+function CategoriesSheet({ cats, printers, onClose, onChanged }: { cats: Category[]; printers: Printer[]; onClose: () => void; onChanged: () => void }) {
   const toast = useToast();
   const [names, setNames] = useState<Record<number, string>>({});
   const [added, setAdded] = useState("");
   const [removing, setRemoving] = useState<{ cat: Category; to: number } | null>(null);
+  const [tuning, setTuning] = useState<number | null>(null); // categoria com os ajustes em massa abertos
   const [error, setError] = useState("");
 
   async function run(fn: () => Promise<unknown>, ok?: string) {
@@ -323,18 +324,31 @@ function CategoriesSheet({ cats, onClose, onChanged }: { cats: Category[]; onClo
                 className="h-10 min-w-0 flex-1 border-b border-transparent bg-transparent px-1 outline-none hover:border-line focus:border-accent"
               />
               <span className="shrink-0 text-xs text-fg-faint tabular-nums">
-                {c.products} {c.products === 1 ? "produto" : "produtos"}
+                {c.products}
+                <span className="hidden sm:inline"> {c.products === 1 ? "produto" : "produtos"}</span>
               </span>
               <IconButton
+                label={`Ajustes de ${c.name}`}
+                onClick={() => (setRemoving(null), setTuning(tuning === c.id ? null : c.id))}
+                disabled={!c.products}
+                aria-expanded={tuning === c.id}
+                className={cx("size-9 border-transparent disabled:opacity-20", tuning === c.id ? "text-accent" : "hover:text-accent")}
+              >
+                <Settings size={14} />
+              </IconButton>
+              <IconButton
                 label={`Excluir ${c.name}`}
-                onClick={() =>
-                  c.products ? setRemoving({ cat: c, to: cats.find((x) => x.id !== c.id)?.id ?? 0 }) : run(() => api(`/categories/${c.id}`, { method: "DELETE" }), `${c.name} excluída`)
-                }
+                onClick={() => {
+                  setTuning(null);
+                  if (c.products) setRemoving({ cat: c, to: cats.find((x) => x.id !== c.id)?.id ?? 0 });
+                  else run(() => api(`/categories/${c.id}`, { method: "DELETE" }), `${c.name} excluída`);
+                }}
                 className="size-9 border-transparent hover:text-accent"
               >
                 <Trash2 size={14} />
               </IconButton>
             </div>
+            {tuning === c.id && <CategoryTools cat={c} printers={printers} onDone={(msg) => run(async () => {}, msg)} onError={setError} />}
             {/* Categoria com produtos: escolhe para onde eles vão antes de excluir. */}
             {removing?.cat.id === c.id && (
               <div className="mt-2 border-l-2 border-accent bg-accent/10 p-3 text-sm">
@@ -389,5 +403,81 @@ function CategoriesSheet({ cats, onClose, onChanged }: { cats: Category[]; onClo
         </Button>
       </form>
     </Sheet>
+  );
+}
+
+/** Ajustes em massa: valem para todos os produtos da categoria de uma vez. */
+function CategoryTools({ cat, printers, onDone, onError }: { cat: Category; printers: Printer[]; onDone: (msg: string) => void; onError: (msg: string) => void }) {
+  const [chosen, setChosen] = useState<number[]>([]);
+  const [busy, setBusy] = useState(false);
+  const apply = async (body: object, what: string) => {
+    setBusy(true);
+    try {
+      const r = await api<{ products: number }>(`/categories/${cat.id}/apply`, { method: "PUT", body });
+      onDone(`${what} · ${r.products} ${r.products === 1 ? "produto" : "produtos"} de ${cat.name}`);
+    } catch (e) {
+      onError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const row = "flex flex-wrap items-center gap-2";
+  const btn = "h-9 border border-line px-3 text-sm transition-colors hover:border-accent hover:text-accent disabled:opacity-40";
+
+  return (
+    <div className="mt-2 space-y-4 border-l-2 border-accent bg-surface-2/60 p-3 text-sm">
+      <p className="text-xs text-fg-faint">Vale para todos os produtos de {cat.name}.</p>
+      <div>
+        <p className="label mb-2 text-[0.58rem] text-fg-faint">Cardápio</p>
+        <div className={row}>
+          <button type="button" disabled={busy} onClick={() => apply({ active: true }, "Ativados")} className={btn}>
+            Ativar todos
+          </button>
+          <button type="button" disabled={busy} onClick={() => apply({ active: false }, "Desativados")} className={btn}>
+            Desativar todos
+          </button>
+        </div>
+      </div>
+      <div>
+        <p className="label mb-2 text-[0.58rem] text-fg-faint">Preparo</p>
+        <div className={row}>
+          <button type="button" disabled={busy} onClick={() => apply({ kitchen: true }, "Vão para a cozinha")} className={btn}>
+            Cozinha
+          </button>
+          <button type="button" disabled={busy} onClick={() => apply({ kitchen: false }, "Saem pelo bar")} className={btn}>
+            Bar
+          </button>
+        </div>
+      </div>
+      <div>
+        <p className="label mb-2 text-[0.58rem] text-fg-faint">Saem nas impressoras</p>
+        {printers.length === 0 ? (
+          <p className="text-xs text-fg-faint">Nenhuma impressora de pedidos cadastrada.</p>
+        ) : (
+          <>
+            <div className={row}>
+              {printers.map((pr) => {
+                const on = chosen.includes(pr.id);
+                return (
+                  <button
+                    key={pr.id}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => setChosen(on ? chosen.filter((x) => x !== pr.id) : [...chosen, pr.id])}
+                    className={cx("flex h-9 items-center gap-2 border px-3 transition-colors", on ? "border-accent bg-accent/10" : "border-line text-fg-muted hover:border-line-strong")}
+                  >
+                    {on ? <Check size={13} className="text-accent" /> : <PrinterIcon size={13} />} {pr.name}
+                  </button>
+                );
+              })}
+            </div>
+            <Button className="mt-3 h-10 px-4" disabled={busy} onClick={() => apply({ printer_ids: chosen }, chosen.length ? "Impressoras definidas" : "Sem impressora")}>
+              Aplicar a todos
+            </Button>
+            <p className="mt-1.5 text-xs text-fg-faint">Substitui as impressoras de cada produto.</p>
+          </>
+        )}
+      </div>
+    </div>
   );
 }

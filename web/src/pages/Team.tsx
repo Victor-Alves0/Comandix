@@ -79,7 +79,7 @@ export function Team() {
         kicker={`${team.filter((t) => t.active).length} ativos`}
         title="Equipe"
         action={
-          <Button onClick={() => edit()}>
+          <Button aria-label="Novo funcionário" onClick={() => edit()}>
             <Plus size={15} /> <span className="hidden sm:inline">Novo funcionário</span>
           </Button>
         }

@@ -20,9 +20,82 @@ import (
 // Texto em página de código 850 (latin-1 com acentos do português), selecionada com ESC t 2.
 
 type ticket struct {
-	buf  bytes.Buffer
-	cols int
-	enc  *encoding.Encoder
+	buf   bytes.Buffer
+	cols  int
+	enc   *encoding.Encoder
+	style string // destaque, compacto ou grande
+}
+
+// Estilos que o gerente escolhe por impressora. "padrao" é o de sempre: pedidos e comprovante
+// em Destaque, conferência em Compacto; os outros valem para todos os cupons da impressora.
+var printStyles = []string{"padrao", "destaque", "compacto", "grande"}
+
+// styled abre o cupom no estilo da impressora; def é o que "padrao" usa neste tipo de cupom.
+func styled(p Printer, def string) *ticket {
+	t := newTicket(p.Paper)
+	t.style = p.Style
+	if t.style == "" || t.style == "padrao" {
+		t.style = def
+	}
+	return t
+}
+
+// header: título, mesa e linhas de apoio, conforme o estilo.
+func (t *ticket) header(title string, table int, sub ...string) *ticket {
+	mesa := fmt.Sprintf("MESA %02d", table)
+	switch t.style {
+	case "compacto":
+		t.align(false).size(1).bold(true).pair(mesa, title).bold(false).size(0)
+		for _, l := range sub {
+			t.line(l)
+		}
+		return t.rule()
+	case "grande":
+		t.align(true).size(1).bold(true).line(title).size(3).line(mesa).size(0).bold(false)
+		t.size(1)
+		for _, l := range sub {
+			t.line(l)
+		}
+		return t.size(0).align(false).ruleOf('=')
+	}
+	t.align(false).reverse(true).bold(true).line(padRight(" "+title, t.cols)).reverse(false)
+	t.align(true).size(3).line(mesa).size(0).bold(false)
+	for i, l := range sub {
+		if i == 0 {
+			t.size(1).bold(true).line(l).bold(false).size(0) // data e hora para ler de longe
+		} else {
+			t.line(l)
+		}
+	}
+	return t.align(false).ruleOf('=')
+}
+
+// emphasis escreve o texto principal de um item no tamanho do estilo (grande ocupa o dobro da largura).
+func (t *ticket) emphasis(s, indent string) *ticket {
+	size, width, bold := 1, t.cols, false
+	switch t.style {
+	case "compacto":
+		size, bold = 0, true
+	case "grande":
+		size, width = 2, t.cols/2
+	}
+	t.size(size).bold(bold)
+	for _, l := range wrap(s, width, indent) {
+		t.line(l)
+	}
+	return t.bold(false).size(0)
+}
+
+// detail: complementos e observação embaixo do item (compacto em letra normal).
+func (t *ticket) detail(s string, bold bool) *ticket {
+	if t.style != "compacto" {
+		t.size(1)
+	}
+	t.bold(bold)
+	for _, l := range wrap(s, t.cols-2, "    ") {
+		t.line("  " + l)
+	}
+	return t.bold(false).size(0)
 }
 
 func newTicket(paper int) *ticket {
@@ -151,42 +224,27 @@ func itemLabel(name, options string) string {
 
 func now() string { return time.Now().Format("02/01/2006 15:04") }
 
-// orderTicket é a via de produção, no estilo "Destaque" escolhido pelo bar: faixa preta com a área,
-// mesa gigante, data e hora para ler de longe, itens em caixa-alta e a OBS em negrito logo abaixo.
+// orderTicket é a via de produção. No Destaque (o padrão): faixa preta com a área, mesa gigante,
+// data e hora para ler de longe, itens em caixa-alta e a OBS em negrito logo abaixo.
 // Sem linha de total: o bar preferiu o cupom terminando no último item.
-func orderTicket(paper int, area string, table int, orderID int64, waiter string, items []ticketItem) []byte {
-	t := newTicket(paper)
-	t.align(false).reverse(true).bold(true)
-	t.line(padRight(" "+strings.ToUpper(area), t.cols))
-	t.reverse(false)
-	t.align(true).size(3).line(fmt.Sprintf("MESA %02d", table)).size(0).bold(false)
-	t.size(1).bold(true).line(time.Now().Format("02/01/2006  15:04")).bold(false).size(0)
-	t.line(fmt.Sprintf("%s  ·  Comanda #%d", waiter, orderID))
-	t.align(false).ruleOf('=')
+func orderTicket(p Printer, area string, table int, orderID int64, waiter string, items []ticketItem) []byte {
+	t := styled(p, "destaque")
+	t.header(strings.ToUpper(area), table, time.Now().Format("02/01/2006  15:04"), fmt.Sprintf("%s  ·  Comanda #%d", waiter, orderID))
+	t.items(items)
+	return t.cut()
+}
+
+func (t *ticket) items(items []ticketItem) {
 	for _, it := range items {
-		// Item em altura dupla, sem negrito: a OBS (em negrito) é o que mais salta aos olhos.
-		t.size(1)
-		for _, l := range wrap(fmt.Sprintf("%d %s", it.Quantity, strings.ToUpper(it.Name)), t.cols, "  ") {
-			t.line(l)
-		}
-		t.size(0)
+		t.emphasis(fmt.Sprintf("%d %s", it.Quantity, strings.ToUpper(it.Name)), "  ")
 		if it.Options != "" {
-			t.size(1)
-			for _, l := range wrap("> "+strings.ToUpper(it.Options), t.cols-2, "    ") {
-				t.line("  " + l)
-			}
-			t.size(0)
+			t.detail("> "+strings.ToUpper(it.Options), false)
 		}
 		if it.Notes != "" {
-			t.size(1).bold(true)
-			for _, l := range wrap("OBS: "+strings.ToUpper(it.Notes), t.cols-2, "     ") {
-				t.line("  " + l)
-			}
-			t.bold(false).size(0)
+			t.detail("OBS: "+strings.ToUpper(it.Notes), true)
 		}
 		t.rule()
 	}
-	return t.cut()
 }
 
 func padRight(s string, width int) string {
@@ -199,10 +257,9 @@ func padRight(s string, width int) string {
 // conferenceTicket é a conta pedida que vai à mesa para o cliente conferir itens, quantidades, valores e o total.
 // Estilo "Compacto": mesa e título na mesma linha em letra alta, depois a organização da conferência
 // do caixa (atendentes, tempo de mesa, item em cima e "qtd x preço = total" alinhado embaixo).
-func conferenceTicket(paper int, o *Order) []byte {
-	t := newTicket(paper)
-	t.align(false).size(1).bold(true).pair(fmt.Sprintf("MESA %02d", o.TableNumber), "CONFERÊNCIA").bold(false).size(0)
-	t.pair(time.Now().Format("02/01/2006 15:04"), fmt.Sprintf("#%d", o.ID))
+func conferenceTicket(p Printer, o *Order) []byte {
+	t := styled(p, "compacto")
+	t.header("CONFERÊNCIA", o.TableNumber, fmt.Sprintf("%s  ·  #%d", time.Now().Format("02/01/2006 15:04"), o.ID))
 	var names []string
 	for _, it := range o.Items {
 		if it.Quantity > it.CanceledQty && !contains(names, it.CreatedBy) {
@@ -272,11 +329,11 @@ func conferenceTicket(paper int, o *Order) []byte {
 }
 
 // receiptTicket é o comprovante de conta fechada, com as formas de pagamento e o troco.
-func receiptTicket(paper int, o *Order, opt billOpts, cashLast int) []byte {
-	t := newTicket(paper)
-	title, when := " CONTA FECHADA", time.Now()
+func receiptTicket(p Printer, o *Order, opt billOpts, cashLast int) []byte {
+	t := styled(p, "destaque")
+	title, when := "CONTA FECHADA", time.Now()
 	if opt.copy {
-		title = " CONTA FECHADA · 2ª VIA"
+		title = "CONTA FECHADA · 2ª VIA"
 		if o.ClosedAt != nil {
 			when = parseDB(*o.ClosedAt)
 		}
@@ -287,10 +344,7 @@ func receiptTicket(paper int, o *Order, opt billOpts, cashLast int) []byte {
 		}
 		opt.change = max(0, paid-*o.TotalCents)
 	}
-	t.align(false).reverse(true).bold(true).line(padRight(title, t.cols)).reverse(false)
-	t.align(true).size(3).line(fmt.Sprintf("MESA %02d", o.TableNumber)).size(0).bold(false)
-	t.line(when.Format("02/01/2006  15:04")).line(fmt.Sprintf("%s  ·  Comanda #%d", o.WaiterName, o.ID))
-	t.align(false).ruleOf('=')
+	t.header(title, o.TableNumber, when.Format("02/01/2006  15:04"), fmt.Sprintf("%s  ·  Comanda #%d", o.WaiterName, o.ID))
 	for _, it := range o.Items {
 		q := it.Quantity - it.CanceledQty
 		if q <= 0 || it.UnitPriceCents == nil {
@@ -352,17 +406,10 @@ func parseDB(s string) time.Time {
 }
 
 // cancelTicket avisa a área de produção que um item lançado foi cancelado.
-func cancelTicket(paper int, area string, table int, by string, qty int, name, reason string) []byte {
-	t := newTicket(paper)
-	t.align(false).reverse(true).bold(true).line(padRight(" CANCELAMENTO · "+strings.ToUpper(area), t.cols)).reverse(false)
-	t.align(true).size(3).line(fmt.Sprintf("MESA %02d", table)).size(0).bold(false)
-	t.line(time.Now().Format("02/01/2006  15:04")).line("Cancelado por " + by)
-	t.align(false).ruleOf('=')
-	t.size(1).bold(true)
-	for _, l := range wrap(fmt.Sprintf("NÃO FAZER: %d %s", qty, strings.ToUpper(name)), t.cols, "  ") {
-		t.line(l)
-	}
-	t.bold(false).size(0)
+func cancelTicket(p Printer, table int, by string, qty int, name, reason string) []byte {
+	t := styled(p, "destaque")
+	t.header("CANCELAMENTO · "+strings.ToUpper(p.Name), table, time.Now().Format("02/01/2006  15:04"), "Cancelado por "+by)
+	t.emphasis(fmt.Sprintf("NÃO FAZER: %d %s", qty, strings.ToUpper(name)), "  ")
 	if reason != "" {
 		t.line("  Motivo: " + reason)
 	}
@@ -370,12 +417,15 @@ func cancelTicket(paper int, area string, table int, by string, qty int, name, r
 	return t.cut()
 }
 
+// testTicket imprime um pedido de exemplo no estilo da impressora, para ver como vai sair.
 func testTicket(p Printer) []byte {
-	t := newTicket(p.Paper)
-	t.align(true).bold(true).line("COMANDIX").bold(false)
-	t.size(2).line("TESTE").size(0)
-	t.line(p.Name).line(printerAddr(p.Address)).line(fmt.Sprintf("Papel %d mm · %d colunas", p.Paper, t.cols))
-	t.rule().line("Acentuação: ÁÉÍÓÚ ÂÊÔ ÃÕ Ç àéíóú").line(now())
+	t := styled(p, "destaque")
+	t.header("TESTE · "+strings.ToUpper(p.Name), 7, now(), fmt.Sprintf("%s · papel %d mm", printerAddr(p.Address), p.Paper))
+	t.items([]ticketItem{
+		{Quantity: 2, Name: "Hambúrguer da Casa", Notes: "sem cebola"},
+		{Quantity: 1, Name: "Suco", Options: "Morango, Leite condensado"},
+	})
+	t.align(true).line("Acentuação: ÁÉÍÓÚ ÂÊÔ ÃÕ Ç àéíóú")
 	return t.cut()
 }
 
@@ -417,7 +467,7 @@ func (s *Server) printOrderItems(orderID int64, itemIDs []int64, u User, copy bo
 		args[i] = id
 	}
 	rows, err := s.db.Query(`
-		SELECT p.id, p.name, p.address, p.paper, i.quantity - i.canceled_qty, i.product_name, i.options, i.notes, e.name
+		SELECT p.id, p.name, p.address, p.paper, p.style, i.quantity - i.canceled_qty, i.product_name, i.options, i.notes, e.name
 		FROM order_items i
 		JOIN employees e ON e.id = i.created_by
 		JOIN product_printers pp ON pp.product_id = i.product_id
@@ -437,7 +487,7 @@ func (s *Server) printOrderItems(orderID int64, itemIDs []int64, u User, copy bo
 		var p Printer
 		var it ticketItem
 		var waiter string
-		rows.Scan(&p.ID, &p.Name, &p.Address, &p.Paper, &it.Quantity, &it.Name, &it.Options, &it.Notes, &waiter)
+		rows.Scan(&p.ID, &p.Name, &p.Address, &p.Paper, &p.Style, &it.Quantity, &it.Name, &it.Options, &it.Notes, &waiter)
 		g := byPrinter[p.ID]
 		if g == nil {
 			if !copy {
@@ -464,7 +514,7 @@ func (s *Server) printOrderItems(orderID int64, itemIDs []int64, u User, copy bo
 		}
 		jobs = append(jobs, job{
 			printer: g.printer, kind: "pedido", orderID: &orderID, table: &table, summary: summary,
-			payload: orderTicket(g.printer.Paper, area, table, orderID, g.waiter, g.items),
+			payload: orderTicket(g.printer, area, table, orderID, g.waiter, g.items),
 		})
 	}
 	return s.dispatch(jobs, u.ID)
@@ -501,9 +551,9 @@ func (s *Server) printBill(orderID int64, opt billOpts, u User) []PrintResult {
 	for _, p := range printers {
 		var payload []byte
 		if opt.closed {
-			payload = receiptTicket(p.Paper, o, opt, cashLast)
+			payload = receiptTicket(p, o, opt, cashLast)
 		} else {
-			payload = conferenceTicket(p.Paper, o)
+			payload = conferenceTicket(p, o)
 		}
 		jobs = append(jobs, job{printer: p, kind: "conta", orderID: &orderID, table: &o.TableNumber, summary: brl(*o.TotalCents), payload: payload})
 	}
@@ -555,7 +605,7 @@ func (s *Server) printCancel(orderID, itemID int64, qty int, reason string, u Us
 	s.db.QueryRow(`SELECT o.table_number, i.product_name, i.options FROM order_items i JOIN orders o ON o.id = i.order_id WHERE i.id = ?`, itemID).Scan(&table, &name, &options)
 	name = itemLabel(name, options)
 	rows, err := s.db.Query(`
-		SELECT p.id, p.name, p.address, p.paper FROM order_items i
+		SELECT p.id, p.name, p.address, p.paper, p.style FROM order_items i
 		JOIN product_printers pp ON pp.product_id = i.product_id
 		JOIN printers p ON p.id = pp.printer_id AND p.active = 1 AND p.print_orders = 1
 		WHERE i.id = ?`, itemID)
@@ -565,9 +615,9 @@ func (s *Server) printCancel(orderID, itemID int64, qty int, reason string, u Us
 	var jobs []job
 	for rows.Next() {
 		var p Printer
-		rows.Scan(&p.ID, &p.Name, &p.Address, &p.Paper)
+		rows.Scan(&p.ID, &p.Name, &p.Address, &p.Paper, &p.Style)
 		jobs = append(jobs, job{printer: p, kind: "pedido", orderID: &orderID, table: &table,
-			summary: fmt.Sprintf("Cancelamento: %d %s", qty, name), payload: cancelTicket(p.Paper, p.Name, table, u.Name, qty, name, reason)})
+			summary: fmt.Sprintf("Cancelamento: %d %s", qty, name), payload: cancelTicket(p, table, u.Name, qty, name, reason)})
 	}
 	rows.Close()
 	return s.dispatch(jobs, u.ID)
@@ -580,6 +630,7 @@ type Printer struct {
 	Name        string  `json:"name"`
 	Address     string  `json:"address"`
 	Paper       int     `json:"paper"`
+	Style       string  `json:"style"` // aparência dos cupons (printStyles)
 	PrintOrders bool    `json:"print_orders"`
 	PrintBills  bool    `json:"print_bills"`
 	Active      bool    `json:"active"`
@@ -590,7 +641,7 @@ type Printer struct {
 }
 
 func (s *Server) queryPrinters(where string) ([]Printer, error) {
-	rows, err := s.db.Query(`SELECT id, name, address, paper, print_orders, print_bills, active FROM printers ` + where + ` ORDER BY name`)
+	rows, err := s.db.Query(`SELECT id, name, address, paper, style, print_orders, print_bills, active FROM printers ` + where + ` ORDER BY name`)
 	if err != nil {
 		return nil, err
 	}
@@ -598,7 +649,7 @@ func (s *Server) queryPrinters(where string) ([]Printer, error) {
 	list := []Printer{}
 	for rows.Next() {
 		var p Printer
-		rows.Scan(&p.ID, &p.Name, &p.Address, &p.Paper, &p.PrintOrders, &p.PrintBills, &p.Active)
+		rows.Scan(&p.ID, &p.Name, &p.Address, &p.Paper, &p.Style, &p.PrintOrders, &p.PrintBills, &p.Active)
 		p.ProductIDs = []int64{}
 		list = append(list, p)
 	}
@@ -649,6 +700,9 @@ func (s *Server) listPrinters(w http.ResponseWriter, r *http.Request) {
 func (p *Printer) validate() string {
 	p.Name = strings.TrimSpace(p.Name)
 	p.Address = strings.TrimSpace(p.Address)
+	if !contains(printStyles, p.Style) {
+		p.Style = "padrao"
+	}
 	if p.Paper == 0 {
 		p.Paper = 80
 	}
@@ -686,8 +740,8 @@ func (s *Server) savePrinter(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback()
 	status := http.StatusOK
 	if r.Method == http.MethodPost {
-		res, err := tx.Exec(`INSERT INTO printers (name, address, paper, print_orders, print_bills) VALUES (?, ?, ?, ?, ?)`,
-			p.Name, p.Address, p.Paper, p.PrintOrders, p.PrintBills)
+		res, err := tx.Exec(`INSERT INTO printers (name, address, paper, style, print_orders, print_bills) VALUES (?, ?, ?, ?, ?, ?)`,
+			p.Name, p.Address, p.Paper, p.Style, p.PrintOrders, p.PrintBills)
 		if err != nil {
 			serverErr(w, err)
 			return
@@ -700,8 +754,8 @@ func (s *Server) savePrinter(w http.ResponseWriter, r *http.Request) {
 		if p.ID, ok = pathID(w, r, "id"); !ok {
 			return
 		}
-		if _, err := tx.Exec(`UPDATE printers SET name = ?, address = ?, paper = ?, print_orders = ?, print_bills = ?, active = ? WHERE id = ?`,
-			p.Name, p.Address, p.Paper, p.PrintOrders, p.PrintBills, p.Active, p.ID); err != nil {
+		if _, err := tx.Exec(`UPDATE printers SET name = ?, address = ?, paper = ?, style = ?, print_orders = ?, print_bills = ?, active = ? WHERE id = ?`,
+			p.Name, p.Address, p.Paper, p.Style, p.PrintOrders, p.PrintBills, p.Active, p.ID); err != nil {
 			serverErr(w, err)
 			return
 		}
@@ -721,8 +775,8 @@ func (s *Server) savePrinter(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) getPrinter(id int64) (Printer, error) {
 	var p Printer
-	err := s.db.QueryRow(`SELECT id, name, address, paper, print_orders, print_bills, active FROM printers WHERE id = ?`, id).
-		Scan(&p.ID, &p.Name, &p.Address, &p.Paper, &p.PrintOrders, &p.PrintBills, &p.Active)
+	err := s.db.QueryRow(`SELECT id, name, address, paper, style, print_orders, print_bills, active FROM printers WHERE id = ?`, id).
+		Scan(&p.ID, &p.Name, &p.Address, &p.Paper, &p.Style, &p.PrintOrders, &p.PrintBills, &p.Active)
 	return p, err
 }
 

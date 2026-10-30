@@ -50,6 +50,7 @@ func main() {
 	mux.HandleFunc("POST /api/categories", s.auth(s.createCategory, "admin"))
 	mux.HandleFunc("PUT /api/categories/order", s.auth(s.orderCategories, "admin"))
 	mux.HandleFunc("PUT /api/categories/{id}", s.auth(s.renameCategory, "admin"))
+	mux.HandleFunc("PUT /api/categories/{id}/apply", s.auth(s.applyCategory, "admin"))
 	mux.HandleFunc("DELETE /api/categories/{id}", s.auth(s.deleteCategory, "admin"))
 
 	mux.HandleFunc("GET /api/settings", s.auth(s.getSettings))

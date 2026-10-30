@@ -64,7 +64,7 @@ export function Payments() {
         kicker="Gestão"
         title="Pagamentos"
         action={
-          <Button
+          <Button aria-label="Nova forma de pagamento"
             onClick={() => {
               setError("");
               setForm({ ...blank });

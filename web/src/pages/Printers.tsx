@@ -1,18 +1,18 @@
-import { ArrowRightLeft, Check, Minus, MoreVertical, Plus, Printer as PrinterIcon, RotateCcw, Search, Trash2, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { ArrowRightLeft, MoreVertical, Plus, Printer as PrinterIcon, RotateCcw, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
 import { DeleteButton, Alert, Button, Empty, Field, IconButton, Loading, PageHeader, SectionTitle, Sheet, Switch, Tag, TextField, cx, menuFrom, stagger, useMenu, useToast, type MenuItem } from "../components/ui";
-import { api, clock, normalize, pad, since, type PrintJob, type PrintResult, type Printer, type Product } from "../lib/api";
+import { api, clock, pad, since, type PrintJob, type PrintResult, type PrintStyle, type Printer } from "../lib/api";
 import { usePolling } from "../lib/usePolling";
 
-type Form = Omit<Printer, "last_status" | "last_error" | "last_at">;
-const blank: Form = { id: 0, name: "", address: "", paper: 80, print_orders: true, print_bills: false, active: true, product_ids: [] };
+// O que sai em cada impressora é escolhido no produto (ou na categoria inteira), não aqui.
+type Form = Omit<Printer, "last_status" | "last_error" | "last_at" | "product_ids">;
+const blank: Form = { id: 0, name: "", address: "", paper: 80, style: "padrao", print_orders: true, print_bills: false, active: true };
 
 const KIND: Record<PrintJob["kind"], string> = { pedido: "Pedido", conta: "Conta", teste: "Teste" };
 
 export function Printers() {
   const toast = useToast();
   const [printers, setPrinters] = useState<Printer[] | null>(null);
-  const [products, setProducts] = useState<Product[]>([]);
   const [form, setForm] = useState<Form | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -23,7 +23,6 @@ export function Printers() {
   const load = useCallback(() => api<Printer[]>("/printers").then(setPrinters), []);
   useEffect(() => {
     load();
-    api<Product[]>("/products?all=1").then(setProducts);
   }, [load]);
 
   async function save(e: React.FormEvent) {
@@ -91,7 +90,7 @@ export function Printers() {
         kicker="Gestão"
         title="Impressoras"
         action={
-          <Button
+          <Button aria-label="Nova impressora"
             onClick={() => {
               setError("");
               setForm({ ...blank });
@@ -115,7 +114,7 @@ export function Printers() {
               <button
                 onClick={() => {
                   setError("");
-                  setForm({ id: p.id, name: p.name, address: p.address, paper: p.paper, print_orders: p.print_orders, print_bills: p.print_bills, active: p.active, product_ids: p.product_ids });
+                  setForm({ id: p.id, name: p.name, address: p.address, paper: p.paper, style: p.style, print_orders: p.print_orders, print_bills: p.print_bills, active: p.active });
                 }}
                 className="flex flex-1 items-start gap-4 p-5 text-left transition-colors hover:bg-surface-2/60"
               >
@@ -133,6 +132,7 @@ export function Printers() {
                   </p>
                   <div className="mt-3 flex flex-wrap gap-2">
                     {p.print_orders && <Tag tone="orange">Pedidos · {p.product_ids.length}</Tag>}
+                    {p.style !== "padrao" && <Tag>{STYLES.find((x) => x.value === p.style)?.label}</Tag>}
                     {p.print_bills && <Tag tone="success">Contas</Tag>}
                     {!p.active && <Tag>Desligada</Tag>}
                   </div>
@@ -256,7 +256,27 @@ export function Printers() {
               )}
             </div>
 
-            {form.print_orders && <ProductPicker products={products} value={form.product_ids} onChange={(product_ids) => setForm({ ...form, product_ids })} />}
+            <Field label="Estilo do cupom">
+              <div className="grid gap-4 sm:grid-cols-[1fr_auto]">
+                <div className="grid grid-cols-2 gap-2 self-start" role="radiogroup" aria-label="Estilo do cupom">
+                  {STYLES.map((st) => (
+                    <button
+                      key={st.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={form.style === st.value}
+                      onClick={() => setForm({ ...form, style: st.value })}
+                      className={cx("border px-3 py-2.5 text-left transition-colors", form.style === st.value ? "border-accent bg-accent/10" : "border-line hover:border-line-strong")}
+                    >
+                      <span className="block text-sm">{st.label}</span>
+                      <span className="mt-0.5 block text-xs text-fg-faint">{st.hint}</span>
+                    </button>
+                  ))}
+                </div>
+                <StylePreview style={form.style} paper={form.paper} />
+              </div>
+              <p className="mt-2 text-xs text-fg-faint">O teste imprime um pedido de exemplo nesse estilo. Os produtos que saem aqui são escolhidos no produto ou na categoria.</p>
+            </Field>
             <Alert>{error}</Alert>
             {!!form.id && (
               <DeleteButton
@@ -276,74 +296,46 @@ export function Printers() {
   );
 }
 
-/** "O que sai aqui": produtos agrupados por categoria, marcando a categoria inteira ou item a item. */
-function ProductPicker({ products, value, onChange }: { products: Product[]; value: number[]; onChange: (ids: number[]) => void }) {
-  const [query, setQuery] = useState("");
-  const selected = new Set(value);
-  const groups = useMemo(() => {
-    const q = normalize(query.trim());
-    const m = new Map<string, Product[]>();
-    for (const p of products) if (!q || normalize(`${p.name} ${p.category}`).includes(q)) m.set(p.category, [...(m.get(p.category) ?? []), p]);
-    return [...m];
-  }, [products, query]);
+const STYLES: { value: PrintStyle; label: string; hint: string }[] = [
+  { value: "padrao", label: "Padrão", hint: "Pedidos em destaque, conferência compacta." },
+  { value: "destaque", label: "Destaque", hint: "Faixa preta e mesa gigante." },
+  { value: "compacto", label: "Compacto", hint: "Letra normal, gasta menos papel." },
+  { value: "grande", label: "Grande", hint: "Itens em letra dupla, para ler de longe." },
+];
 
-  const toggle = (ids: number[], on: boolean) => {
-    const next = new Set(selected);
-    ids.forEach((id) => (on ? next.add(id) : next.delete(id)));
-    onChange([...next]);
-  };
-
+/** Prévia do cupom de pedido no estilo escolhido (papel térmico: preto no branco). */
+function StylePreview({ style, paper }: { style: PrintStyle; paper: 58 | 80 }) {
+  const s = style === "padrao" ? "destaque" : style;
   return (
-    <div>
-      <div className="mb-3 flex items-end justify-between">
-        <span className="label text-fg-faint">O que sai aqui</span>
-        <span className="label text-accent">
-          {value.length} {value.length === 1 ? "produto" : "produtos"}
-        </span>
-      </div>
-      <div className="flex h-10 items-center gap-2 border border-line bg-surface-2 px-3 focus-within:border-accent">
-        <Search size={14} className="text-fg-faint" />
-        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Filtrar produtos" className="h-full flex-1 bg-transparent text-sm outline-none placeholder:text-fg-faint" />
-        {query && (
-          <button type="button" onClick={() => setQuery("")} aria-label="Limpar" className="text-fg-faint">
-            <X size={14} />
-          </button>
-        )}
-      </div>
-      <div className="mt-3 border border-line">
-        {groups.map(([category, list]) => {
-          const ids = list.map((p) => p.id);
-          const count = ids.filter((id) => selected.has(id)).length;
-          const state = count === 0 ? "none" : count === ids.length ? "all" : "some";
-          return (
-            <div key={category} className="border-b border-line last:border-b-0">
-              <button type="button" onClick={() => toggle(ids, state !== "all")} className="flex w-full items-center gap-3 bg-surface-2/60 px-3 py-2.5 text-left">
-                <Box state={state} />
-                <span className="label flex-1 text-[0.62rem] text-fg-muted">{category}</span>
-                <span className="text-xs text-fg-faint tabular-nums">
-                  {count}/{ids.length}
-                </span>
-              </button>
-              {list.map((p) => (
-                <button key={p.id} type="button" onClick={() => toggle([p.id], !selected.has(p.id))} className="flex w-full items-center gap-3 px-3 py-2 pl-9 text-left text-sm transition-colors hover:bg-surface-2/40">
-                  <Box state={selected.has(p.id) ? "all" : "none"} />
-                  <span className={cx("flex-1", !p.active && "text-fg-faint line-through")}>{p.name}</span>
-                </button>
-              ))}
-            </div>
-          );
-        })}
-        {groups.length === 0 && <p className="px-3 py-4 text-sm text-fg-faint">Nada encontrado.</p>}
-      </div>
+    <div className={cx("mx-auto bg-[#f4f1ea] px-3 py-3 font-mono text-[0.62rem] leading-tight text-black shadow-[0_10px_30px_-10px_rgb(0_0_0/0.8)]", paper === 58 ? "w-44" : "w-60")} aria-hidden>
+      {s === "compacto" ? (
+        <>
+          <p className="flex justify-between text-[0.8rem] font-bold">
+            <span>MESA 07</span>
+            <span>COZINHA</span>
+          </p>
+          <p>30/10 13:40 · Ana · #12</p>
+          <p className="my-1 border-t border-dashed border-black/60" />
+        </>
+      ) : (
+        <div className="text-center">
+          {s === "destaque" ? <p className="bg-black px-1 text-left font-bold text-white">COZINHA</p> : <p className="text-[0.75rem] font-bold">COZINHA</p>}
+          <p className="my-0.5 text-[1.6rem] leading-none font-light tracking-tight">MESA 07</p>
+          <p className={cx(s === "destaque" ? "font-bold" : "text-[0.72rem]")}>30/10/2026 13:40</p>
+          <p className={cx(s === "grande" && "text-[0.72rem]")}>Ana · Comanda #12</p>
+          <p className="my-1 border-t-2 border-double border-black/70" />
+        </div>
+      )}
+      {[
+        ["2 HAMBÚRGUER DA CASA", "", "OBS: SEM CEBOLA"],
+        ["1 SUCO", "> MORANGO", ""],
+      ].map(([item, opt, obs]) => (
+        <div key={item} className="border-b border-dashed border-black/40 py-0.5">
+          <p className={cx(s === "compacto" ? "font-bold" : s === "grande" ? "text-[0.95rem] leading-snug" : "text-[0.75rem]")}>{item}</p>
+          {opt && <p className={cx("pl-2", s !== "compacto" && "text-[0.7rem]")}>{opt}</p>}
+          {obs && <p className={cx("pl-2 font-bold", s !== "compacto" && "text-[0.7rem]")}>{obs}</p>}
+        </div>
+      ))}
     </div>
-  );
-}
-
-function Box({ state }: { state: "none" | "some" | "all" }) {
-  return (
-    <span className={cx("flex size-4 shrink-0 items-center justify-center border transition-colors", state === "none" ? "border-line-strong" : "border-accent bg-accent text-white")}>
-      {state === "all" && <Check size={11} strokeWidth={3} />}
-      {state === "some" && <Minus size={11} strokeWidth={3} />}
-    </span>
   );
 }

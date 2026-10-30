@@ -222,3 +222,51 @@ func (s *Server) orderCategories(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// applyCategory muda de uma vez todos os produtos da categoria (só o que vier preenchido):
+// ativar/desativar no cardápio, cozinha ou bar e em quais impressoras saem.
+func (s *Server) applyCategory(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	var in struct {
+		Active     *bool    `json:"active"`
+		Kitchen    *bool    `json:"kitchen"`
+		PrinterIDs *[]int64 `json:"printer_ids"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		serverErr(w, err)
+		return
+	}
+	defer tx.Rollback()
+	var name string
+	if tx.QueryRow(`SELECT name FROM categories WHERE id = ?`, id).Scan(&name) != nil {
+		writeErr(w, http.StatusNotFound, "categoria não encontrada")
+		return
+	}
+	const mine = `SELECT id FROM products WHERE category = ? AND deleted = 0`
+	if in.Active != nil {
+		tx.Exec(`UPDATE products SET active = ? WHERE category = ? AND deleted = 0`, *in.Active, name)
+	}
+	if in.Kitchen != nil {
+		tx.Exec(`UPDATE products SET kitchen = ? WHERE category = ? AND deleted = 0`, *in.Kitchen, name)
+	}
+	if in.PrinterIDs != nil {
+		tx.Exec(`DELETE FROM product_printers WHERE product_id IN (`+mine+`)`, name)
+		for _, pr := range *in.PrinterIDs {
+			tx.Exec(`INSERT OR IGNORE INTO product_printers (product_id, printer_id) SELECT id, ? FROM products WHERE category = ? AND deleted = 0`, pr, name)
+		}
+	}
+	var n int
+	tx.QueryRow(`SELECT COUNT(*) FROM (`+mine+`)`, name).Scan(&n)
+	if err := tx.Commit(); err != nil {
+		serverErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int{"products": n})
+}

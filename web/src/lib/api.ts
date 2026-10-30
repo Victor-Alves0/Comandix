@@ -154,11 +154,13 @@ export type Goals = {
   days_in_month: number;
 };
 
+export type PrintStyle = "padrao" | "destaque" | "compacto" | "grande";
 export type Printer = {
   id: number;
   name: string;
   address: string;
   paper: 58 | 80;
+  style: PrintStyle; // aparência dos cupons
   print_orders: boolean;
   print_bills: boolean;
   active: boolean;
