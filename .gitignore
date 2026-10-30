@@ -1,5 +1,6 @@
 # Go
 api/comandix-api
+api/comandix-api.new*
 api/comandix-api.exe
 api/*.db
 api/*.db-*
