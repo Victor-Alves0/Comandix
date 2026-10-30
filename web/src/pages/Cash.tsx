@@ -99,8 +99,8 @@ export function Cash() {
             </div>
             <div className="mt-8 space-y-4">
               <Alert>{error}</Alert>
-              <Button size="lg" onClick={open} loading={busy} disabled={fundo === ""}>
-                <LockKeyholeOpen size={16} /> Abrir caixa {fundo !== "" && `· ${money(toCents(fundo))}`}
+              <Button size="lg" onClick={open} loading={busy}>
+                <LockKeyholeOpen size={16} /> Abrir caixa · {money(toCents(fundo))}
               </Button>
             </div>
           </section>
@@ -423,7 +423,7 @@ function CloseSheet({ summary: c, onClose, onDone }: { summary: CashSummary; onC
       kicker={`Caixa #${c.session.id}`}
       title="Fechar caixa"
       footer={
-        <Button size="lg" className="w-full justify-between" onClick={save} loading={busy} disabled={blocked || counted === ""}>
+        <Button size="lg" className="w-full justify-between" onClick={save} loading={busy} disabled={blocked}>
           <span>{blocked ? "Feche as mesas primeiro" : "Fechar e imprimir"}</span>
           <LockKeyhole size={16} />
         </Button>
@@ -456,6 +456,8 @@ function CloseSheet({ summary: c, onClose, onDone }: { summary: CashSummary; onC
             </div>
           </dl>
           <MoneyInput label="Dinheiro contado na gaveta" value={counted} onChange={setCounted} autoFocus />
+          {/* Contar a gaveta é opcional: em branco, fecha com R$ 0,00 contado. */}
+          {counted === "" && <p className="mt-3 text-xs text-fg-faint">Não conta a gaveta? Pode fechar assim mesmo: fica registrado como R$ 0,00 contado.</p>}
           {counted !== "" && (
             <p className={cx("mt-4 flex items-center justify-between border px-4 py-3", diff === 0 ? "border-success/40 text-success" : diff > 0 ? "border-warning/40 text-warning" : "border-accent/50 text-accent")}>
               <span className="label text-[0.6rem]">{diff === 0 ? "Confere" : diff > 0 ? "Sobra" : "Falta"}</span>
