@@ -25,6 +25,7 @@ type menuProduct struct {
 	Kitchen     bool          `json:"kitchen"`
 	Active      bool          `json:"active"`
 	Groups      []OptionGroup `json:"groups,omitempty"`
+	NoteChips   []string      `json:"note_chips,omitempty"`
 }
 
 const menuFormat = "comandix-cardapio"
@@ -47,7 +48,7 @@ func (s *Server) exportMenu(w http.ResponseWriter, r *http.Request) {
 		serverErr(w, err)
 		return
 	}
-	rows, err = s.db.Query(`SELECT id, name, description, category, price_cents, kitchen, active FROM products WHERE deleted = 0
+	rows, err = s.db.Query(`SELECT id, name, description, category, price_cents, kitchen, active, note_chips FROM products WHERE deleted = 0
 		ORDER BY COALESCE((SELECT position FROM categories c WHERE c.name = products.category), 1e9), category, name`)
 	if err != nil {
 		serverErr(w, err)
@@ -57,7 +58,9 @@ func (s *Server) exportMenu(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var id int64
 		var p menuProduct
-		rows.Scan(&id, &p.Name, &p.Description, &p.Category, &p.PriceCents, &p.Kitchen, &p.Active)
+		var chips string
+		rows.Scan(&id, &p.Name, &p.Description, &p.Category, &p.PriceCents, &p.Kitchen, &p.Active, &chips)
+		p.NoteChips = parseChips(chips)
 		p.Groups = groups[id]
 		for gi := range p.Groups { // ids são deste banco; no outro computador viram novos
 			p.Groups[gi].ID = 0
@@ -87,7 +90,7 @@ func (s *Server) importMenu(w http.ResponseWriter, r *http.Request) {
 	}
 	products := make([]Product, len(in.Products))
 	for i, mp := range in.Products {
-		p := Product{Name: mp.Name, Description: mp.Description, Category: mp.Category, PriceCents: mp.PriceCents, Kitchen: mp.Kitchen, Active: mp.Active, Groups: mp.Groups}
+		p := Product{Name: mp.Name, Description: mp.Description, Category: mp.Category, PriceCents: mp.PriceCents, Kitchen: mp.Kitchen, Active: mp.Active, Groups: mp.Groups, NoteChips: mp.NoteChips}
 		if p.Groups == nil {
 			p.Groups = []OptionGroup{}
 		}
@@ -146,6 +149,7 @@ func (s *Server) importMenu(w http.ResponseWriter, r *http.Request) {
 			created++
 		}
 		saveGroups(tx, id, p.Groups)
+		saveNoteChips(tx, id, p.NoteChips)
 		keep = append(keep, id)
 	}
 

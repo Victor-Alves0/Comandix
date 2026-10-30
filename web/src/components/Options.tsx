@@ -1,6 +1,7 @@
 import { Check, Plus, Trash2, X } from "lucide-react";
+import { useState } from "react";
 import { money, toCents, type OptionGroup, type Product } from "../lib/api";
-import { Switch, cx } from "./ui";
+import { Button, Switch, cx } from "./ui";
 
 // Complementos: o gerente monta os grupos no produto ("Suco" → Sabor), o garçom escolhe ao lançar.
 
@@ -229,6 +230,64 @@ export function GroupsEditor({ value, onChange }: { value: EditGroup[]; onChange
       <button type="button" onClick={() => onChange([...value, newGroup()])} className="flex h-11 w-full items-center justify-center gap-2 border border-dashed border-line-strong text-sm text-fg-muted transition-colors hover:border-accent hover:text-accent">
         <Plus size={15} /> {value.length ? "Outro grupo" : "Adicionar complementos"}
       </button>
+    </div>
+  );
+}
+
+// Atalhos de observação: um toque adiciona ou tira o texto. O produto pode ter os seus; sem eles, valem estes.
+export const FOOD_NOTES = ["Sem cebola", "Sem tomate", "Sem molho", "Ao ponto", "Bem passado", "Mal passado", "Para viagem"];
+export const DRINK_NOTES = ["Sem gelo", "Pouco gelo", "Com limão", "Sem açúcar", "Copo com gelo", "Bem gelada"];
+export const defaultNotes = (kitchen: boolean) => (kitchen ? FOOD_NOTES : DRINK_NOTES);
+export const noteChips = (p: Product) => (p.note_chips?.length ? p.note_chips : defaultNotes(p.kitchen));
+
+/** Editor dos atalhos de observação de um produto, no cadastro. */
+export function NoteChipsEditor({ value, kitchen, onChange }: { value: string[]; kitchen: boolean; onChange: (v: string[]) => void }) {
+  const [text, setText] = useState("");
+  function add() {
+    const chip = text.trim().replace(/\s+/g, " ").slice(0, 40);
+    if (chip && value.length < 20 && !value.some((v) => v.toLowerCase() === chip.toLowerCase())) onChange([...value, chip]);
+    setText("");
+  }
+  return (
+    <div>
+      {value.length > 0 ? (
+        <ul className="mb-3 flex flex-wrap gap-1.5">
+          {value.map((chip) => (
+            <li key={chip} className="flex items-center gap-1.5 border border-orange/50 py-1 pr-1 pl-2 text-xs text-orange">
+              {chip}
+              <button type="button" aria-label={`Tirar ${chip}`} onClick={() => onChange(value.filter((v) => v !== chip))} className="text-fg-faint hover:text-fg">
+                <X size={13} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mb-3 text-xs leading-relaxed text-fg-faint">
+          Sem atalhos próprios, aparecem os padrões: {defaultNotes(kitchen).join(", ")}.{" "}
+          <button type="button" onClick={() => onChange(defaultNotes(kitchen))} className="text-accent hover:underline">
+            Usar como base
+          </button>
+        </p>
+      )}
+      <div className="flex gap-2">
+        <input
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={add}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              add();
+            }
+          }}
+          placeholder="Ex.: sem gelo"
+          aria-label="Novo atalho de observação"
+          className="h-10 min-w-0 flex-1 border-b border-line bg-transparent px-1 text-sm outline-none placeholder:text-fg-faint focus:border-accent"
+        />
+        <Button type="button" variant="outline" className="h-10 px-3" aria-label="Adicionar atalho" onClick={add}>
+          <Plus size={14} />
+        </Button>
+      </div>
     </div>
   );
 }

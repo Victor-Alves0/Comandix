@@ -27,7 +27,7 @@ import { useAuth } from "../lib/auth";
 import { printerQuery, useBillPrinters, type BillPrinter } from "../components/BillPrinter";
 import { usePolling } from "../lib/usePolling";
 import { Combobox } from "../components/Combobox";
-import { OptionPicker, missing, optionsLabel, priceLabel, unitPrice } from "../components/Options";
+import { OptionPicker, missing, noteChips, optionsLabel, priceLabel, unitPrice } from "../components/Options";
 
 const STATUS: Record<ItemStatus, { tone: "warning" | "info" | "success" | "muted" | "accent"; label: string }> = {
   pendente: { tone: "warning", label: "Pendente" },
@@ -1295,10 +1295,6 @@ type Line = { key: number; productId: number; qty: number; notes: string; option
 const sameOptions = (a: number[] = [], b: number[] = []) => a.length === b.length && a.every((x) => b.includes(x));
 const sumQty = (ls: Line[]) => ls.reduce((s, l) => s + l.qty, 0);
 
-// Atalhos de observação: um toque adiciona ou tira o texto da observação da linha.
-const FOOD_NOTES = ["Sem cebola", "Sem tomate", "Sem molho", "Ao ponto", "Bem passado", "Mal passado", "Para viagem"];
-const DRINK_NOTES = ["Sem gelo", "Pouco gelo", "Com limão", "Sem açúcar", "Copo com gelo", "Bem gelada"];
-
 function toggleNote(notes: string, chip: string) {
   const parts = notes.split(",").map((p) => p.trim()).filter(Boolean);
   const has = parts.some((p) => normalize(p) === normalize(chip));
@@ -1448,18 +1444,18 @@ function AddItems({
     }
   }
 
-  // Teclado do PDV. Enter: salva → confere → lança. Setas: ↑ ↓ escolhem, ← → tiram e põem. Ctrl ← → trocam de aba.
+  // Teclado do PDV. Tab troca de aba. Ctrl+Enter vai para Conferir e, lá, lança. Enter: digitando na busca, só desce
+  // pela lista; fora dela, salva a leva. Setas: ↑ ↓ escolhem, ← → tiram e põem.
   // Fica na janela, antes dos botões: depois de um clique o foco continua no botão, e o Enter não pode repetir o clique.
   useEffect(() => {
+    const moveDown = () => setHi((h) => (visible.length ? (Math.min(h, visible.length - 1) + 1) % visible.length : 0));
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
-      if (el.tagName === "SELECT" || e.altKey || e.shiftKey) return;
-      const arrow = e.key === "ArrowLeft" || e.key === "ArrowRight";
-      if (e.ctrlKey || e.metaKey) {
-        if (arrow && !picking) {
-          e.preventDefault();
-          openTab(e.key === "ArrowRight" ? "conferir" : "montar");
-        }
+      if (el.tagName === "SELECT" || e.altKey) return;
+      if (e.key === "Tab" && !picking) {
+        e.preventDefault();
+        e.stopPropagation();
+        openTab(step === "conferir" ? "montar" : "conferir");
         return;
       }
       if (e.key === "Enter") {
@@ -1467,11 +1463,19 @@ function AddItems({
         e.stopPropagation();
         if (e.repeat) return; // segurar a tecla não pode atravessar até lançar o pedido
         if (picking) return void (picked && !missing(picked, picking.ids) && confirmPick());
-        if (step === "conferir") return void (count > 0 && !sending && send());
-        if (batchCount) return save();
-        if (count) setStep("conferir");
+        const note = el.tagName === "INPUT" && el !== search.current;
+        if (step === "conferir") return void (!note && count > 0 && !sending && send());
+        if (e.ctrlKey || e.metaKey) return void (count + batchCount > 0 && openTab("conferir"));
+        if (el === search.current && query.trim()) return moveDown();
+        if (!batchCount) return moveDown();
+        save();
+        setQuery("");
+        setHi(0);
+        search.current?.focus();
         return;
       }
+      if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+      const arrow = e.key === "ArrowLeft" || e.key === "ArrowRight";
       if (picking || (el.tagName === "INPUT" && el !== search.current)) return; // na observação, as setas movem o cursor
       const vertical = e.key === "ArrowUp" || e.key === "ArrowDown";
       if (!arrow && !vertical) return;
@@ -1537,7 +1541,7 @@ function AddItems({
               )}
             </Button>
             <p className="hidden text-center text-[0.7rem] text-fg-faint md:block">
-              <Kbd>↑</Kbd> <Kbd>↓</Kbd> escolhe · <Kbd>←</Kbd> <Kbd>→</Kbd> quantidade · <Kbd>Ctrl ←</Kbd> Lançar · <Kbd>Esc</Kbd> fecha
+              <Kbd>↑</Kbd> <Kbd>↓</Kbd> escolhe · <Kbd>←</Kbd> <Kbd>→</Kbd> quantidade · <Kbd>Tab</Kbd> Lançar · <Kbd>Esc</Kbd> fecha
             </p>
           </div>
         ) : (
@@ -1550,7 +1554,7 @@ function AddItems({
                 </span>
                 <span className="flex items-center gap-3">
                   {showMoney && <span className="tabular-nums">{money(total(batch))}</span>}
-                  <Kbd>↵</Kbd>
+                  {!query.trim() && <Kbd>↵</Kbd>}
                 </span>
               </Button>
             ) : (
@@ -1558,7 +1562,7 @@ function AddItems({
                 <span>{count ? `Conferir · ${count} ${count === 1 ? "item" : "itens"}` : "Toque nos produtos"}</span>
                 <span className="flex items-center gap-3">
                   {count > 0 && showMoney && <span className="tabular-nums">{money(total(lines))}</span>}
-                  {count > 0 && <Kbd>↵</Kbd>}
+                  {count > 0 && <Kbd>Ctrl ↵</Kbd>}
                 </span>
               </Button>
             )}
@@ -1568,7 +1572,7 @@ function AddItems({
               </p>
             )}
             <p className="hidden text-center text-[0.7rem] text-fg-faint md:block">
-              Digite para buscar · <Kbd>↑</Kbd> <Kbd>↓</Kbd> escolhe · <Kbd>←</Kbd> <Kbd>→</Kbd> quantidade · <Kbd>↵</Kbd> salva/confere · <Kbd>Esc</Kbd> limpa/fecha
+              <Kbd>↵</Kbd> <Kbd>↑</Kbd> <Kbd>↓</Kbd> escolhe · <Kbd>←</Kbd> <Kbd>→</Kbd> quantidade · <Kbd>Tab</Kbd> Conferir · <Kbd>Ctrl ↵</Kbd> confere · <Kbd>Esc</Kbd> limpa/fecha
             </p>
           </div>
         )
@@ -1577,6 +1581,7 @@ function AddItems({
       {!picking && (
         <div className="sticky -top-6 z-10 -mt-2 mb-5 bg-surface-1 pt-2">
           <Tabs
+            fill
             value={step}
             onChange={openTab}
             options={[
@@ -1735,7 +1740,7 @@ function NoteInput({ line, product, onChange }: { line: Line; product: Product; 
         className="h-9 w-full border-b border-line bg-transparent px-1 text-sm text-orange outline-none placeholder:text-fg-faint focus:border-orange"
       />
       <div className="sem-barra mt-2.5 flex gap-1.5 overflow-x-auto">
-        {(product.kitchen ? FOOD_NOTES : DRINK_NOTES).map((chip) => {
+        {noteChips(product).map((chip) => {
           const on = line.notes.split(",").some((x) => normalize(x.trim()) === normalize(chip));
           return (
             <button

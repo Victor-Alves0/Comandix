@@ -1,15 +1,15 @@
 import { ArrowDown, ArrowUp, Check, Download, FileUp, MoreVertical, Pencil, Settings, Plus, Printer as PrinterIcon, Search, Tags, Trash2, UtensilsCrossed, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Combobox } from "../components/Combobox";
-import { GroupsEditor, fromEdit, priceLabel, toEdit, type EditGroup } from "../components/Options";
+import { GroupsEditor, NoteChipsEditor, fromEdit, priceLabel, toEdit, type EditGroup } from "../components/Options";
 import { Alert, Button, DeleteButton, Empty, Expander, Field, menuFrom, useMenu, IconButton, Loading, PageHeader, SectionTitle, Sheet, Switch, Tabs, Tag, TextField, cx, stagger, useToast } from "../components/ui";
 import { api, normalize, type Printer, type Product } from "../lib/api";
 import { useAuth } from "../lib/auth";
 
 type Category = { id: number; name: string; position: number; products: number };
 
-type Form = { id: number; name: string; description: string; category: string; price: string; kitchen: boolean; active: boolean; printer_ids: number[]; groups: EditGroup[] };
-const blank: Form = { id: 0, name: "", description: "", category: "", price: "", kitchen: true, active: true, printer_ids: [], groups: [] };
+type Form = { id: number; name: string; description: string; category: string; price: string; kitchen: boolean; active: boolean; printer_ids: number[]; groups: EditGroup[]; note_chips: string[] };
+const blank: Form = { id: 0, name: "", description: "", category: "", price: "", kitchen: true, active: true, printer_ids: [], groups: [], note_chips: [] };
 
 export function Menu() {
   const { user } = useAuth();
@@ -86,7 +86,7 @@ export function Menu() {
     if (!form) return;
     const price_cents = Math.round(parseFloat(form.price.replace(/\./g, "").replace(",", ".")) * 100);
     if (!Number.isFinite(price_cents) || price_cents < 0) return setError("Preço inválido. Use o formato 12,50.");
-    const body = { name: form.name, description: form.description, category: form.category, price_cents, kitchen: form.kitchen, active: form.active, printer_ids: form.printer_ids, groups: fromEdit(form.groups) };
+    const body = { name: form.name, description: form.description, category: form.category, price_cents, kitchen: form.kitchen, active: form.active, printer_ids: form.printer_ids, groups: fromEdit(form.groups), note_chips: form.note_chips };
     setSaving(true);
     try {
       if (form.id) await api(`/products/${form.id}`, { method: "PUT", body });
@@ -103,7 +103,7 @@ export function Menu() {
 
   const edit = (p?: Product) => {
     setError("");
-    setForm(p ? { id: p.id, name: p.name, description: p.description, category: p.category, price: (p.price_cents / 100).toFixed(2).replace(".", ","), kitchen: p.kitchen, active: p.active, printer_ids: p.printer_ids, groups: toEdit(p.groups) } : { ...blank });
+    setForm(p ? { id: p.id, name: p.name, description: p.description, category: p.category, price: (p.price_cents / 100).toFixed(2).replace(".", ","), kitchen: p.kitchen, active: p.active, printer_ids: p.printer_ids, groups: toEdit(p.groups), note_chips: p.note_chips ?? [] } : { ...blank });
   };
 
   if (!products) return <Loading />;
@@ -239,6 +239,9 @@ export function Menu() {
               defaultOpen={form.groups.length > 0}
             >
               <GroupsEditor value={form.groups} onChange={(groups) => setForm({ ...form, groups })} />
+            </Expander>
+            <Expander title="Atalhos de observação" summary={form.note_chips.length ? form.note_chips.join(" · ") : "Padrões"} defaultOpen={form.note_chips.length > 0}>
+              <NoteChipsEditor value={form.note_chips} kitchen={form.kitchen} onChange={(note_chips) => setForm({ ...form, note_chips })} />
             </Expander>
             <Expander title="Configurações" summary={[form.kitchen ? "Cozinha" : "Bar", !form.active && "Desativado"].filter(Boolean).join(" · ")}>
               <Field label="Sai nas impressoras">

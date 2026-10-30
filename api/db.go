@@ -295,6 +295,7 @@ func upgrade(db *sql.DB) {
 	addColumn(db, "order_payments", "canceled_at", "DATETIME")
 	addColumn(db, "order_payments", "canceled_by", "INTEGER REFERENCES employees(id)")
 	addColumn(db, "order_payments", "cancel_reason", "TEXT NOT NULL DEFAULT ''")
+	addColumn(db, "products", "note_chips", "TEXT NOT NULL DEFAULT '[]'") // atalhos de observação do produto
 	addColumn(db, "order_items", "cancel_reason", "TEXT NOT NULL DEFAULT ''")
 	addColumn(db, "order_items", "canceled_by", "INTEGER REFERENCES employees(id)")
 	addColumn(db, "order_items", "canceled_at", "DATETIME")

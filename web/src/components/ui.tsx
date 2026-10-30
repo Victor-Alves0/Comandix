@@ -340,9 +340,9 @@ export function Loading() {
 }
 
 /** Abas com sublinhado magenta. */
-export function Tabs<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: { value: T; label: string; count?: number }[] }) {
+export function Tabs<T extends string>({ value, onChange, options, fill = false }: { value: T; onChange: (v: T) => void; options: { value: T; label: string; count?: number }[]; fill?: boolean }) {
   return (
-    <div role="tablist" className="sem-barra flex gap-6 overflow-x-auto border-b border-line">
+    <div role="tablist" className={cx("sem-barra flex overflow-x-auto border-b border-line", !fill && "gap-6")}>
       {options.map((o) => (
         <button
           key={o.value}
@@ -351,6 +351,7 @@ export function Tabs<T extends string>({ value, onChange, options }: { value: T;
           onClick={() => onChange(o.value)}
           className={cx(
             "label -mb-px flex shrink-0 items-center gap-2 border-b-2 pb-3 transition-colors duration-300",
+            fill && "flex-1 justify-center",
             value === o.value ? "border-accent text-fg" : "border-transparent text-fg-faint hover:text-fg-muted",
           )}
         >

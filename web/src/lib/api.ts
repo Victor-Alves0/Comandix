@@ -28,6 +28,7 @@ export type Product = {
   active: boolean;
   printer_ids: number[];
   groups: OptionGroup[]; // complementos (ex.: Sabor)
+  note_chips: string[]; // atalhos de observação; vazio usa os padrões
 };
 
 export type ProductOption = { id: number; name: string; price_cents: number };

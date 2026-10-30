@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"regexp"
 	"strings"
@@ -182,12 +183,42 @@ type Product struct {
 	Active      bool          `json:"active"`
 	PrinterIDs  []int64       `json:"printer_ids"` // impressoras onde o produto sai; nil no PUT mantém as atuais
 	Groups      []OptionGroup `json:"groups"`      // complementos; nil no PUT mantém os atuais
+	NoteChips   []string      `json:"note_chips"`  // atalhos de observação; vazio usa os padrões; nil no PUT mantém os atuais
+}
+
+// cleanChips limpa os atalhos de observação: sem repetidos, até 20, com até 40 caracteres cada.
+func cleanChips(chips []string) []string {
+	if chips == nil {
+		return nil
+	}
+	out := []string{}
+	for _, c := range chips {
+		if c = cleanText(c, 40); c != "" && !containsFold(out, c) && len(out) < 20 {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func saveNoteChips(db execer, productID int64, chips []string) {
+	if chips == nil {
+		return
+	}
+	data, _ := json.Marshal(chips)
+	db.Exec(`UPDATE products SET note_chips = ? WHERE id = ?`, string(data), productID)
+}
+
+func parseChips(data string) []string {
+	out := []string{}
+	json.Unmarshal([]byte(data), &out)
+	return out
 }
 
 func (p *Product) validate() string {
 	p.Name = cleanText(p.Name, maxName)
 	p.Description = cleanText(p.Description, maxShort)
 	p.Category = cleanText(p.Category, 40)
+	p.NoteChips = cleanChips(p.NoteChips)
 	if p.Category == "" {
 		p.Category = "Geral"
 	}
@@ -203,7 +234,7 @@ func (p *Product) validate() string {
 }
 
 func (s *Server) listProducts(w http.ResponseWriter, r *http.Request) {
-	q := `SELECT id, name, description, category, price_cents, kitchen, active FROM products p WHERE deleted = 0`
+	q := `SELECT id, name, description, category, price_cents, kitchen, active, note_chips FROM products p WHERE deleted = 0`
 	if r.URL.Query().Get("all") != "1" {
 		q += ` AND active = 1`
 	}
@@ -218,7 +249,9 @@ func (s *Server) listProducts(w http.ResponseWriter, r *http.Request) {
 	idx := map[int64]int{}
 	for rows.Next() {
 		var p Product
-		rows.Scan(&p.ID, &p.Name, &p.Description, &p.Category, &p.PriceCents, &p.Kitchen, &p.Active)
+		var chips string
+		rows.Scan(&p.ID, &p.Name, &p.Description, &p.Category, &p.PriceCents, &p.Kitchen, &p.Active, &chips)
+		p.NoteChips = parseChips(chips)
 		p.PrinterIDs = []int64{}
 		p.Groups = []OptionGroup{}
 		idx[p.ID] = len(list)
@@ -266,6 +299,7 @@ func (s *Server) createProduct(w http.ResponseWriter, r *http.Request) {
 	p.Active = true
 	s.setProductPrinters(p.ID, p.PrinterIDs)
 	s.setProductGroups(p.ID, p.Groups)
+	saveNoteChips(s.db, p.ID, p.NoteChips)
 	writeJSON(w, http.StatusCreated, p)
 }
 
@@ -291,6 +325,7 @@ func (s *Server) updateProduct(w http.ResponseWriter, r *http.Request) {
 	}
 	s.setProductPrinters(id, p.PrinterIDs)
 	s.setProductGroups(id, p.Groups)
+	saveNoteChips(s.db, id, p.NoteChips)
 	w.WriteHeader(http.StatusNoContent)
 }
 
