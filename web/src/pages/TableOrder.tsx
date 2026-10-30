@@ -1359,7 +1359,12 @@ function AddItems({
   const [reviewHi, setReviewHi] = useState(0); // linha destacada na conferência
   const search = useRef<HTMLInputElement>(null);
   // Produto com complementos: abre a escolha antes de entrar na leva (key: trocando as opções de uma linha).
-  const [picking, setPicking] = useState<{ productId: number; ids: number[]; key?: number } | null>(null);
+  // send: veio do Enter, então já segue para a conferência ao confirmar.
+  const [picking, setPicking] = useState<{ productId: number; ids: number[]; key?: number; send?: boolean } | null>(null);
+  const [inList, setInList] = useState(false); // Enter saiu da busca: as setas e o Enter agem na lista
+  // Item selecionado pelo Enter: passa pela quantidade e pela observação até ir para a conferência.
+  const [flow, setFlow] = useState<{ productId: number; options?: number[]; stage: "qtd" | "obs" } | null>(null);
+  const [flowQty, setFlowQty] = useState("1");
   const [notesOpen, setNotesOpen] = useState<number[]>([]); // produtos com a observação aberta
   const toggleNotes = (id: number) => setNotesOpen((o) => (o.includes(id) ? o.filter((x) => x !== id) : [...o, id]));
 
@@ -1398,7 +1403,7 @@ function AddItems({
     });
   function confirmPick() {
     if (!picking) return;
-    const { productId, ids, key } = picking;
+    const { productId, ids, key, send: sendNow } = picking;
     if (key !== undefined) {
       const swap = (ls: Line[]) => ls.map((l) => (l.key === key ? { ...l, options: ids } : l));
       setDraft((d) => ({ lines: swap(d.lines), batch: swap(d.batch) }));
@@ -1408,6 +1413,11 @@ function AddItems({
         if (i < 0) return [...b, { key: nextKey++, productId, qty: 1, notes: "", options: ids }];
         return b.map((l, j) => (j === i ? { ...l, qty: l.qty + 1 } : l));
       });
+      if (sendNow) {
+        const same = batch.find((l) => l.productId === productId && sameOptions(l.options, ids));
+        setFlowQty(String(same ? same.qty + 1 : 1));
+        setFlow({ productId, options: ids, stage: "qtd" });
+      }
     }
     setPicking(null);
   }
@@ -1444,17 +1454,72 @@ function AddItems({
     }
   }
 
-  // Teclado do PDV. Tab troca de aba. Ctrl+Enter vai para Conferir e, lá, lança. Enter: digitando na busca, só desce
-  // pela lista; fora dela, salva a leva. Setas: ↑ ↓ escolhem, ← → tiram e põem.
+  /** Volta para a busca limpa, pronta para o próximo item. */
+  const nextSearch = () => {
+    setQuery("");
+    setHi(0);
+    setInList(false);
+    search.current?.focus();
+  };
+  /** Linha que o Enter está conduzindo. */
+  const flowLine = flow ? batch.findLast((l) => l.productId === flow.productId && sameOptions(l.options, flow.options)) : undefined;
+  const typeQty = (text: string) => {
+    const v = text.replace(/\D/g, "").slice(0, 3);
+    setFlowQty(v);
+    if (flowLine && Number(v) > 0) editBatch(flowLine.key, { qty: Number(v) });
+  };
+  /** Enter num item: selecionado, ele abre a quantidade (com complementos, escolhe antes). */
+  const select = (p: Product | undefined) => {
+    if (!p) return;
+    setInList(false);
+    const line = batch.findLast((l) => l.productId === p.id);
+    if (!line && p.groups.length) return setPicking({ productId: p.id, ids: [], send: true });
+    if (!line) choose(p.id);
+    setFlowQty(String(line?.qty ?? 1));
+    setFlow({ productId: p.id, options: line?.options, stage: "qtd" });
+  };
+
+  // Teclado do PDV. Tab troca de aba. Ctrl+Enter vai para Conferir e, lá, lança. Enter na busca: com um resultado, seleciona;
+  // com vários, desce para a lista, onde as setas escolhem. Selecionado: Enter vai da quantidade à observação e à conferência.
   // Fica na janela, antes dos botões: depois de um clique o foco continua no botão, e o Enter não pode repetir o clique.
   useEffect(() => {
-    const moveDown = () => setHi((h) => (visible.length ? (Math.min(h, visible.length - 1) + 1) % visible.length : 0));
+    const toList = () => {
+      if (visible.length === 1) return select(visible[0]);
+      if (!visible.length) return;
+      setHi(0);
+      setInList(true);
+      search.current?.blur();
+    };
+    // Usou o mouse ou o dedo fora do item selecionado: o Enter volta a salvar a leva.
+    const onPointer = (e: PointerEvent) => {
+      setInList(false);
+      if (!(e.target as Element).closest?.("[data-fluxo]")) setFlow(null);
+    };
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
       if (el.tagName === "SELECT" || e.altKey) return;
+      if (flow && e.key === "Escape" && !picking) {
+        // Sai do passo a passo; o item continua na leva.
+        e.preventDefault();
+        e.stopPropagation();
+        setFlow(null);
+        search.current?.focus();
+        return;
+      }
+      if (inList && !e.ctrlKey && !e.metaKey && (e.key === "Escape" || e.key === "Backspace" || e.key.length === 1)) {
+        // Na lista: digitar volta para a busca (a letra entra nela), e Esc volta sem fechar a janela.
+        if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+        setInList(false);
+        search.current?.focus();
+        return;
+      }
       if (e.key === "Tab" && !picking) {
         e.preventDefault();
         e.stopPropagation();
+        setFlow(null);
         openTab(step === "conferir" ? "montar" : "conferir");
         return;
       }
@@ -1465,14 +1530,26 @@ function AddItems({
         if (picking) return void (picked && !missing(picked, picking.ids) && confirmPick());
         const note = el.tagName === "INPUT" && el !== search.current;
         if (step === "conferir") return void (!note && count > 0 && !sending && send());
-        if (e.ctrlKey || e.metaKey) return void (count + batchCount > 0 && openTab("conferir"));
-        if (el === search.current && query.trim()) return moveDown();
-        if (!batchCount) return moveDown();
-        save();
-        setQuery("");
-        setHi(0);
-        search.current?.focus();
-        return;
+        if (e.ctrlKey || e.metaKey) {
+          setFlow(null);
+          return void (count + batchCount > 0 && openTab("conferir"));
+        }
+        if (flow) {
+          if (flow.stage === "qtd") {
+            setNotesOpen((o) => (o.includes(flow.productId) ? o : [...o, flow.productId]));
+            setFlow({ ...flow, stage: "obs" });
+          } else {
+            setFlow(null);
+            save();
+            nextSearch();
+          }
+          return;
+        }
+        if (el.tagName === "INPUT" && el !== search.current) return void (batchCount && (save(), nextSearch()));
+        if (el === search.current && query.trim()) return toList();
+        if (inList) return select(visible[Math.min(hi, visible.length - 1)]);
+        if (batchCount) return (save(), nextSearch());
+        return toList();
       }
       if (e.ctrlKey || e.metaKey || e.shiftKey) return;
       const arrow = e.key === "ArrowLeft" || e.key === "ArrowRight";
@@ -1492,8 +1569,17 @@ function AddItems({
       }
     };
     window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
+    window.addEventListener("pointerdown", onPointer, true);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("pointerdown", onPointer, true);
+    };
   });
+
+  // Passo da observação: o cursor já vai para o campo da linha selecionada.
+  useEffect(() => {
+    if (flow?.stage === "obs") document.querySelector<HTMLInputElement>("[data-fluxo-linha] input")?.focus();
+  }, [flow?.stage]);
 
   // A linha destacada pelas setas acompanha a rolagem.
   useEffect(() => {
@@ -1572,7 +1658,15 @@ function AddItems({
               </p>
             )}
             <p className="hidden text-center text-[0.7rem] text-fg-faint md:block">
-              <Kbd>↵</Kbd> <Kbd>↑</Kbd> <Kbd>↓</Kbd> escolhe · <Kbd>←</Kbd> <Kbd>→</Kbd> quantidade · <Kbd>Tab</Kbd> Conferir · <Kbd>Ctrl ↵</Kbd> confere · <Kbd>Esc</Kbd> limpa/fecha
+              {flow ? (
+                <>
+                  {flow.stage === "qtd" ? "Digite a quantidade" : "Escreva a observação, se quiser"} · <Kbd>↵</Kbd> {flow.stage === "qtd" ? "observação" : "envia para a conferência"} · <Kbd>Esc</Kbd> sai
+                </>
+              ) : (
+                <>
+                  <Kbd>↑</Kbd> <Kbd>↓</Kbd> escolhe · <Kbd>↵</Kbd> seleciona · <Kbd>←</Kbd> <Kbd>→</Kbd> quantidade · <Kbd>Tab</Kbd> Conferir · <Kbd>Esc</Kbd> limpa/fecha
+                </>
+              )}
             </p>
           </div>
         )
@@ -1605,6 +1699,7 @@ function AddItems({
           autoFocus={matchMedia("(pointer: fine)").matches}
           value={query}
           onChange={(e) => (setQuery(e.target.value), setHi(0))}
+          onFocus={() => setInList(false)}
           onKeyDown={onSearchKey}
           placeholder="Buscar no cardápio"
           aria-label="Buscar no cardápio"
@@ -1648,6 +1743,7 @@ function AddItems({
               <li
                 key={p.id}
                 data-destaque={idx === Math.min(hi, visible.length - 1) ? "" : undefined}
+                data-fluxo={flow?.productId === p.id ? "" : undefined}
                 className={cx(
                   "border-b border-l-2 border-b-line py-3.5 pr-3 pl-3 transition-colors",
                   idx === Math.min(hi, visible.length - 1) ? "border-l-accent bg-surface-2/60" : "border-l-transparent",
@@ -1665,7 +1761,19 @@ function AddItems({
                   </button>
                   {qty > 0 && (
                     <>
-                      <span className="w-8 text-center font-display text-xl font-light text-accent tabular-nums">{qty}</span>
+                      {flow?.productId === p.id && flow.stage === "qtd" ? (
+                        <input
+                          autoFocus
+                          inputMode="numeric"
+                          value={flowQty}
+                          onFocus={(e) => e.target.select()}
+                          onChange={(e) => typeQty(e.target.value)}
+                          aria-label={`Quantidade de ${p.name}`}
+                          className="h-10 w-14 border border-accent bg-surface-1 text-center font-display text-xl font-light text-accent tabular-nums outline-none"
+                        />
+                      ) : (
+                        <span className="w-8 text-center font-display text-xl font-light text-accent tabular-nums">{qty}</span>
+                      )}
                       <button
                         onClick={() => less(p.id)}
                         aria-label={`Menos ${p.name}`}
@@ -1704,7 +1812,7 @@ function AddItems({
                   </button>
                 )}
                 {notesOpen.includes(p.id) && mine.map((l) => (
-                  <div key={l.key} className="mt-3 border-l-2 border-orange bg-surface-2/70 p-3" style={{ animation: "entra .35s var(--ease-out-soft) both" }}>
+                  <div key={l.key} data-fluxo-linha={l === flowLine && flow?.stage === "obs" ? "" : undefined} className="mt-3 border-l-2 border-orange bg-surface-2/70 p-3" style={{ animation: "entra .35s var(--ease-out-soft) both" }}>
                     {p.groups.length > 0 && (
                       <button onClick={() => setPicking({ productId: p.id, ids: l.options ?? [], key: l.key })} className="mb-2 flex w-full items-baseline gap-2 text-left text-sm">
                         <span className="min-w-0 flex-1">
@@ -1784,7 +1892,7 @@ function Review({
           const p = byId.get(l.productId);
           if (!p) return null;
           return (
-            <li key={l.key} data-destaque={i === hi ? "" : undefined} className={cx("py-4 border-l-2 pl-3", i === hi ? "border-l-accent bg-surface-2/60" : "border-l-transparent")}>
+            <li key={l.key} data-destaque={i === hi ? "" : undefined} className={cx("py-4 border-l-2 pr-3 pl-3", i === hi ? "border-l-accent bg-surface-2/60" : "border-l-transparent")}>
               <div className="flex items-start gap-3">
                 <div className="min-w-0 flex-1">
                   <p className="text-lg leading-snug">{p.name}</p>
