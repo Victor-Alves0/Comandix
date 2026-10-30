@@ -254,7 +254,10 @@ export const parseDate = (s: string) => new Date(s.replace(" ", "T") + (s.endsWi
 export function since(s: string) {
   const min = Math.max(0, Math.floor((Date.now() - parseDate(s).getTime()) / 60000));
   if (min < 1) return "agora";
-  return min < 60 ? `${min} min` : `${Math.floor(min / 60)}h${String(min % 60).padStart(2, "0")}`;
+  if (min < 60) return `${min} min`;
+  if (min < 24 * 60) return `${Math.floor(min / 60)}h${String(min % 60).padStart(2, "0")}`;
+  const days = Math.floor(min / 1440);
+  return days === 1 ? "1 dia" : `${days} dias`;
 }
 
 /** "há 5 min" ou "agora" (nunca "há agora"). */

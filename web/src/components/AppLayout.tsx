@@ -24,62 +24,79 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { Navigate, NavLink, Outlet, useLocation } from "react-router";
+import { Link, Navigate, Outlet, useLocation } from "react-router";
 import { ROLE_LABEL, type Role, type User } from "../lib/api";
 import { PrintStatus } from "./PrintStatus";
 import { useAuth } from "../lib/auth";
 import { cx } from "./ui";
 
-type Item = { to: string; label: string; icon: LucideIcon; roles: Role[]; end?: boolean };
+export type Item = { to: string; label: string; icon: LucideIcon; roles: Role[]; desc: string };
+export type Module = { key: string; title: string; icon: LucideIcon; desc: string; items: Item[]; to?: string; roles?: Role[] };
 
 const ALL: Role[] = ["admin", "caixa", "garcom", "cozinha"];
 
-// Os quatro módulos do sistema. Cada funcionário só vê o que a função dele usa.
-const SECTIONS: { title: string; items: Item[] }[] = [
+// Os módulos do sistema. A barra lateral mostra só os módulos; cada um abre uma página com os cards das funções.
+export const MODULES: Module[] = [
+  { key: "inicio", title: "Início", icon: House, desc: "O dia em números", to: "/", roles: ["admin", "caixa"], items: [] },
   {
-    title: "Início",
-    items: [{ to: "/", label: "Início", icon: House, roles: ["admin", "caixa"], end: true }],
-  },
-  {
+    key: "mesas",
     title: "Mesas",
+    icon: LayoutGrid,
+    desc: "Atendimento do salão, pedidos, contas e caixa",
     items: [
-      { to: "/mesas", label: "Mesas", icon: LayoutGrid, roles: ["admin", "caixa", "garcom"] },
-      { to: "/pedidos", label: "Pedidos", icon: ClipboardList, roles: ["admin", "caixa", "garcom"] },
-      { to: "/contas", label: "Contas", icon: Wallet, roles: ["admin", "caixa"] },
-      { to: "/caixa", label: "Caixa", icon: HandCoins, roles: ["admin", "caixa"] },
+      { to: "/mesas", label: "Mesas", icon: LayoutGrid, roles: ["admin", "caixa", "garcom"], desc: "Mapa do salão, abrir mesa e lançar pedidos" },
+      { to: "/pedidos", label: "Pedidos", icon: ClipboardList, roles: ["admin", "caixa", "garcom"], desc: "O que está saindo e o que está pronto para servir" },
+      { to: "/contas", label: "Contas", icon: Wallet, roles: ["admin", "caixa"], desc: "Contas abertas e quem pediu para fechar" },
+      { to: "/caixa", label: "Caixa", icon: HandCoins, roles: ["admin", "caixa"], desc: "Abertura, sangria, suprimento e fechamento do dia" },
     ],
   },
   {
+    key: "gestao",
     title: "Gestão",
+    icon: Settings2,
+    desc: "Cadastros e configurações",
     items: [
-      { to: "/gestao/produtos", label: "Produtos", icon: Package, roles: ["admin"] },
-      { to: "/gestao/funcionarios", label: "Funcionários", icon: UsersRound, roles: ["admin"] },
-      { to: "/gestao/impressoras", label: "Impressoras", icon: Printer, roles: ["admin"] },
-      { to: "/gestao/pagamentos", label: "Pagamentos", icon: CreditCard, roles: ["admin"] },
-      { to: "/gestao/salao", label: "Salão", icon: Settings2, roles: ["admin"] },
+      { to: "/gestao/produtos", label: "Produtos", icon: Package, roles: ["admin"], desc: "Cardápio, preços, categorias e onde cada item imprime" },
+      { to: "/gestao/funcionarios", label: "Funcionários", icon: UsersRound, roles: ["admin"], desc: "Garçons, caixa e cozinha, com login e função" },
+      { to: "/gestao/impressoras", label: "Impressoras", icon: Printer, roles: ["admin"], desc: "Impressoras de rede e a fila de impressão" },
+      { to: "/gestao/pagamentos", label: "Pagamentos", icon: CreditCard, roles: ["admin"], desc: "Formas de pagamento aceitas no caixa" },
+      { to: "/gestao/salao", label: "Salão", icon: Settings2, roles: ["admin"], desc: "Quantidade de mesas, taxa de serviço e mesa ociosa" },
     ],
   },
   {
+    key: "relatorios",
     title: "Relatórios",
+    icon: ChartColumn,
+    desc: "Vendas, metas e histórico",
     items: [
-      { to: "/relatorios/vendas", label: "Vendas", icon: ChartColumn, roles: ["admin"] },
-      { to: "/relatorios/metas", label: "Metas", icon: Target, roles: ["admin"] },
-      { to: "/relatorios/historico", label: "Histórico", icon: History, roles: ["admin"] },
-      { to: "/relatorios/caixas", label: "Caixas", icon: LockKeyhole, roles: ["admin", "caixa"] },
+      { to: "/relatorios/vendas", label: "Vendas", icon: ChartColumn, roles: ["admin"], desc: "Faturamento, garçons, produtos, horários e perdas" },
+      { to: "/relatorios/metas", label: "Metas", icon: Target, roles: ["admin"], desc: "Meta do dia e do mês e o ritmo até lá" },
+      { to: "/relatorios/historico", label: "Histórico", icon: History, roles: ["admin"], desc: "Todas as contas fechadas, item por item" },
+      { to: "/relatorios/caixas", label: "Caixas", icon: LockKeyhole, roles: ["admin", "caixa"], desc: "Turnos de caixa, sobras, faltas e 2ª via" },
     ],
   },
   {
+    key: "cozinha",
     title: "Cozinha",
+    icon: ChefHat,
+    desc: "Fila de produção e entrega",
     items: [
-      { to: "/cozinha/pedidos", label: "Pedidos", icon: ChefHat, roles: ["admin", "cozinha"] },
-      { to: "/cozinha/ordem", label: "Ordem", icon: Flame, roles: ["admin", "cozinha"] },
-      { to: "/cozinha/entrega", label: "Entrega", icon: BellRing, roles: ["admin", "cozinha"] },
+      { to: "/cozinha/pedidos", label: "Pedidos", icon: ChefHat, roles: ["admin", "cozinha"], desc: "Tudo o que chegou, em ordem de chegada" },
+      { to: "/cozinha/ordem", label: "Ordem", icon: Flame, roles: ["admin", "cozinha"], desc: "O que está no fogo agora" },
+      { to: "/cozinha/entrega", label: "Entrega", icon: BellRing, roles: ["admin", "cozinha"], desc: "Pratos prontos esperando o garçom" },
     ],
   },
 ];
 
-const sectionsFor = (role: Role) =>
-  SECTIONS.map((s) => ({ ...s, items: s.items.filter((i) => i.roles.includes(role)) })).filter((s) => s.items.length > 0);
+export const hubPath = (m: Module) => m.to ?? `/m/${m.key}`;
+
+/** Módulos que a função enxerga, só com as funções dela dentro. */
+export const modulesFor = (role: Role) =>
+  MODULES.map((m) => ({ ...m, items: m.items.filter((i) => i.roles.includes(role)) })).filter((m) => (m.to ? m.roles!.includes(role) : m.items.length > 0));
+
+/** Em qual módulo a tela atual está (a mesa aberta conta como Mesas). */
+const moduleOf = (mods: Module[], path: string) =>
+  mods.find((m) => (m.to ? path === m.to : path === hubPath(m) || m.items.some((i) => path.startsWith(i.to)) || (m.key === "mesas" && path.startsWith("/mesa/"))));
 
 /** Primeira tela de cada função: a cozinha cai direto na fila de pedidos. */
 export const homeFor = (u: User) => (u.role === "cozinha" ? "/cozinha/pedidos" : u.role === "garcom" ? "/mesas" : "/");
@@ -120,11 +137,16 @@ export function AppLayout() {
   if (loading) return <Splash />;
   if (!user) return <Navigate to="/login" replace />;
 
-  const sections = sectionsFor(user.role);
-  const flat = sections.flatMap((s) => s.items);
-  const bar = flat.slice(0, 3);
-  const current = flat.find((i) => (i.end ? path === i.to : path.startsWith(i.to))) ?? (path.startsWith("/mesa/") ? flat.find((i) => i.to === "/mesas") : undefined);
-  const outsideBar = !bar.some((b) => b === current);
+  const mods = modulesFor(user.role);
+  const active = moduleOf(mods, path);
+  const page = active?.items.find((i) => path.startsWith(i.to)) ?? (path.startsWith("/mesa/") ? active?.items[0] : undefined);
+  // Quem usa um módulo só (garçom, cozinha) vê as funções direto, sem a página do módulo no meio.
+  const single = mods.length === 1;
+  const links = single
+    ? mods[0].items.map((i) => ({ key: i.to, to: i.to, label: i.label, icon: i.icon, on: i === page }))
+    : mods.map((m) => ({ key: m.key, to: hubPath(m), label: m.title, icon: m.icon, on: m === active }));
+  const bar = links.length > 4 ? links.slice(0, 3) : links;
+  const overflow = links.length > 4;
   const label = cx("transition-opacity duration-300", pinned ? "opacity-100" : "opacity-0 group-hover/menu:opacity-100 group-focus-within/menu:opacity-100");
 
   return (
@@ -133,7 +155,7 @@ export function AppLayout() {
       <nav
         aria-label="Módulos"
         className={cx(
-          "group/menu fixed inset-y-0 left-0 z-40 hidden flex-col overflow-x-hidden overflow-y-auto border-r border-line bg-ink transition-[width,box-shadow] duration-300 md:flex",
+          "group/menu sem-barra fixed inset-y-0 left-0 z-40 hidden flex-col overflow-x-hidden overflow-y-auto border-r border-line bg-ink transition-[width,box-shadow] duration-300 md:flex",
           pinned ? "w-60" : "w-16 hover:w-60 hover:shadow-[24px_0_48px_rgb(0_0_0/0.6)] focus-within:w-60",
         )}
         style={{ transitionTimingFunction: "var(--ease-out-soft)" }}
@@ -143,32 +165,18 @@ export function AppLayout() {
           <Logo className={cx("ml-3 text-xl", label)} />
         </div>
 
-        <div className="flex-1 py-3">
-          {sections.map((s) => (
-            <div key={s.title} className="mt-3 first:mt-0">
-              <p className={cx("label h-7 px-6 pt-2 text-[0.58rem] whitespace-nowrap text-fg-faint", label)}>{s.title}</p>
-              {s.items.map(({ to, label: text, icon: Icon, end }) => (
-                <NavLink
-                  key={to}
-                  to={to}
-                  end={end}
-                  className={({ isActive }) =>
-                    cx(
-                      "relative flex h-11 items-center gap-4 px-[1.4rem] whitespace-nowrap transition-colors duration-300",
-                      isActive || (end && path.startsWith("/mesa/")) ? "bg-surface-1 text-accent" : "text-fg-faint hover:bg-surface-1 hover:text-fg",
-                    )
-                  }
-                >
-                  {({ isActive }) => (
-                    <>
-                      {(isActive || (end && path.startsWith("/mesa/"))) && <span className="absolute inset-y-2.5 left-0 w-0.5 bg-accent" />}
-                      <Icon size={18} strokeWidth={1.6} className="shrink-0" />
-                      <span className={cx("label text-[0.7rem]", label)}>{text}</span>
-                    </>
-                  )}
-                </NavLink>
-              ))}
-            </div>
+        <div className="flex-1 py-4">
+          {links.map(({ key, to, label: text, icon: Icon, on }) => (
+            <Link
+              key={key}
+              to={to}
+              aria-current={on ? "page" : undefined}
+              className={cx("relative flex h-12 items-center gap-4 px-[1.4rem] whitespace-nowrap transition-colors duration-300", on ? "bg-surface-1 text-accent" : "text-fg-faint hover:bg-surface-1 hover:text-fg")}
+            >
+              {on && <span className="absolute inset-y-3 left-0 w-0.5 bg-accent" />}
+              <Icon size={19} strokeWidth={1.6} className="shrink-0" />
+              <span className={cx("label text-[0.7rem]", label)}>{text}</span>
+            </Link>
           ))}
         </div>
 
@@ -188,10 +196,19 @@ export function AppLayout() {
         <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-6 border-b border-line/70 bg-ink/75 px-5 backdrop-blur-xl sm:px-8 lg:px-10">
           <div className="flex min-w-0 items-center gap-4">
             <Logo className="text-xl md:hidden" />
-            {current && (
+            {active && (
               <p className="label hidden truncate text-fg-faint md:block">
-                {sections.find((s) => s.items.includes(current))?.title} <span className="mx-2 text-line-strong">/</span>
-                <span className="text-fg">{current.label}</span>
+                {page && !single ? (
+                  <>
+                    <Link to={hubPath(active)} className="transition-colors hover:text-fg">
+                      {active.title}
+                    </Link>
+                    <span className="mx-2 text-line-strong">/</span>
+                    <span className="text-fg">{page.label}</span>
+                  </>
+                ) : (
+                  <span className="text-fg">{page?.label ?? active.title}</span>
+                )}
               </p>
             )}
           </div>
@@ -213,28 +230,19 @@ export function AppLayout() {
       {/* Celular: atalhos principais + Menu com todos os módulos. */}
       <nav aria-label="Módulos" className="pb-safe fixed inset-x-0 bottom-0 z-40 border-t border-line bg-ink/90 backdrop-blur-xl md:hidden">
         <div className="flex h-16">
-          {bar.map(({ to, label: text, icon: Icon, end }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={end}
-              className={({ isActive }) => cx("relative flex flex-1 flex-col items-center justify-center gap-1.5 transition-colors", (isActive || current === bar.find((b) => b.to === to)) && !menu ? "text-accent" : "text-fg-faint")}
-            >
-              {({ isActive }) => (
-                <>
-                  {(isActive || current?.to === to) && !menu && <span className="absolute top-0 h-0.5 w-8 bg-accent" />}
-                  <Icon size={20} strokeWidth={1.6} />
-                  <span className="label text-[0.55rem]">{text}</span>
-                </>
-              )}
-            </NavLink>
+          {bar.map(({ key, to, label: text, icon: Icon, on }) => (
+            <Link key={key} to={to} className={cx("relative flex flex-1 flex-col items-center justify-center gap-1.5 transition-colors", on && !menu ? "text-accent" : "text-fg-faint")}>
+              {on && !menu && <span className="absolute top-0 h-0.5 w-8 bg-accent" />}
+              <Icon size={20} strokeWidth={1.6} />
+              <span className="label text-[0.55rem]">{text}</span>
+            </Link>
           ))}
           <button
             onClick={() => setMenu((m) => !m)}
             aria-expanded={menu}
-            className={cx("relative flex flex-1 flex-col items-center justify-center gap-1.5 transition-colors", menu || (outsideBar && current) ? "text-accent" : "text-fg-faint")}
+            className={cx("relative flex flex-1 flex-col items-center justify-center gap-1.5 transition-colors", menu || (overflow && links.slice(3).some((l) => l.on)) ? "text-accent" : "text-fg-faint")}
           >
-            {(menu || (outsideBar && current)) && <span className="absolute top-0 h-0.5 w-8 bg-accent" />}
+            {(menu || (overflow && links.slice(3).some((l) => l.on))) && <span className="absolute top-0 h-0.5 w-8 bg-accent" />}
             {menu ? <X size={20} strokeWidth={1.6} /> : <Menu size={20} strokeWidth={1.6} />}
             <span className="label text-[0.55rem]">Menu</span>
           </button>
@@ -250,22 +258,15 @@ export function AppLayout() {
               <p className="label text-[0.58rem] text-accent">{ROLE_LABEL[user.role]}</p>
             </div>
           </div>
-          {sections.map((s) => (
-            <div key={s.title} className="border-b border-line py-3">
-              <p className="label px-5 py-2 text-[0.58rem] text-fg-faint">{s.title}</p>
-              {s.items.map(({ to, label: text, icon: Icon, end }) => (
-                <NavLink key={to} to={to} end={end} className={({ isActive }) => cx("relative flex h-12 items-center gap-4 px-5", isActive ? "text-accent" : "text-fg-muted")}>
-                  {({ isActive }) => (
-                    <>
-                      {isActive && <span className="absolute inset-y-3 left-0 w-0.5 bg-accent" />}
-                      <Icon size={19} strokeWidth={1.6} />
-                      <span className="label text-[0.72rem]">{text}</span>
-                    </>
-                  )}
-                </NavLink>
-              ))}
-            </div>
-          ))}
+          <div className="border-b border-line py-3">
+            {links.map(({ key, to, label: text, icon: Icon, on }) => (
+              <Link key={key} to={to} className={cx("relative flex h-14 items-center gap-4 px-5", on ? "text-accent" : "text-fg-muted")}>
+                {on && <span className="absolute inset-y-3 left-0 w-0.5 bg-accent" />}
+                <Icon size={19} strokeWidth={1.6} />
+                <span className="label text-[0.72rem]">{text}</span>
+              </Link>
+            ))}
+          </div>
           <button onClick={logout} className="flex h-14 w-full items-center gap-4 px-5 text-fg-faint">
             <LogOut size={19} strokeWidth={1.6} />
             <span className="label text-[0.72rem]">Sair</span>
