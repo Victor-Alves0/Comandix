@@ -53,12 +53,18 @@ type OptionGroup struct {
 }
 
 func validateGroups(groups []OptionGroup) string {
+	if len(groups) > 10 {
+		return "no máximo 10 grupos de complementos"
+	}
 	for i := range groups {
 		g := &groups[i]
-		g.Name = strings.TrimSpace(g.Name)
+		g.Name = cleanText(g.Name, maxName)
+		if len(g.Options) > 60 {
+			return "no máximo 60 opções por grupo"
+		}
 		var opts []ProductOption
 		for _, o := range g.Options {
-			o.Name = strings.TrimSpace(o.Name)
+			o.Name = cleanText(o.Name, maxName)
 			if o.Name != "" {
 				opts = append(opts, o)
 			}
@@ -76,11 +82,11 @@ func validateGroups(groups []OptionGroup) string {
 			return "mínimo e máximo do grupo " + g.Name + " não batem"
 		case g.Min > len(g.Options):
 			return "o grupo " + g.Name + " pede mais escolhas do que tem opções"
-		case g.PriceCents < 0:
+		case !validCents(g.PriceCents) || g.Max > 60 || g.Min > 60:
 			return "valor inválido em " + g.Name
 		}
 		for _, o := range g.Options {
-			if o.PriceCents < 0 {
+			if !validCents(o.PriceCents) {
 				return "valor inválido em " + o.Name
 			}
 		}

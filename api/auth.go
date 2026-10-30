@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -68,56 +69,59 @@ type ctxKey struct{}
 
 func userFrom(r *http.Request) User { return r.Context().Value(ctxKey{}).(User) }
 
-// Token: base64(id:role:exp).base64(hmac)
-func (s *Server) signToken(u User) string {
-	payload := fmt.Sprintf("%d:%s:%d", u.ID, u.Role, time.Now().Add(tokenTTL).Unix())
+// Token: base64(id:geração:exp).base64(hmac). A geração (employees.session_gen) sobe quando a senha,
+// a função ou o acesso do funcionário mudam: os aparelhos já logados saem na hora.
+func (s *Server) signToken(u User, gen int64) string {
+	payload := fmt.Sprintf("%d:%d:%d", u.ID, gen, time.Now().Add(tokenTTL).Unix())
 	mac := hmac.New(sha256.New, s.key())
 	mac.Write([]byte(payload))
 	enc := base64.RawURLEncoding
 	return enc.EncodeToString([]byte(payload)) + "." + enc.EncodeToString(mac.Sum(nil))
 }
 
-func (s *Server) parseToken(tok string) (int64, bool) {
+func (s *Server) parseToken(tok string) (id, gen int64, ok bool) {
 	p, sig, ok := strings.Cut(tok, ".")
 	if !ok {
-		return 0, false
+		return 0, 0, false
 	}
 	enc := base64.RawURLEncoding
 	payload, err1 := enc.DecodeString(p)
 	got, err2 := enc.DecodeString(sig)
 	if err1 != nil || err2 != nil {
-		return 0, false
+		return 0, 0, false
 	}
 	mac := hmac.New(sha256.New, s.key())
 	mac.Write(payload)
 	if !hmac.Equal(got, mac.Sum(nil)) {
-		return 0, false
+		return 0, 0, false
 	}
 	parts := strings.Split(string(payload), ":")
 	if len(parts) != 3 {
-		return 0, false
+		return 0, 0, false
 	}
-	exp, _ := strconv.ParseInt(parts[2], 10, 64)
-	if time.Now().Unix() > exp {
-		return 0, false
+	exp, errExp := strconv.ParseInt(parts[2], 10, 64)
+	id, errID := strconv.ParseInt(parts[0], 10, 64)
+	gen, errGen := strconv.ParseInt(parts[1], 10, 64)
+	if errExp != nil || errID != nil || errGen != nil || time.Now().Unix() > exp {
+		return 0, 0, false
 	}
-	id, err := strconv.ParseInt(parts[0], 10, 64)
-	return id, err == nil
+	return id, gen, true
 }
 
 // auth valida o token e recarrega o funcionário do banco, assim desativar alguém corta o acesso na hora.
 func (s *Server) auth(next http.HandlerFunc, roles ...string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, ok := s.parseToken(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+		id, gen, ok := s.parseToken(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
 		if !ok {
 			writeErr(w, http.StatusUnauthorized, "sessão expirada, entre novamente")
 			return
 		}
 		var u User
 		var perms string
-		err := s.db.QueryRow(`SELECT id, name, role, perms FROM employees WHERE id = ? AND active = 1`, id).Scan(&u.ID, &u.Name, &u.Role, &perms)
+		err := s.db.QueryRow(`SELECT id, name, role, perms FROM employees WHERE id = ? AND active = 1 AND deleted = 0 AND session_gen = ?`, id, gen).
+			Scan(&u.ID, &u.Name, &u.Role, &perms)
 		if err != nil {
-			writeErr(w, http.StatusUnauthorized, "usuário inativo")
+			writeErr(w, http.StatusUnauthorized, "sessão encerrada, entre novamente")
 			return
 		}
 		u.withPerms(perms)
@@ -129,21 +133,49 @@ func (s *Server) auth(next http.HandlerFunc, roles ...string) http.HandlerFunc {
 	}
 }
 
+// dummyHash é comparado quando o usuário não existe: a resposta demora o mesmo, sem revelar quem existe.
+var dummyHash, _ = bcrypt.GenerateFromPassword([]byte("comandix-sem-usuario"), bcrypt.DefaultCost)
+
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	var in struct{ Username, Password string }
 	if !readJSON(w, r, &in) {
 		return
 	}
+	username := strings.ToLower(strings.TrimSpace(in.Username))
+	keys := []string{"ip:" + clientIP(r), "user:" + username}
+	if wait := s.guard.wait(keys...); wait > 0 {
+		writeErr(w, http.StatusTooManyRequests, fmt.Sprintf("muitas tentativas erradas; tente de novo em %s", waitText(wait)))
+		return
+	}
 	var u User
 	var hash, perms string
-	err := s.db.QueryRow(`SELECT id, name, role, password_hash, perms FROM employees WHERE username = ? AND active = 1`,
-		strings.ToLower(strings.TrimSpace(in.Username))).Scan(&u.ID, &u.Name, &u.Role, &hash, &perms)
-	if err != nil || bcrypt.CompareHashAndPassword([]byte(hash), []byte(in.Password)) != nil {
+	var gen int64
+	err := s.db.QueryRow(`SELECT id, name, role, password_hash, perms, session_gen FROM employees WHERE username = ? AND active = 1 AND deleted = 0`,
+		username).Scan(&u.ID, &u.Name, &u.Role, &hash, &perms, &gen)
+	if err != nil {
+		hash = string(dummyHash)
+	}
+	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(in.Password)) != nil || err != nil {
+		s.guard.fail(keys...)
+		log.Printf("login recusado: usuário %q de %s", username, clientIP(r))
 		writeErr(w, http.StatusUnauthorized, "usuário ou senha inválidos")
 		return
 	}
+	s.guard.ok(keys...)
 	u.withPerms(perms)
-	writeJSON(w, http.StatusOK, map[string]any{"token": s.signToken(u), "user": u})
+	writeJSON(w, http.StatusOK, map[string]any{"token": s.signToken(u, gen), "user": u})
+}
+
+func waitText(d time.Duration) string {
+	if d < time.Minute {
+		return fmt.Sprintf("%d s", int(d.Seconds())+1)
+	}
+	return fmt.Sprintf("%d min", int(d.Minutes())+1)
+}
+
+// endSessions tira do sistema todos os aparelhos logados com esse funcionário.
+func (s *Server) endSessions(id int64) {
+	s.db.Exec(`UPDATE employees SET session_gen = session_gen + 1 WHERE id = ?`, id)
 }
 
 func (s *Server) me(w http.ResponseWriter, r *http.Request) {

@@ -164,7 +164,7 @@ func (s *Server) restoreBackup(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer os.Remove(tmp.Name())
-		_, err = io.Copy(tmp, http.MaxBytesReader(w, r.Body, 2<<30))
+		_, err = io.Copy(tmp, http.MaxBytesReader(w, r.Body, 512<<20))
 		tmp.Close()
 		if err != nil {
 			writeErr(w, http.StatusBadRequest, "não deu para receber o arquivo")

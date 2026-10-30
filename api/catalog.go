@@ -2,6 +2,7 @@ package main
 
 import (
 	"net/http"
+	"regexp"
 	"strings"
 
 	"golang.org/x/crypto/bcrypt"
@@ -41,14 +42,21 @@ func permsText(list []string) string {
 
 var validRoles = []string{"admin", "garcom", "cozinha", "caixa"}
 
+// Usuário: letras minúsculas, números, ponto, hífen e sublinhado (é o que se digita no login).
+var validUsername = regexp.MustCompile(`^[a-z0-9._-]{2,30}$`)
+
 func (in *employeeInput) validate(creating bool) string {
-	in.Name = strings.TrimSpace(in.Name)
+	in.Name = cleanText(in.Name, maxName)
 	in.Username = strings.ToLower(strings.TrimSpace(in.Username))
 	switch {
 	case in.Name == "":
 		return "informe o nome"
 	case in.Username == "":
 		return "informe o usuário"
+	case !validUsername.MatchString(in.Username):
+		return "usuário só com letras sem acento, números, ponto ou hífen (2 a 30)"
+	case len(in.Password) > 72:
+		return "senha longa demais (máximo 72 caracteres)"
 	case !contains(validRoles, in.Role):
 		return "função inválida"
 	case creating && len([]rune(in.Password)) < 3:
@@ -88,7 +96,11 @@ func (s *Server) createEmployee(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, msg)
 		return
 	}
-	hash, _ := bcrypt.GenerateFromPassword([]byte(in.Password), bcrypt.DefaultCost)
+	hash, err := bcrypt.GenerateFromPassword([]byte(in.Password), bcrypt.DefaultCost)
+	if err != nil {
+		serverErr(w, err)
+		return
+	}
 	perms := defaultWaiterPerms
 	if in.Perms != nil {
 		perms = permsText(*in.Perms)
@@ -124,6 +136,12 @@ func (s *Server) updateEmployee(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "você não pode desativar nem rebaixar a si mesmo")
 		return
 	}
+	var oldRole string
+	var wasActive bool
+	if s.db.QueryRow(`SELECT role, active FROM employees WHERE id = ? AND deleted = 0`, id).Scan(&oldRole, &wasActive) != nil {
+		writeErr(w, http.StatusNotFound, "funcionário não encontrado")
+		return
+	}
 	_, err := s.db.Exec(`UPDATE employees SET name = ?, username = ?, role = ?, active = ? WHERE id = ?`,
 		in.Name, in.Username, in.Role, active, id)
 	if isUnique(err) {
@@ -137,8 +155,17 @@ func (s *Server) updateEmployee(w http.ResponseWriter, r *http.Request) {
 		s.db.Exec(`UPDATE employees SET perms = ? WHERE id = ?`, permsText(*in.Perms), id)
 	}
 	if in.Password != "" {
-		hash, _ := bcrypt.GenerateFromPassword([]byte(in.Password), bcrypt.DefaultCost)
+		hash, err := bcrypt.GenerateFromPassword([]byte(in.Password), bcrypt.DefaultCost)
+		if err != nil {
+			serverErr(w, err)
+			return
+		}
 		s.db.Exec(`UPDATE employees SET password_hash = ? WHERE id = ?`, string(hash), id)
+	}
+	// Senha nova, outra função ou desativado: quem estava logado com esse usuário precisa entrar de novo
+	// (menos o próprio gerente trocando a senha dele, que continua no aparelho em que está).
+	if (in.Password != "" && id != userFrom(r).ID) || in.Role != oldRole || active != wasActive {
+		s.endSessions(id)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -158,8 +185,9 @@ type Product struct {
 }
 
 func (p *Product) validate() string {
-	p.Name = strings.TrimSpace(p.Name)
-	p.Category = strings.TrimSpace(p.Category)
+	p.Name = cleanText(p.Name, maxName)
+	p.Description = cleanText(p.Description, maxShort)
+	p.Category = cleanText(p.Category, 40)
 	if p.Category == "" {
 		p.Category = "Geral"
 	}
@@ -168,7 +196,7 @@ func (p *Product) validate() string {
 		return "informe o nome do produto"
 	case len([]rune(p.Category)) > 40:
 		return "nome de categoria muito longo"
-	case p.PriceCents < 0:
+	case !validCents(p.PriceCents):
 		return "preço inválido"
 	}
 	return validateGroups(p.Groups)

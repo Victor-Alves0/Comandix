@@ -156,10 +156,12 @@ CREATE TABLE IF NOT EXISTS order_payments (
 `
 
 func openDB(path string) *sql.DB {
-	db, err := sql.Open("sqlite", path+"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)")
+	db, err := sql.Open("sqlite", path+"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=busy_timeout(5000)")
 	if err != nil {
 		log.Fatal(err)
 	}
+	// WAL + synchronous FULL: cada pedido confirmado já está no disco; se faltar luz, nada do que
+	// foi salvo se perde (no máximo o que estava sendo enviado naquele instante).
 	// SQLite só aceita um escritor por vez; uma conexão evita "database is locked".
 	db.SetMaxOpenConns(1)
 	if err := prepare(db); err != nil {
@@ -278,9 +280,10 @@ func upgrade(db *sql.DB) {
 		db.Exec(`UPDATE employees SET perms = ? WHERE role = 'garcom'`, defaultWaiterPerms)
 	}
 	db.Exec(optionsSchema)
-	addColumn(db, "printers", "style", "TEXT NOT NULL DEFAULT 'padrao'") // aparência dos cupons
-	addColumn(db, "order_items", "options", "TEXT NOT NULL DEFAULT ''")  // complementos escolhidos, já com o preço somado no item
-	addColumn(db, "orders", "tip_cents", "INTEGER NOT NULL DEFAULT 0")   // gorjeta: anotação, fora do total
+	addColumn(db, "employees", "session_gen", "INTEGER NOT NULL DEFAULT 0") // sobe para derrubar sessões abertas
+	addColumn(db, "printers", "style", "TEXT NOT NULL DEFAULT 'padrao'")    // aparência dos cupons
+	addColumn(db, "order_items", "options", "TEXT NOT NULL DEFAULT ''")     // complementos escolhidos, já com o preço somado no item
+	addColumn(db, "orders", "tip_cents", "INTEGER NOT NULL DEFAULT 0")      // gorjeta: anotação, fora do total
 	if addColumn(db, "order_items", "canceled_qty", "INTEGER NOT NULL DEFAULT 0") {
 		// Itens cancelados antes do cancelamento parcial existir: a quantidade inteira foi cancelada.
 		db.Exec(`UPDATE order_items SET canceled_qty = quantity WHERE status = 'cancelado'`)

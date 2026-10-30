@@ -1,0 +1,17 @@
+# Sobe o Comandix sozinho quando o computador liga (serviço do usuário, sem root).
+# Instalar:  mkdir -p ~/.config/systemd/user && cp deploy/comandix.service ~/.config/systemd/user/
+#            systemctl --user daemon-reload && systemctl --user enable comandix
+# O banco fica no SSD externo: enquanto ele não estiver montado, o serviço tenta de novo a cada 10 s.
+[Unit]
+Description=Comandix (comandas do bar)
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+WorkingDirectory=/run/media/victor/SSD/Projetos/comandix/api
+ExecStart=/run/media/victor/SSD/Projetos/comandix/api/comandix-api
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

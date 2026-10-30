@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
-	"strings"
 )
 
 // ---- Salão ----
@@ -308,6 +307,10 @@ func (s *Server) addItems(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "pedido vazio")
 		return
 	}
+	if len(in.Items) > 200 {
+		writeErr(w, http.StatusBadRequest, "pedido grande demais; envie em partes")
+		return
+	}
 
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -323,7 +326,7 @@ func (s *Server) addItems(w http.ResponseWriter, r *http.Request) {
 	}
 	var itemIDs []int64
 	for _, it := range in.Items {
-		if it.Quantity <= 0 {
+		if it.Quantity <= 0 || it.Quantity > 999 || len(it.OptionIDs) > 100 {
 			writeErr(w, http.StatusBadRequest, "quantidade inválida")
 			return
 		}
@@ -346,7 +349,7 @@ func (s *Server) addItems(w http.ResponseWriter, r *http.Request) {
 		}
 		// Nome, opções e preço são copiados para a comanda: mudar o cardápio depois não altera contas já lançadas.
 		res, err := tx.Exec(`INSERT INTO order_items (order_id, product_id, product_name, options, quantity, unit_price_cents, notes, created_by)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, id, it.ProductID, name, options, it.Quantity, unit, strings.TrimSpace(it.Notes), userFrom(r).ID)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, id, it.ProductID, name, options, it.Quantity, unit, cleanText(it.Notes, maxShort), userFrom(r).ID)
 		if err != nil {
 			serverErr(w, err)
 			return

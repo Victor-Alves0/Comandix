@@ -173,7 +173,7 @@ func (s *Server) openCash(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
-	if in.OpeningCents < 0 {
+	if !validCents(in.OpeningCents) {
 		writeErr(w, http.StatusBadRequest, "fundo de troco inválido")
 		return
 	}
@@ -205,7 +205,7 @@ func (s *Server) addCashMove(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "tipo inválido")
 		return
 	}
-	if in.AmountCents <= 0 {
+	if in.AmountCents <= 0 || in.AmountCents > maxCents {
 		writeErr(w, http.StatusBadRequest, "informe o valor")
 		return
 	}
@@ -223,12 +223,12 @@ func (s *Server) addCashMove(w http.ResponseWriter, r *http.Request) {
 	}
 	u := userFrom(r)
 	if _, err := s.db.Exec(`INSERT INTO cash_moves (session_id, kind, amount_cents, reason, created_by) VALUES (?, ?, ?, ?, ?)`,
-		id, in.Kind, in.AmountCents, strings.TrimSpace(in.Reason), u.ID); err != nil {
+		id, in.Kind, in.AmountCents, cleanText(in.Reason, maxShort), u.ID); err != nil {
 		serverErr(w, err)
 		return
 	}
 	prints := s.printCash(func(paper int) []byte {
-		return moveTicket(paper, id, in.Kind, in.AmountCents, strings.TrimSpace(in.Reason), u.Name)
+		return moveTicket(paper, id, in.Kind, in.AmountCents, cleanText(in.Reason, maxShort), u.Name)
 	},
 		fmt.Sprintf("%s %s", strings.ToUpper(in.Kind[:1])+in.Kind[1:], brl(in.AmountCents)), u)
 	c, _ := s.cashSummary(id)
@@ -244,7 +244,7 @@ func (s *Server) closeCash(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
-	if in.CountedCents < 0 {
+	if !validCents(in.CountedCents) {
 		writeErr(w, http.StatusBadRequest, "valor contado inválido")
 		return
 	}
@@ -268,7 +268,7 @@ func (s *Server) closeCash(w http.ResponseWriter, r *http.Request) {
 	}
 	u := userFrom(r)
 	res, err := s.db.Exec(`UPDATE cash_sessions SET closed_by = ?, closed_at = CURRENT_TIMESTAMP, expected_cents = ?, counted_cents = ?, note = ?
-		WHERE id = ? AND closed_at IS NULL`, u.ID, c.ExpectedCents, in.CountedCents, strings.TrimSpace(in.Note), id)
+		WHERE id = ? AND closed_at IS NULL`, u.ID, c.ExpectedCents, in.CountedCents, cleanText(in.Note, maxShort), id)
 	if err != nil {
 		serverErr(w, err)
 		return

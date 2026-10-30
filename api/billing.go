@@ -78,7 +78,7 @@ func (s *Server) cancelItem(w http.ResponseWriter, r *http.Request) {
 	if in.Quantity == left {
 		newStatus = "cancelado"
 	}
-	reason := strings.TrimSpace(in.Reason)
+	reason := cleanText(in.Reason, maxShort)
 	_, err = s.db.Exec(`UPDATE order_items SET canceled_qty = canceled_qty + ?, status = ?, canceled_by = ?, canceled_at = CURRENT_TIMESTAMP,
 		cancel_reason = CASE WHEN ? = '' THEN cancel_reason WHEN cancel_reason = '' THEN ? ELSE cancel_reason || '; ' || ? END
 		WHERE id = ?`, in.Quantity, newStatus, userFrom(r).ID, reason, reason, reason, itemID)
@@ -235,7 +235,7 @@ func (s *Server) closeOrder(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "taxa de serviço acima de 30%")
 		return
 	}
-	if in.TipCents < 0 {
+	if !validCents(in.TipCents) || len(in.Payments) > 20 {
 		writeErr(w, http.StatusBadRequest, "gorjeta inválida")
 		return
 	}
@@ -252,7 +252,7 @@ func (s *Server) closeOrder(w http.ResponseWriter, r *http.Request) {
 	for _, p := range in.Payments {
 		var m PaymentMethod
 		err := s.db.QueryRow(`SELECT id, name, kind FROM payment_methods WHERE id = ? AND active = 1`, p.MethodID).Scan(&m.ID, &m.Name, &m.Kind)
-		if err != nil || p.AmountCents <= 0 {
+		if err != nil || p.AmountCents <= 0 || p.AmountCents > maxCents {
 			writeErr(w, http.StatusBadRequest, "forma de pagamento inválida")
 			return
 		}
@@ -357,7 +357,7 @@ func (s *Server) savePaymentMethod(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &m) {
 		return
 	}
-	m.Name = strings.TrimSpace(m.Name)
+	m.Name = cleanText(m.Name, maxName)
 	if m.Name == "" {
 		writeErr(w, http.StatusBadRequest, "informe o nome")
 		return
@@ -397,6 +397,10 @@ func (s *Server) reprintItems(w http.ResponseWriter, r *http.Request) {
 		ItemIDs []int64 `json:"item_ids"`
 	}
 	if !readJSON(w, r, &in) {
+		return
+	}
+	if len(in.ItemIDs) > 500 {
+		writeErr(w, http.StatusBadRequest, "itens demais")
 		return
 	}
 	var ids []int64

@@ -50,6 +50,7 @@ func (s *Server) deleteEmployee(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "precisa ficar pelo menos um gerente ativo")
 		return
 	}
+	s.endSessions(id)
 	// Excluído mas com histórico: libera o usuário para ser usado de novo.
 	s.remove(w, "employees", id, ", username = username || '#excluido-' || id")
 }
@@ -125,7 +126,7 @@ func categoryName(w http.ResponseWriter, r *http.Request) (string, bool) {
 	if !readJSON(w, r, &in) {
 		return "", false
 	}
-	in.Name = strings.TrimSpace(in.Name)
+	in.Name = cleanText(in.Name, 41)
 	if in.Name == "" || len([]rune(in.Name)) > 40 {
 		writeErr(w, http.StatusBadRequest, "informe o nome da categoria (até 40 letras)")
 		return "", false

@@ -111,6 +111,13 @@ func newTicket(paper int) *ticket {
 func (t *ticket) raw(b ...byte) *ticket { t.buf.Write(b); return t }
 
 func (t *ticket) text(s string) *ticket {
+	// Texto nunca leva caractere de controle: só os comandos de raw() falam com a impressora.
+	s = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return ' '
+		}
+		return r
+	}, s)
 	out, err := t.enc.Bytes([]byte(s))
 	if err != nil {
 		out = []byte(s)
@@ -698,7 +705,7 @@ func (s *Server) listPrinters(w http.ResponseWriter, r *http.Request) {
 }
 
 func (p *Printer) validate() string {
-	p.Name = strings.TrimSpace(p.Name)
+	p.Name = cleanText(p.Name, maxName)
 	p.Address = strings.TrimSpace(p.Address)
 	if !contains(printStyles, p.Style) {
 		p.Style = "padrao"
@@ -706,9 +713,9 @@ func (p *Printer) validate() string {
 	if p.Paper == 0 {
 		p.Paper = 80
 	}
-	host := p.Address
-	if h, _, err := net.SplitHostPort(p.Address); err == nil {
-		host = h
+	host, port := p.Address, "9100"
+	if h, pt, err := net.SplitHostPort(p.Address); err == nil {
+		host, port = h, pt
 	}
 	switch {
 	case p.Name == "":
@@ -717,6 +724,10 @@ func (p *Printer) validate() string {
 		return "informe o IP da impressora"
 	case net.ParseIP(host) == nil && strings.ContainsAny(host, " /"):
 		return "endereço inválido: use o IP, ex. 192.168.1.50"
+	case !validPort(port):
+		return "porta inválida (1 a 65535)"
+	case !localHost(host):
+		return "a impressora precisa estar na rede local (ex.: 192.168.1.50)"
 	case p.Paper != 58 && p.Paper != 80:
 		return "papel deve ser 58 ou 80 mm"
 	}

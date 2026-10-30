@@ -17,7 +17,8 @@ type Server struct {
 	dbPath  string
 	secret  atomic.Pointer[[]byte] // trocado ao restaurar um backup (todo mundo entra de novo)
 	spool   *spooler
-	backups string // pasta dos backups automáticos, ao lado do banco
+	guard   *loginGuard // segura tentativas de senha em sequência
+	backups string      // pasta dos backups automáticos, ao lado do banco
 }
 
 func (s *Server) key() []byte { return *s.secret.Load() }
@@ -31,6 +32,7 @@ func main() {
 	secret := loadSecret(db)
 	s.secret.Store(&secret)
 	s.spool = newSpooler(s)
+	s.guard = newLoginGuard()
 	go s.autoBackup()
 
 	mux := http.NewServeMux()
@@ -89,7 +91,7 @@ func main() {
 	mux.HandleFunc("DELETE /api/printers/{id}", s.auth(s.deletePrinter, "admin"))
 	mux.HandleFunc("POST /api/printers/{id}/test", s.auth(s.testPrinter, "admin"))
 	mux.HandleFunc("GET /api/print-jobs", s.auth(s.listPrintJobs, "caixa"))
-	mux.HandleFunc("POST /api/print-jobs/{id}/retry", s.auth(s.retryPrintJob, "garcom", "caixa"))
+	mux.HandleFunc("POST /api/print-jobs/{id}/retry", s.perm("reimprimir", s.retryPrintJob))
 	mux.HandleFunc("POST /api/print-jobs/{id}/discard", s.auth(s.discardPrintJob, "caixa"))
 	mux.HandleFunc("POST /api/print-jobs/{id}/move", s.auth(s.movePrintJob, "caixa"))
 	// Situação das impressoras para o aviso do topo: todo mundo vê, inclusive garçom e cozinha.
@@ -115,7 +117,17 @@ func main() {
 	mux.Handle("/", spaHandler())
 
 	log.Printf("Comandix em http://localhost%s", addr)
-	log.Fatal(http.ListenAndServe(addr, logRequests(mux)))
+	// Tempos limite: um aparelho que abre conexão e não manda nada não prende o servidor.
+	srv := &http.Server{
+		Addr:              addr,
+		Handler:           secure(logRequests(mux)),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       5 * time.Minute, // restaurar backup grande
+		WriteTimeout:      5 * time.Minute, // baixar backup grande
+		IdleTimeout:       2 * time.Minute,
+		MaxHeaderBytes:    64 << 10,
+	}
+	log.Fatal(srv.ListenAndServe())
 }
 
 func env(key, def string) string {
