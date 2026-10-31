@@ -1,6 +1,6 @@
 import { createPortal } from "react-dom";
 import { ChevronDown, CircleCheck, Info, Printer as PrinterIcon, Trash2, TriangleAlert, X } from "lucide-react";
-import { createContext, useCallback, useContext, useEffect, useId, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode, type TouchEvent } from "react";
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
@@ -141,10 +141,20 @@ export function InfoTip({ children, label = "Mais informações" }: { children: 
 }
 
 /** Rótulo magenta seguido de linha fina terminando num círculo: motivo gráfico da referência. */
-export function SectionTitle({ children, right }: { children: ReactNode; right?: ReactNode }) {
+/** Com onToggle, o título abre e fecha a seção. */
+export function SectionTitle({ children, right, open, onToggle }: { children: ReactNode; right?: ReactNode; open?: boolean; onToggle?: () => void }) {
   return (
     <div className="mb-5 flex items-center gap-3 sm:gap-4">
-      <h2 className="label min-w-0 truncate text-accent">{children}</h2>
+      <h2 className="label min-w-0 truncate text-accent">
+        {onToggle ? (
+          <button type="button" aria-expanded={open} onClick={onToggle} className="label flex items-center gap-2 py-1 text-accent">
+            {children}
+            <ChevronDown size={14} className={cx("shrink-0 transition-transform duration-300", !open && "-rotate-90")} />
+          </button>
+        ) : (
+          children
+        )}
+      </h2>
       <span className="relative h-px flex-1 bg-line">
         <span className="absolute top-1/2 right-0 size-2 -translate-y-1/2 rounded-full border border-line-strong bg-ink" />
       </span>
@@ -185,6 +195,29 @@ export function PageHeader({ kicker, title, action, children }: { kicker: string
 
 // ---- Janela (sobe de baixo no celular, abre no centro no computador) ----
 
+/** Deslizar para o lado. Fica de fora o que já rola de lado (.sem-barra) e a borda da tela, que é o "voltar" do celular. */
+function useSwipe(swipe?: { left?: () => void; right?: () => void }) {
+  const from = useRef<{ x: number; y: number } | null>(null); // a tela pode redesenhar no meio do gesto
+  if (!swipe) return {};
+  return {
+    onTouchStart: (e: TouchEvent<Element>) => {
+      const t = e.touches[0];
+      const outside = e.touches.length > 1 || t.clientX < 24 || t.clientX > window.innerWidth - 24 || (e.target as Element).closest(".sem-barra");
+      from.current = outside ? null : { x: t.clientX, y: t.clientY };
+    },
+    onTouchEnd: (e: TouchEvent<Element>) => {
+      const start = from.current;
+      from.current = null;
+      if (!start) return;
+      const t = e.changedTouches[0];
+      const dx = t.clientX - start.x;
+      const dy = t.clientY - start.y;
+      if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+      (dx < 0 ? swipe.left : swipe.right)?.();
+    },
+  };
+}
+
 export function Sheet({
   open,
   onClose,
@@ -194,6 +227,8 @@ export function Sheet({
   footer,
   wide,
   tall,
+  full,
+  swipe,
   actions,
 }: {
   open: boolean;
@@ -204,8 +239,11 @@ export function Sheet({
   footer?: ReactNode;
   wide?: boolean;
   tall?: boolean; // ocupa a altura toda (listas longas, como o cardápio)
+  full?: boolean; // no celular, ocupa a tela inteira
+  swipe?: { left?: () => void; right?: () => void }; // deslizar o dedo para o lado
   actions?: ReactNode; // botões ao lado do fechar
 }) {
+  const swipeProps = useSwipe(swipe);
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -230,12 +268,13 @@ export function Sheet({
           "janela relative flex max-h-[94dvh] w-full flex-col border-t border-accent bg-surface-1 sm:max-h-[88vh] sm:border sm:border-line-strong sm:border-t-accent sm:shadow-[0_40px_80px_-20px_rgb(0_0_0/0.9)]",
           wide ? "sm:max-w-2xl" : "sm:max-w-lg",
           tall && "h-[94dvh] sm:h-[88vh]",
+          full && "max-sm:h-dvh max-sm:max-h-dvh max-sm:border-t-0",
         )}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-line px-6 pt-6 pb-5">
+        <div className={cx("flex items-start justify-between gap-4 border-b border-line px-6 pt-6 pb-5", full && "max-sm:pt-3 max-sm:pb-3")}>
           <div>
             {kicker && <p className="label text-accent">{kicker}</p>}
-            <h2 className="display mt-2 text-3xl">{title}</h2>
+            <h2 className={cx("display mt-2 text-3xl", full && "max-sm:mt-1 max-sm:text-xl")}>{title}</h2>
           </div>
           <div className="flex shrink-0 gap-2">
             {actions}
@@ -244,7 +283,9 @@ export function Sheet({
             </IconButton>
           </div>
         </div>
-        <div className="flex-1 overflow-y-auto px-6 py-6">{children}</div>
+        <div className="flex-1 overflow-y-auto px-6 py-6" {...swipeProps}>
+          {children}
+        </div>
         {footer && <div className="pb-safe border-t border-line bg-surface-1 px-6 py-4">{footer}</div>}
       </div>
     </div>

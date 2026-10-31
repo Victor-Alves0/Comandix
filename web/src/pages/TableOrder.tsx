@@ -81,6 +81,7 @@ export function TableOrder() {
   const [cancelNow, setCancelNow] = useState(false); // abriu pelo "Cancelar item…": já vem no cancelamento
   const [actionError, setActionError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [infoOpen, setInfoOpen] = useState(false); // dados da comanda, recolhidos no celular
   const order = data?.order ?? null;
   const setOrder = (o: Order) => setData({ number: Number(number), order: o });
 
@@ -233,19 +234,25 @@ export function TableOrder() {
         <ArrowLeft size={14} /> Mesas
       </Link>
 
-      <header className="entra mt-6 mb-8 flex flex-wrap items-end justify-between gap-6">
+      <header className="entra mt-3 mb-4 flex flex-wrap items-end justify-between gap-6 sm:mt-6 sm:mb-8">
         <div>
           <p className="label flex items-center gap-2 text-fg-faint">
             <span className={cx("size-1.5 rounded-full", !order ? "bg-success" : order.bill_requested_at ? "bg-warning" : "bg-accent")} />
             {!order ? "Livre" : order.bill_requested_at ? `Conta pedida ${ago(order.bill_requested_at)}` : `Em consumo · ${order.waiter_name}`}
           </p>
-          <h1 className="display mt-3 text-7xl sm:text-9xl">
-            <span className="text-fg-faint">Mesa </span>
-            <span className={!order ? "text-fg" : order.bill_requested_at ? "text-warning" : "text-accent"}>{pad(data.number)}</span>
+          <h1 className="display mt-2 text-5xl sm:mt-3 sm:text-9xl">
+            {/* No celular, tocar no nome abre os dados da comanda; no computador eles ficam sempre à vista. */}
+            <button type="button" disabled={!order} aria-expanded={order ? infoOpen : undefined} onClick={() => setInfoOpen((o) => !o)} className="display flex items-center gap-3 text-left sm:pointer-events-none">
+              <span>
+                <span className="text-fg-faint">Mesa </span>
+                <span className={!order ? "text-fg" : order.bill_requested_at ? "text-warning" : "text-accent"}>{pad(data.number)}</span>
+              </span>
+              {order && <ChevronDown size={22} strokeWidth={1.4} className={cx("shrink-0 text-fg-faint transition-transform duration-300 sm:hidden", infoOpen && "rotate-180")} />}
+            </button>
           </h1>
         </div>
         {order && (
-          <div className="w-full text-center sm:w-auto sm:text-right">
+          <div className={cx("w-full text-center sm:w-auto sm:text-right", canOrder && !paying && "hidden sm:block")}>
             <p className="label text-fg-faint">{showTotal ? "Total" : "Itens"}</p>
             <p className="mt-2 font-display text-4xl font-light tabular-nums sm:text-5xl">{showTotal ? money(order.total_cents ?? 0) : units}</p>
             {showTotal && <p className="mt-1 text-xs text-fg-faint">{units} itens</p>}
@@ -256,7 +263,7 @@ export function TableOrder() {
 
       {/* Dados da comanda, como no caixa: quem abriu, quando, há quanto tempo sem pedido e quando pediu a conta. */}
       {order && (
-        <dl className="entra mb-8 grid grid-cols-2 border border-line bg-surface-0/60 sm:grid-cols-4" style={stagger(1)}>
+        <dl className={cx("entra mb-4 grid-cols-2 border border-line bg-surface-0/60 sm:mb-8 sm:grid sm:grid-cols-4", infoOpen ? "grid" : "hidden")} style={stagger(1)}>
           <Info label="Comanda" value={`#${order.id}`} detail={order.waiter_name} />
           <Info label="Abertura" value={`${parseDate(order.opened_at).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} ${clock(order.opened_at)}`} detail={`${ago(order.opened_at)}`} />
           <Info label="Último pedido" value={order.items.length && lastAt ? clock(lastAt) : "—"} detail={order.items.length ? ago(lastAt!) : "nenhum ainda"} />
@@ -264,7 +271,7 @@ export function TableOrder() {
         </dl>
       )}
 
-      <div className="mb-6 space-y-2">
+      <div className="mb-6 space-y-2 empty:hidden">
         <Alert>{actionError}</Alert>
         {failed.map((p) => (
           <div key={p.job_id} role="alert" className="flex items-center gap-3 border-l-2 border-accent bg-accent/10 px-4 py-3 text-sm">
@@ -385,9 +392,20 @@ export function TableOrder() {
 
             {canOrder && !paying && (
               <>
-                <div className="h-20 sm:hidden" />
+                <div className="h-28 sm:hidden" />
                 {/* No computador a barra gruda no rodapé: o total da conta fica sempre à vista. */}
-                <div className="fixed inset-x-0 bottom-[4.4rem] z-30 border-t border-line bg-ink/85 px-5 py-3 backdrop-blur-xl sm:sticky sm:bottom-0 sm:mt-8 sm:px-0 sm:py-4">
+                <div className="fixed inset-x-0 bottom-[4.4rem] z-30 border-t border-line bg-ink/85 px-5 pt-2 pb-3 backdrop-blur-xl sm:sticky sm:bottom-0 sm:mt-8 sm:px-0 sm:py-4">
+                  <div className="mb-2 flex items-baseline justify-between gap-3 text-xs tabular-nums sm:hidden">
+                    <span className="text-fg-faint">
+                      {units} {units === 1 ? "item" : "itens"}
+                      {advanced > 0 && <span className="text-success"> · falta {money(Math.max(0, (order.total_cents ?? 0) - advanced))}</span>}
+                    </span>
+                    {showTotal && (
+                      <span className="text-fg-faint">
+                        Total <span className="font-display text-sm text-fg">{money(order.total_cents ?? 0)}</span>
+                      </span>
+                    )}
+                  </div>
                   <div className="mx-auto flex max-w-6xl items-center gap-1.5 sm:mx-0 sm:max-w-none sm:gap-3">
                     {functions.length > 0 && (
                       <Button aria-label="Funções" size="lg" variant="outline" onClick={(e) => openMenu(menuFrom(e), functions, "Funções")} className="w-14 flex-col gap-1 px-0 sm:w-auto sm:flex-row sm:gap-2 sm:px-4">
@@ -1647,6 +1665,8 @@ function AddItems({
       open
       wide
       tall
+      full
+      swipe={picking ? undefined : { left: step === "montar" ? () => (setFlow(null), openTab("conferir")) : undefined, right: step === "conferir" ? () => openTab("montar") : undefined }}
       onClose={() => (picking ? setPicking(null) : onClose())}
       kicker={`Mesa ${pad(tableNumber)}`}
       title={picked ? picked.name : "Pedido"}
@@ -1930,6 +1950,8 @@ function Review({
   onEdit: (key: number, patch: Partial<Line>) => void;
   onOptions: (l: Line) => void;
 }) {
+  const [notesOpen, setNotesOpen] = useState<number[]>([]); // linhas com a observação aberta
+  const toggle = (key: number) => setNotesOpen((o) => (o.includes(key) ? o.filter((k) => k !== key) : [...o, key]));
   if (!lines.length) return <p className="py-10 text-center text-sm text-fg-faint">Nada salvo ainda. Adicione em Lançar.</p>;
   return (
     <>
@@ -1941,6 +1963,7 @@ function Review({
           return (
             <li key={l.key} data-destaque={i === hi ? "" : undefined} className={cx("py-4 border-l-2 pr-3 pl-3", i === hi ? "border-l-accent bg-surface-2/60" : "border-l-transparent")}>
               <div className="flex items-start gap-3">
+                <span className="shrink-0 font-display text-2xl leading-tight font-light text-accent tabular-nums">{l.qty}×</span>
                 <div className="min-w-0 flex-1">
                   <p className="text-lg leading-snug">{p.name}</p>
                   {p.groups.length > 0 && (
@@ -1954,15 +1977,21 @@ function Review({
                   <button onClick={() => onEdit(l.key, { qty: l.qty - 1 })} aria-label={`Menos ${p.name}`} className="flex size-10 items-center justify-center border border-line-strong text-fg-muted active:scale-95">
                     <Minus size={16} />
                   </button>
-                  <span className="w-9 text-center font-display text-2xl font-light text-accent tabular-nums">{l.qty}</span>
                   <button onClick={() => onEdit(l.key, { qty: l.qty + 1 })} aria-label={`Mais ${p.name}`} className="flex size-10 items-center justify-center border border-line-strong text-fg-muted active:scale-95">
                     <Plus size={16} />
                   </button>
                 </div>
               </div>
-              <div className="mt-2">
-                <NoteInput line={l} product={p} onChange={(notes) => onEdit(l.key, { notes })} />
-              </div>
+              {/* Como no Lançar: recolhida mostra só o resumo; tocar abre para editar. */}
+              <button onClick={() => toggle(l.key)} aria-expanded={notesOpen.includes(l.key)} className="mt-2 flex w-full items-center gap-2 text-left text-sm">
+                <span className={cx("min-w-0 flex-1 truncate", l.notes ? "text-orange" : "text-fg-faint")}>{l.notes && !notesOpen.includes(l.key) ? l.notes : notesOpen.includes(l.key) ? "Observação" : "+ observação"}</span>
+                <ChevronDown size={14} className={cx("shrink-0 text-fg-faint transition-transform duration-300", notesOpen.includes(l.key) && "rotate-180")} />
+              </button>
+              {notesOpen.includes(l.key) && (
+                <div className="mt-2 border-l-2 border-orange bg-surface-2/70 p-3" style={{ animation: "entra .35s var(--ease-out-soft) both" }}>
+                  <NoteInput line={l} product={p} onChange={(notes) => onEdit(l.key, { notes })} />
+                </div>
+              )}
             </li>
           );
         })}

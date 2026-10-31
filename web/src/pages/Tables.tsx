@@ -17,6 +17,18 @@ const STATE_CELL: Record<TableState, string> = {
 };
 const STATE_DOT: Record<TableState, string> = { livre: "border border-line-strong", consumo: "bg-accent", conta: "bg-warning", ociosa: "border border-accent bg-accent/10" };
 
+/** Seção que abre e fecha; o aparelho lembra como ela ficou. */
+function useRemembered(name: string): [boolean, () => void] {
+  const key = `comandix.recolhido.${name}`;
+  const [open, setOpen] = useState(() => localStorage.getItem(key) !== "1");
+  const toggle = () =>
+    setOpen((o) => {
+      localStorage.setItem(key, o ? "1" : "0");
+      return !o;
+    });
+  return [open, toggle];
+}
+
 function greeting() {
   const h = new Date().getHours();
   return h < 12 ? "Bom dia" : h < 18 ? "Boa tarde" : "Boa noite";
@@ -91,6 +103,9 @@ export function Tables() {
   const [error, setError] = useState("");
   const [mine, setMine] = useState(user?.role === "garcom");
   const [page, setPage] = useState(0);
+  const [mapOpen, toggleMap] = useRemembered("mapa");
+  const [serviceOpen, toggleService] = useRemembered("atendimento");
+  const showMap = mapOpen || !!typed; // digitou um número: o mapa filtrado aparece mesmo recolhido
 
   const count = floor?.count ?? 0;
   const all = floor?.open ?? [];
@@ -164,9 +179,11 @@ export function Tables() {
             <ArrowRight size={30} strokeWidth={1.4} className="transition-transform duration-300 group-hover:translate-x-1" />
           </button>
         </form>
-        <p className={cx("mt-3 mb-8 h-5 text-sm", error ? "text-accent" : "text-fg-faint")}>
-          {error || (typedTable ? `Mesa ${typed} em atendimento · ${typedTable.waiter_name}` : typed ? `Mesa ${typed} livre · Enter para abrir` : "Digite o número e aperte Enter")}
-        </p>
+        {error || typed ? (
+          <p className={cx("mt-3 mb-8 text-sm", error ? "text-accent" : "text-fg-faint")}>{error || (typedTable ? `Mesa ${typed} em atendimento · ${typedTable.waiter_name}` : `Mesa ${typed} livre · Enter para abrir`)}</p>
+        ) : (
+          <div className="mb-8" />
+        )}
 
         <div className="entra mb-12 grid grid-cols-3 border border-line bg-surface-0/60" style={stagger(2)}>
           <Stat label="Ocupadas" value={`${all.length}`} detail={`de ${count}`} />
@@ -176,12 +193,16 @@ export function Tables() {
 
         {/* No celular, as mesas em atendimento vêm antes do mapa: é o que o garçom mais consulta. */}
         <div className="mb-12 lg:hidden">
-          <InService open={open} mine={mine} setMine={setMine} idle={idle} onMenu={(e, t) => openMenu(e, tableMenu(t.number, t), `Mesa ${pad(t.number)}`)} />
+          <InService shown={serviceOpen} onToggle={toggleService} open={open} mine={mine} setMine={setMine} idle={idle} onMenu={(e, t) => openMenu(e, tableMenu(t.number, t), `Mesa ${pad(t.number)}`)} />
         </div>
 
         <section>
-          <SectionTitle right={<span className="label text-fg-faint">{typed ? `${mapNumbers.length} encontradas` : `${count} mesas`}</span>}>Mapa do salão</SectionTitle>
+          <SectionTitle open={showMap} onToggle={toggleMap} right={<span className="label text-fg-faint">{typed ? `${mapNumbers.length} encontradas` : `${count} mesas`}</span>}>
+            Mapa do salão
+          </SectionTitle>
 
+          {showMap && (
+          <>
           <ul className="mb-4 flex flex-wrap gap-x-5 gap-y-2" aria-label="Legenda">
             {(Object.keys(STATE_LABEL) as TableState[]).map((s) => (
               <li key={s} className="label flex items-center gap-2 text-[0.56rem] text-fg-faint">
@@ -234,20 +255,24 @@ export function Tables() {
               );
             })}
           </div>
+          </>
+          )}
         </section>
       </div>
 
       <aside className="hidden lg:sticky lg:top-24 lg:block lg:self-start">
-        <InService open={open} mine={mine} setMine={setMine} idle={idle} onMenu={(e, t) => openMenu(e, tableMenu(t.number, t), `Mesa ${pad(t.number)}`)} />
+        <InService shown={serviceOpen} onToggle={toggleService} open={open} mine={mine} setMine={setMine} idle={idle} onMenu={(e, t) => openMenu(e, tableMenu(t.number, t), `Mesa ${pad(t.number)}`)} />
       </aside>
     </div>
   );
 }
 
-function InService({ open, mine, setMine, idle, onMenu }: { open: OpenTable[]; mine: boolean; setMine: (m: boolean) => void; idle: number; onMenu: (e: React.MouseEvent, t: OpenTable) => void }) {
+function InService({ shown, onToggle, open, mine, setMine, idle, onMenu }: { shown: boolean; onToggle: () => void; open: OpenTable[]; mine: boolean; setMine: (m: boolean) => void; idle: number; onMenu: (e: React.MouseEvent, t: OpenTable) => void }) {
   return (
     <>
       <SectionTitle
+        open={shown}
+        onToggle={onToggle}
         right={
           <div className="flex border border-line">
             {[false, true].map((m) => (
@@ -265,7 +290,7 @@ function InService({ open, mine, setMine, idle, onMenu }: { open: OpenTable[]; m
         Em atendimento
       </SectionTitle>
 
-      {open.length === 0 ? (
+      {!shown ? null : open.length === 0 ? (
         <Empty icon={<Coffee size={28} strokeWidth={1.2} />} title={mine ? "Nenhuma mesa sua" : "Salão vazio"}>
           Digite o número da mesa para abrir uma comanda.
         </Empty>
