@@ -33,7 +33,7 @@ import { PrintStatus } from "./PrintStatus";
 import { useAuth } from "../lib/auth";
 import { ConfirmDialog, Kbd, Sheet, cx, useHotkeys, useToast } from "./ui";
 
-export type Item = { to: string; label: string; icon: LucideIcon; roles: Role[]; desc: string };
+export type Item = { to: string; label: string; icon: LucideIcon; roles: Role[]; desc: string; soon?: boolean }; // soon: card sem função, ainda não existe
 export type Module = { key: string; title: string; icon: LucideIcon; desc: string; items: Item[]; to?: string; roles?: Role[] };
 
 const ALL: Role[] = ["admin", "caixa", "garcom", "cozinha"];
@@ -58,11 +58,11 @@ export const MODULES: Module[] = [
     icon: Settings2,
     desc: "Cadastros e configurações",
     items: [
-      { to: "/gestao/geral", label: "Geral", icon: Settings2, roles: ["admin"], desc: "Mesas, produção, conta, caixa e comprovantes" },
+      { to: "/gestao/geral", label: "Geral", icon: Settings2, roles: ["admin"], desc: "Mesas, produção, pagamentos, conta e comprovantes" },
       { to: "/gestao/produtos", label: "Produtos", icon: Package, roles: ["admin"], desc: "Preço, categorias e produtos" },
       { to: "/gestao/funcionarios", label: "Funcionários", icon: UsersRound, roles: ["admin"], desc: "Garçons, caixa e produção, com login e função" },
       { to: "/gestao/impressoras", label: "Impressoras", icon: Printer, roles: ["admin"], desc: "Impressoras de rede e a fila de impressão" },
-      { to: "/gestao/pagamentos", label: "Pagamentos", icon: CreditCard, roles: ["admin"], desc: "Formas de pagamento aceitas no caixa" },
+      { to: "/gestao/pagamentos", label: "Pagamentos", icon: CreditCard, roles: ["admin"], desc: "Controle financeiro do negócio", soon: true },
       { to: "/gestao/backups", label: "Backups", icon: DatabaseBackup, roles: ["admin"], desc: "Exportar e importar os dados" },
     ],
   },

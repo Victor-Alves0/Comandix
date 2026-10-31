@@ -3,8 +3,8 @@ import { useEffect, useState } from "react";
 import { Link, Navigate, useParams } from "react-router";
 import { modulesFor } from "../components/AppLayout";
 import { AreaSelector, useProductionArea } from "../components/Areas";
-import { PageHeader, cx, stagger } from "../components/ui";
-import { api, isFinancial, money, since, type ActiveItem, type Dashboard, type Employee, type Floor, type PaymentMethod, type Printer, type Product, type Role, type Settings } from "../lib/api";
+import { PageHeader, Tag, cx, stagger } from "../components/ui";
+import { api, isFinancial, money, since, type ActiveItem, type Dashboard, type Employee, type Floor, type Printer, type Product, type Role, type Settings } from "../lib/api";
 import { useAuth } from "../lib/auth";
 
 type Stats = Record<string, { text: string; alert?: boolean }>;
@@ -28,11 +28,10 @@ async function load(key: string, role: Role, area = 0): Promise<Stats> {
     if (cash) out["/caixa"] = cash.open ? { text: `Caixa #${cash.open.session.id} aberto` } : { text: "Caixa fechado", alert: true };
   }
   if (key === "gestao") {
-    const [products, team, printers, methods, settings] = await Promise.all([
+    const [products, team, printers, settings] = await Promise.all([
       safe(api<Product[]>("/products?all=1")),
       safe(api<Employee[]>("/employees")),
       safe(api<Printer[]>("/printers")),
-      safe(api<PaymentMethod[]>("/payment-methods?all=1")),
       safe(api<Settings>("/settings")),
     ]);
     if (products) out["/gestao/produtos"] = { text: `${n(products.filter((p) => p.active).length, "produto ativo", "produtos ativos")}` };
@@ -43,7 +42,6 @@ async function load(key: string, role: Role, area = 0): Promise<Stats> {
         ? { text: bad ? `${n(bad, "impressora parada", "impressoras paradas")}` : `${n(printers.length, "impressora", "impressoras")} respondendo`, alert: bad > 0 }
         : { text: "Nenhuma impressora cadastrada", alert: true };
     }
-    if (methods) out["/gestao/pagamentos"] = { text: `${n(methods.filter((m) => m.active).length, "forma ativa", "formas ativas")}` };
     const backups = await safe(api<{ files: { created_at: string }[] }>("/backups"));
     if (backups) out["/gestao/backups"] = backups.files.length ? { text: `última cópia ${since(backups.files[0].created_at) === "agora" ? "agora" : "há " + since(backups.files[0].created_at)}` } : { text: "Nenhuma cópia ainda", alert: true };
     if (settings) out["/gestao/geral"] = { text: `${settings.table_count} mesas · serviço ${settings.service_percent}%` };
@@ -101,6 +99,21 @@ export function ModuleHub() {
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {mod.items.map((it, i) => {
           const s = stats[it.to];
+          if (it.soon)
+            return (
+              <div key={it.to} style={stagger(i + 1)} aria-disabled className="card entra relative flex flex-col justify-between overflow-hidden p-5 opacity-50 sm:min-h-52 sm:p-7">
+                <div className="flex items-start justify-between">
+                  <span className="flex size-10 items-center justify-center border border-line-strong text-fg-muted sm:size-12">
+                    <it.icon size={21} strokeWidth={1.4} />
+                  </span>
+                  <Tag>Em breve</Tag>
+                </div>
+                <div className="mt-5 sm:mt-10">
+                  <h2 className="display text-2xl sm:text-3xl">{it.label}</h2>
+                  <p className="mt-2 text-sm leading-relaxed text-fg-faint">{it.desc}</p>
+                </div>
+              </div>
+            );
           return (
             <Link
               key={it.to}

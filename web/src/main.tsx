@@ -18,7 +18,6 @@ import { KitchenHistory } from "./pages/KitchenHistory";
 import { Transfers } from "./pages/Transfers";
 import { Login } from "./pages/Login";
 import { Menu } from "./pages/Menu";
-import { Payments } from "./pages/Payments";
 import { Printers } from "./pages/Printers";
 import { Backups } from "./pages/Backups";
 import { Sales } from "./pages/Sales";
@@ -47,7 +46,7 @@ const router = createBrowserRouter([
       { path: "gestao/produtos", element: only(["admin"], <Menu />) },
       { path: "gestao/funcionarios", element: only(["admin"], <Team />) },
       { path: "gestao/impressoras", element: only(["admin"], <Printers />) },
-      { path: "gestao/pagamentos", element: only(["admin"], <Payments />) },
+      { path: "gestao/pagamentos", element: <Navigate to="/gestao/geral" replace /> },
       { path: "gestao/geral", element: only(["admin"], <Settings />) },
       { path: "gestao/debug", element: only(["admin"], <Debug />) },
       { path: "gestao/backups", element: only(["admin"], <Backups />) },

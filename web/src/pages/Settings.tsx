@@ -2,6 +2,7 @@ import { Activity, ChevronRight, Minus, Plus, Printer as PrinterIcon } from "luc
 import { Link } from "react-router";
 import { useEffect, useState } from "react";
 import { AreaManager } from "../components/Areas";
+import { PaymentManager } from "../components/PaymentMethods";
 import { Alert, Button, InfoTip, Loading, PageHeader, SectionTitle, Switch, cx, stagger, useToast } from "../components/ui";
 import { api, type Printer, type Settings as SettingsData } from "../lib/api";
 
@@ -127,6 +128,11 @@ export function Settings() {
       <section className="entra" style={stagger(2)}>
         <SectionTitle>Áreas de produção</SectionTitle>
         <AreaManager />
+      </section>
+
+      <section className="entra" style={stagger(2)}>
+        <SectionTitle>Formas de pagamento</SectionTitle>
+        <PaymentManager />
       </section>
 
       <section className="entra" style={stagger(2)}>
