@@ -34,6 +34,12 @@ sed "s|@COMANDIX@|$CMD|g" comandix.desktop >"$D/applications/comandix.desktop"
 command -v update-desktop-database >/dev/null && update-desktop-database -q "$D/applications" 2>/dev/null || true
 command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t "$D/icons/hicolor" 2>/dev/null || true
 
+# Serviço criado por versão antiga religava mesmo desligado pelo sistema.
+UNIDADE="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/comandix.service"
+if [ -f "$UNIDADE" ] && grep -q '^Restart=always' "$UNIDADE"; then
+	sed -i 's/^Restart=always/Restart=on-failure/' "$UNIDADE"
+	systemctl --user daemon-reload 2>/dev/null
+fi
 [ $estava = 1 ] && "$CMD" iniciar >/dev/null
 
 echo

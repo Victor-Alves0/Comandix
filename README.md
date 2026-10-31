@@ -39,6 +39,7 @@ Ele instala para o usuário atual e não precisa de internet nem de Go/Node:
   instalador mais novo atualiza o programa e mantém os dados, e se estiver ligado ele volta ligado.
 - Ligar junto com o computador é opcional e começa desligado: `comandix iniciar-sozinho ligar`
   (ou `desligar`). Usa o systemd do usuário, liga quando ele entra na sessão e volta se o programa cair.
+- O gerente desliga pelo próprio sistema (Sair → Desligar sistema). Para ligar de novo: `comandix`.
 - Outra porta: `PORTA=8081` em `~/.config/comandix/comandix.conf`.
 - `comandix desinstalar` remove o programa e o atalho; os dados ficam.
 

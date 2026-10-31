@@ -1,13 +1,16 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -17,9 +20,11 @@ type Server struct {
 	dbPath  string
 	secret  atomic.Pointer[[]byte] // trocado ao restaurar um backup (todo mundo entra de novo)
 	spool   *spooler
-	guard   *loginGuard // segura tentativas de senha em sequência
-	backups string      // pasta dos backups automáticos, ao lado do banco
-	debug   *debugLog   // medições de tempo e erros, em arquivo à parte
+	guard   *loginGuard   // segura tentativas de senha em sequência
+	backups string        // pasta dos backups automáticos, ao lado do banco
+	debug   *debugLog     // medições de tempo e erros, em arquivo à parte
+	quit    chan struct{} // fechado quando o gerente desliga o sistema
+	quitOne sync.Once
 }
 
 func (s *Server) key() []byte { return *s.secret.Load() }
@@ -29,7 +34,7 @@ func main() {
 	addr := env("COMANDIX_ADDR", ":8080")
 
 	db := openDB(dbPath)
-	s := &Server{db: db, dbPath: dbPath, backups: filepath.Join(filepath.Dir(dbPath), "backups")}
+	s := &Server{db: db, dbPath: dbPath, backups: filepath.Join(filepath.Dir(dbPath), "backups"), quit: make(chan struct{})}
 	secret := loadSecret(db)
 	s.secret.Store(&secret)
 	s.debug = newDebugLog(dbPath)
@@ -40,6 +45,7 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/auth/login", s.login)
 	mux.HandleFunc("GET /api/auth/me", s.auth(s.me))
+	mux.HandleFunc("POST /api/system/shutdown", s.auth(s.shutdown, "admin"))
 
 	mux.HandleFunc("GET /api/employees", s.auth(s.listEmployees, "admin"))
 	mux.HandleFunc("POST /api/employees", s.auth(s.createEmployee, "admin"))
@@ -151,7 +157,29 @@ func main() {
 		IdleTimeout:       2 * time.Minute,
 		MaxHeaderBytes:    64 << 10,
 	}
-	log.Fatal(srv.ListenAndServe())
+	go func() {
+		if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+			log.Fatal(err)
+		}
+	}()
+
+	// Desligado pelo gerente: termina o que está em andamento, fecha o banco e sai com 0,
+	// para o serviço do sistema (Restart=on-failure) não ligar de novo.
+	<-s.quit
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(ctx); err != nil {
+		srv.Close() // aparelhos presos em conexão aberta não seguram o desligamento
+	}
+	db.Close()
+	log.Print("Comandix desligado")
+}
+
+// shutdown desliga o servidor. Só o gerente chega aqui; a resposta sai antes de fechar.
+func (s *Server) shutdown(w http.ResponseWriter, r *http.Request) {
+	log.Printf("sistema desligado por %s", userFrom(r).Name)
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	s.quitOne.Do(func() { close(s.quit) })
 }
 
 func env(key, def string) string {

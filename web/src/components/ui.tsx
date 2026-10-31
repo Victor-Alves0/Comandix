@@ -252,7 +252,7 @@ export function Sheet({
 }
 
 /** Confirmação por cima de tudo, com a cara do sistema. O Esc fecha só ela, não a janela de baixo. */
-export function ConfirmDialog({ title, text, confirm, onConfirm, onClose }: { title: string; text?: string; confirm: string; onConfirm: () => Promise<unknown>; onClose: () => void }) {
+export function ConfirmDialog({ title, text, confirm, icon, onConfirm, onClose }: { title: string; text?: string; confirm: string; icon?: ReactNode; onConfirm: () => Promise<unknown>; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -275,7 +275,7 @@ export function ConfirmDialog({ title, text, confirm, onConfirm, onClose }: { ti
             Cancelar
           </Button>
           <Button type="button" loading={busy} onClick={() => (setBusy(true), onConfirm().finally(() => setBusy(false)))}>
-            <Trash2 size={14} /> {confirm}
+            {icon ?? <Trash2 size={14} />} {confirm}
           </Button>
         </div>
       </div>

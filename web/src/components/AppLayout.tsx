@@ -15,6 +15,7 @@ import {
   Package,
   PanelLeftClose,
   PanelLeftOpen,
+  Power,
   Printer,
   Settings2,
   Target,
@@ -26,11 +27,11 @@ import {
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, Navigate, Outlet, useLocation, useNavigate } from "react-router";
 import { trackPage } from "../lib/telemetry";
-import { ROLE_LABEL, type Role, type User } from "../lib/api";
+import { ROLE_LABEL, api, type Role, type User } from "../lib/api";
 import { Notices, SoundToggle } from "./Notices";
 import { PrintStatus } from "./PrintStatus";
 import { useAuth } from "../lib/auth";
-import { Kbd, Sheet, cx, useHotkeys } from "./ui";
+import { ConfirmDialog, Kbd, Sheet, cx, useHotkeys, useToast } from "./ui";
 
 export type Item = { to: string; label: string; icon: LucideIcon; roles: Role[]; desc: string };
 export type Module = { key: string; title: string; icon: LucideIcon; desc: string; items: Item[]; to?: string; roles?: Role[] };
@@ -140,6 +141,22 @@ export function AppLayout() {
   useEffect(() => trackPage(path), [path]);
   const navigate = useNavigate();
   const [help, setHelp] = useState(false);
+  const toast = useToast();
+  const [leaving, setLeaving] = useState(false); // opções do Sair
+  const [confirmOff, setConfirmOff] = useState(false);
+  const [off, setOff] = useState(false);
+
+  // Só o gerente tem o que escolher; os outros saem direto.
+  const askLeave = () => (user?.role === "admin" ? setLeaving(true) : logout());
+  const shutdown = async () => {
+    try {
+      await api("/system/shutdown", { method: "POST" });
+      setOff(true);
+    } catch (e) {
+      toast((e as Error).message, "error");
+      setConfirmOff(false);
+    }
+  };
 
   // Alt+1…9 levam a cada item do menu lateral, na ordem; "?" mostra a lista de atalhos.
   const jump = user ? (modulesFor(user).length === 1 ? modulesFor(user)[0].items.map((i) => i.to) : modulesFor(user).map(hubPath)) : [];
@@ -164,6 +181,14 @@ export function AppLayout() {
 
   if (loading) return <Splash />;
   if (!user) return <Navigate to="/login" replace />;
+  if (off) {
+    return (
+      <div className="flex min-h-dvh flex-col items-center justify-center gap-4 px-6 text-center">
+        <Logo className="text-4xl" />
+        <p className="label text-accent">Sistema desligado</p>
+      </div>
+    );
+  }
 
   const mods = modulesFor(user);
   const active = moduleOf(mods, path);
@@ -188,8 +213,8 @@ export function AppLayout() {
         )}
         style={{ transitionTimingFunction: "var(--ease-out-soft)" }}
       >
-        <div className="flex h-16 shrink-0 items-center border-b border-line px-[1.15rem]">
-          <img src="/favicon.svg" alt="" className="size-[1.7rem] shrink-0" />
+        <div className="flex h-16 shrink-0 items-center border-b border-line px-[0.9375rem]">
+          <img src="/favicon.svg" alt="" className="size-[2.125rem] shrink-0" />
           <Logo className={cx("ml-3 text-xl", label)} />
         </div>
 
@@ -213,7 +238,7 @@ export function AppLayout() {
             {pinned ? <PanelLeftClose size={18} strokeWidth={1.6} className="shrink-0" /> : <PanelLeftOpen size={18} strokeWidth={1.6} className="shrink-0" />}
             <span className={cx("label text-[0.7rem]", label)}>{pinned ? "Recolher menu" : "Fixar menu aberto"}</span>
           </button>
-          <button onClick={logout} className="flex h-11 w-full items-center gap-4 px-[1.4rem] whitespace-nowrap text-fg-faint hover:text-accent">
+          <button onClick={askLeave} className="flex h-11 w-full items-center gap-4 px-[1.4rem] whitespace-nowrap text-fg-faint hover:text-accent">
             <LogOut size={18} strokeWidth={1.6} className="shrink-0" />
             <span className={cx("label text-[0.7rem]", label)}>Sair</span>
           </button>
@@ -302,11 +327,34 @@ export function AppLayout() {
               </Link>
             ))}
           </div>
-          <button onClick={logout} className="flex h-14 w-full items-center gap-4 px-5 text-fg-faint">
+          <button onClick={askLeave} className="flex h-14 w-full items-center gap-4 px-5 text-fg-faint">
             <LogOut size={19} strokeWidth={1.6} />
             <span className="label text-[0.72rem]">Sair</span>
           </button>
         </div>
+      )}
+
+      <Sheet open={leaving} onClose={() => setLeaving(false)} title="Sair">
+        <div className="grid gap-2">
+          <button onClick={logout} className="card flex items-center gap-4 px-5 py-4 text-left transition-colors hover:border-accent">
+            <LogOut size={18} strokeWidth={1.6} className="text-fg-muted" />
+            <span className="text-sm">Sair</span>
+          </button>
+          <button onClick={() => (setLeaving(false), setConfirmOff(true))} className="card flex items-center gap-4 px-5 py-4 text-left transition-colors hover:border-accent">
+            <Power size={18} strokeWidth={1.6} className="text-accent" />
+            <span className="text-sm">Desligar sistema</span>
+          </button>
+        </div>
+      </Sheet>
+      {confirmOff && (
+        <ConfirmDialog
+          title="Desligar o sistema?"
+          text="Todos os aparelhos param até ligar de novo no computador."
+          confirm="Desligar"
+          icon={<Power size={14} />}
+          onConfirm={shutdown}
+          onClose={() => setConfirmOff(false)}
+        />
       )}
     </div>
   );

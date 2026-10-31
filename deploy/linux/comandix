@@ -138,7 +138,7 @@ After=network-online.target
 
 [Service]
 ExecStart=$EU servidor
-Restart=always
+Restart=on-failure
 RestartSec=5
 StandardOutput=append:$LOG
 StandardError=append:$LOG
