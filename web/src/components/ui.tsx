@@ -223,6 +223,7 @@ export function Sheet({
   onClose,
   title,
   kicker,
+  heading,
   children,
   footer,
   wide,
@@ -235,6 +236,7 @@ export function Sheet({
   onClose: () => void;
   title: string;
   kicker?: string;
+  heading?: ReactNode; // cabeçalho próprio, no lugar de kicker e título
   children: ReactNode;
   footer?: ReactNode;
   wide?: boolean;
@@ -272,10 +274,12 @@ export function Sheet({
         )}
       >
         <div className={cx("flex items-start justify-between gap-4 border-b border-line px-6 pt-6 pb-5", full && "max-sm:pt-3 max-sm:pb-3")}>
-          <div>
-            {kicker && <p className="label text-accent">{kicker}</p>}
-            <h2 className={cx("display mt-2 text-3xl", full && "max-sm:mt-1 max-sm:text-xl")}>{title}</h2>
-          </div>
+          {heading ?? (
+            <div>
+              {kicker && <p className="label text-accent">{kicker}</p>}
+              <h2 className={cx("display mt-2 text-3xl", full && "max-sm:mt-1 max-sm:text-xl")}>{title}</h2>
+            </div>
+          )}
           <div className="flex shrink-0 gap-2">
             {actions}
             <IconButton label="Fechar" onClick={onClose}>

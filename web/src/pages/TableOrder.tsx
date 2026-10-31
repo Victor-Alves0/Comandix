@@ -44,7 +44,13 @@ const left = (i: OrderItem) => i.quantity - i.canceled_qty;
 const cents = (s: string) => Math.round(parseFloat(s.replace(/\./g, "").replace(",", ".")) * 100) || 0;
 const typed = (c: number) => (c / 100).toFixed(2).replace(".", ",");
 
+/** key: trocar de mesa começa a tela do zero, sem mostrar os dados da mesa anterior. */
 export function TableOrder() {
+  const { number } = useParams();
+  return <TableScreen key={number} />;
+}
+
+function TableScreen() {
   const { number } = useParams();
   const navigate = useNavigate();
   const toast = useToast();
@@ -445,6 +451,7 @@ export function TableOrder() {
           tableNumber={data.number}
           showMoney={showMoney}
           onClose={() => setSheet(null)}
+          onMove={(n) => navigate(`/mesa/${n}?acao=pedido`, { replace: true })}
           onSent={(o, n, prints) => {
             setOrder(o);
             setSheet(null);
@@ -1369,6 +1376,14 @@ function loadDraft(key: string): Draft {
 }
 
 /** Junta a leva no que já foi salvo: mesmo produto, complementos e observação viram uma linha só. */
+/** Pedido a caminho de outra mesa: a tela seguinte o assume e soma com o rascunho que já houver lá. */
+let moving: { draft: Draft; review: boolean } | null = null;
+
+function joinDrafts(a: Draft, b: Draft): Draft {
+  const fresh = (ls: Line[]) => ls.map((l) => ({ ...l, key: nextKey++ }));
+  return { lines: merge(a.lines, fresh(b.lines)), batch: merge(a.batch, fresh(b.batch)) };
+}
+
 function merge(lines: Line[], batch: Line[]) {
   const out = [...lines];
   for (const b of batch) {
@@ -1384,27 +1399,40 @@ function AddItems({
   tableNumber,
   showMoney,
   onClose,
+  onMove,
   onSent,
 }: {
   orderId: number | null; // nulo: mesa livre, que só abre quando este pedido for lançado
   tableNumber: number;
   showMoney: boolean;
   onClose: () => void;
+  onMove: (table: number) => void;
   onSent: (o: Order, count: number, prints: PrintResult[] | null) => void;
 }) {
   const [products, setProducts] = useState<Product[] | null>(null);
   const [category, setCategory] = useState("Todos");
   const [query, setQuery] = useState("");
   // Rascunho salvo no aparelho: fechar a janela sem querer não perde o que já foi anotado.
-  const draftKey = `comandix.rascunho.${orderId ?? `mesa.${tableNumber}`}`;
-  const [draft, setDraft] = useState<Draft>(() => loadDraft(draftKey));
+  // A chave não muda com a tela aberta, mesmo que outro garçom abra a mesa nesse meio-tempo.
+  const freeKey = `comandix.rascunho.mesa.${tableNumber}`;
+  const [draftKey] = useState(() => (orderId ? `comandix.rascunho.${orderId}` : freeKey));
+  const [draft, setDraft] = useState<Draft>(() => {
+    let d = loadDraft(draftKey);
+    if (draftKey !== freeKey) d = joinDrafts(d, loadDraft(freeKey)); // anotado com a mesa livre, que abriu depois
+    return moving ? joinDrafts(d, moving.draft) : d;
+  });
+  const [changing, setChanging] = useState(false);
   const { lines, batch } = draft;
   useEffect(() => {
     if (lines.length || batch.length) localStorage.setItem(draftKey, JSON.stringify(draft));
     else localStorage.removeItem(draftKey);
   }, [draft, lines.length, batch.length, draftKey]);
   // Abas: Lançar (salva cada leva com a sua observação) e Conferir (edita o que foi salvo e manda para a mesa).
-  const [step, setStep] = useState<"montar" | "conferir">("montar");
+  const [step, setStep] = useState<"montar" | "conferir">(() => (moving?.review ? "conferir" : "montar"));
+  useEffect(() => {
+    moving = null;
+    if (draftKey !== freeKey) localStorage.removeItem(freeKey);
+  }, [draftKey, freeKey]);
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
   const [hi, setHi] = useState(0); // produto destacado pelas setas
@@ -1487,6 +1515,12 @@ function AddItems({
     setStep(tab);
   };
 
+  function moveTo(table: number) {
+    moving = { draft, review: step === "conferir" };
+    localStorage.removeItem(draftKey);
+    onMove(table);
+  }
+
   async function send() {
     setSending(true);
     setError("");
@@ -1548,6 +1582,7 @@ function AddItems({
       if (!(e.target as Element).closest?.("[data-fluxo]")) setFlow(null);
     };
     const onKey = (e: KeyboardEvent) => {
+      if (changing) return; // a janela de trocar mesa cuida do próprio teclado
       const el = e.target as HTMLElement;
       if (el.tagName === "SELECT" || e.altKey) return;
       if (flow && e.key === "Escape" && !picking) {
@@ -1648,15 +1683,26 @@ function AddItems({
   }
 
   return (
+    <>
     <Sheet
       open
       wide
       tall
       full
       swipe={picking ? undefined : { left: step === "montar" ? () => (setFlow(null), openTab("conferir")) : undefined, right: step === "conferir" ? () => openTab("montar") : undefined }}
-      onClose={() => (picking ? setPicking(null) : onClose())}
+      onClose={() => (changing ? setChanging(false) : picking ? setPicking(null) : onClose())}
       kicker={`Mesa ${pad(tableNumber)}`}
       title={picked ? picked.name : "Pedido"}
+      heading={
+        picked ? undefined : (
+          <div className="flex min-w-0 items-baseline gap-3">
+            <button type="button" onClick={() => setChanging(true)} aria-label={`Mesa ${pad(tableNumber)}: trocar mesa`} className="display flex items-center gap-1 text-3xl hover:text-accent">
+              Mesa {pad(tableNumber)} <ChevronDown size={18} className="text-accent" />
+            </button>
+            <span className="label text-fg-faint">Pedido</span>
+          </div>
+        )
+      }
       footer={
         picking && picked ? (
           <div className="flex gap-2">
@@ -1886,6 +1932,60 @@ function AddItems({
       )}
       </>
       )}
+    </Sheet>
+    {changing && <ChangeTable current={tableNumber} onClose={() => setChanging(false)} onPick={moveTo} />}
+    </>
+  );
+}
+
+/** Troca a mesa do pedido que ainda está sendo tirado. */
+function ChangeTable({ current, onClose, onPick }: { current: number; onClose: () => void; onPick: (n: number) => void }) {
+  const [to, setTo] = useState("");
+  const [floor, setFloor] = useState<Floor | null>(null);
+  useEffect(() => {
+    api<Floor>("/tables").then(setFloor, () => {});
+  }, []);
+  const n = Number(to);
+  const dest = floor?.open.find((t) => t.number === n);
+  const outside = !!floor && !!to && (n < 1 || n > floor.count);
+  const can = !!to && n > 0 && !outside && n !== current;
+  const hint = !to
+    ? ""
+    : outside
+      ? `O salão tem mesas de 1 a ${floor!.count}.`
+      : n === current
+        ? "É a mesa atual."
+        : dest
+          ? `Aberta (${dest.waiter_name.split(" ")[0]}): o pedido entra na conta dela.`
+          : floor
+            ? "Livre."
+            : "";
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      kicker={`Mesa ${pad(current)}`}
+      title="Trocar mesa"
+      footer={
+        <Button size="lg" className="w-full" disabled={!can} onClick={() => onPick(n)}>
+          {can ? `Trocar para a mesa ${pad(n)}` : "Trocar mesa"}
+        </Button>
+      }
+    >
+      <label className="block border-b-2 border-line-strong pb-1 focus-within:border-accent">
+        <span className="label text-fg-faint">Nova mesa</span>
+        <input
+          inputMode="numeric"
+          autoFocus
+          aria-label="Nova mesa"
+          value={to}
+          onChange={(e) => setTo(e.target.value.replace(/\D/g, "").slice(0, 4))}
+          onKeyDown={(e) => e.key === "Enter" && can && onPick(n)}
+          placeholder="—"
+          className="display mt-1 w-full bg-transparent text-6xl outline-none placeholder:text-line-strong"
+        />
+      </label>
+      <p className={cx("mt-3 min-h-4 text-xs", outside || n === current ? "text-accent" : dest ? "text-warning" : "text-success")}>{hint}</p>
     </Sheet>
   );
 }
