@@ -1,4 +1,4 @@
-import { Check, Plus, Trash2, X } from "lucide-react";
+import { Check, ChevronDown, Plus, Trash2, X } from "lucide-react";
 import { useState } from "react";
 import { money, toCents, type OptionGroup, type Product } from "../lib/api";
 import { Button, Switch, cx } from "./ui";
@@ -142,6 +142,13 @@ const small = "h-10 min-w-0 border-b border-line bg-transparent px-1 outline-non
 
 export function GroupsEditor({ value, onChange }: { value: EditGroup[]; onChange: (g: EditGroup[]) => void }) {
   const set = (i: number, patch: Partial<EditGroup>) => onChange(value.map((g, j) => (j === i ? { ...g, ...patch } : g)));
+  // Grupos fechados para não poluir; grupo novo já abre.
+  const [opened, setOpened] = useState<number[]>([]);
+  const toggle = (i: number) => setOpened((o) => (o.includes(i) ? o.filter((x) => x !== i) : [...o, i]));
+  const remove = (i: number) => {
+    onChange(value.filter((_, j) => j !== i));
+    setOpened((o) => o.filter((x) => x !== i).map((x) => (x > i ? x - 1 : x)));
+  };
   const setOpt = (i: number, k: number, patch: Partial<EditGroup["options"][number]>) =>
     set(i, { options: value[i].options.map((o, j) => (j === k ? { ...o, ...patch } : o)) });
 
@@ -150,26 +157,31 @@ export function GroupsEditor({ value, onChange }: { value: EditGroup[]; onChange
       {value.map((g, i) => (
         <div key={i} className="border border-line bg-surface-2/40 p-4">
           <div className="flex items-center gap-2">
+            <button type="button" onClick={() => toggle(i)} aria-expanded={opened.includes(i)} aria-label={`${opened.includes(i) ? "Fechar" : "Abrir"} ${g.name || "grupo"}`} className="flex size-9 shrink-0 items-center justify-center text-fg-faint hover:text-fg">
+              <ChevronDown size={16} className={cx("transition-transform duration-300", opened.includes(i) && "rotate-180")} />
+            </button>
             <input value={g.name} onChange={(e) => set(i, { name: e.target.value })} placeholder="Nome do grupo (ex.: Sabor)" aria-label="Nome do grupo" className={cx(small, "flex-1 text-[0.95rem]")} />
-            <button type="button" onClick={() => onChange(value.filter((_, j) => j !== i))} aria-label="Remover grupo" className="flex size-9 items-center justify-center text-fg-faint hover:text-accent">
+            {!opened.includes(i) && (
+              <span className="shrink-0 text-xs text-fg-faint">
+                {g.options.filter((o) => o.name.trim()).length} {g.options.filter((o) => o.name.trim()).length === 1 ? "opção" : "opções"}
+              </span>
+            )}
+            <button type="button" onClick={() => remove(i)} aria-label="Remover grupo" className="flex size-9 items-center justify-center text-fg-faint hover:text-accent">
               <Trash2 size={15} />
             </button>
           </div>
 
+          {opened.includes(i) && (
+            <>
           <div className="mt-4 grid grid-cols-2 gap-3">
             <label className="flex items-center justify-between gap-2 border border-line px-3 py-2 text-sm">
               Obrigatório
               <Switch checked={g.required} onChange={(v) => set(i, { required: v })} label="Obrigatório" />
             </label>
-            <select value={g.max} onChange={(e) => set(i, { max: Number(e.target.value) })} aria-label="Quantas escolhas" className="h-full border border-line bg-surface-2 px-2 text-sm outline-none focus:border-accent">
-              <option value={1}>Escolhe 1</option>
-              {[2, 3, 4, 5].map((n) => (
-                <option key={n} value={n}>
-                  Até {n}
-                </option>
-              ))}
-              <option value={0}>Sem limite</option>
-            </select>
+            <label className="flex items-center justify-between gap-2 border border-line px-3 py-2 text-sm">
+              Escolhe até
+              <input value={g.max || ""} onChange={(e) => set(i, { max: Number(e.target.value.replace(/\D/g, "").slice(0, 2)) })} inputMode="numeric" placeholder="Sem limite" aria-label="Quantas escolhas" className={cx(small, "h-7 w-20 text-right tabular-nums")} />
+            </label>
           </div>
 
           <div className="mt-3 grid grid-cols-2 border border-line text-sm" role="radiogroup" aria-label="Como o valor entra">
@@ -225,9 +237,11 @@ export function GroupsEditor({ value, onChange }: { value: EditGroup[]; onChange
           <button type="button" onClick={() => set(i, { options: [...g.options, { id: 0, name: "", price: "" }] })} className="mt-2 flex items-center gap-1.5 text-xs text-fg-muted hover:text-accent">
             <Plus size={13} /> Opção
           </button>
+            </>
+          )}
         </div>
       ))}
-      <button type="button" onClick={() => onChange([...value, newGroup()])} className="flex h-11 w-full items-center justify-center gap-2 border border-dashed border-line-strong text-sm text-fg-muted transition-colors hover:border-accent hover:text-accent">
+      <button type="button" onClick={() => (onChange([...value, newGroup()]), setOpened((o) => [...o, value.length]))} className="flex h-11 w-full items-center justify-center gap-2 border border-dashed border-line-strong text-sm text-fg-muted transition-colors hover:border-accent hover:text-accent">
         <Plus size={15} /> {value.length ? "Outro grupo" : "Adicionar complementos"}
       </button>
     </div>
@@ -241,7 +255,7 @@ export const defaultNotes = (kitchen: boolean) => (kitchen ? FOOD_NOTES : DRINK_
 export const noteChips = (p: Product) => (p.note_chips?.length ? p.note_chips : defaultNotes(p.kitchen));
 
 /** Editor dos atalhos de observação de um produto, no cadastro. */
-export function NoteChipsEditor({ value, kitchen, onChange }: { value: string[]; kitchen: boolean; onChange: (v: string[]) => void }) {
+export function NoteChipsEditor({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
   const [text, setText] = useState("");
   function add() {
     const chip = text.trim().replace(/\s+/g, " ").slice(0, 40);
@@ -250,7 +264,7 @@ export function NoteChipsEditor({ value, kitchen, onChange }: { value: string[];
   }
   return (
     <div>
-      {value.length > 0 ? (
+      {value.length > 0 && (
         <ul className="mb-3 flex flex-wrap gap-1.5">
           {value.map((chip) => (
             <li key={chip} className="flex items-center gap-1.5 border border-orange/50 py-1 pr-1 pl-2 text-xs text-orange">
@@ -261,13 +275,6 @@ export function NoteChipsEditor({ value, kitchen, onChange }: { value: string[];
             </li>
           ))}
         </ul>
-      ) : (
-        <p className="mb-3 text-xs leading-relaxed text-fg-faint">
-          Sem atalhos próprios, aparecem os padrões: {defaultNotes(kitchen).join(", ")}.{" "}
-          <button type="button" onClick={() => onChange(defaultNotes(kitchen))} className="text-accent hover:underline">
-            Usar como base
-          </button>
-        </p>
       )}
       <div className="flex gap-2">
         <input

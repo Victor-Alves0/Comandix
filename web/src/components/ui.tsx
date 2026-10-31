@@ -194,6 +194,7 @@ export function Sheet({
   footer,
   wide,
   tall,
+  actions,
 }: {
   open: boolean;
   onClose: () => void;
@@ -203,6 +204,7 @@ export function Sheet({
   footer?: ReactNode;
   wide?: boolean;
   tall?: boolean; // ocupa a altura toda (listas longas, como o cardápio)
+  actions?: ReactNode; // botões ao lado do fechar
 }) {
   useEffect(() => {
     if (!open) return;
@@ -235,14 +237,50 @@ export function Sheet({
             {kicker && <p className="label text-accent">{kicker}</p>}
             <h2 className="display mt-2 text-3xl">{title}</h2>
           </div>
-          <IconButton label="Fechar" onClick={onClose}>
-            <X size={18} />
-          </IconButton>
+          <div className="flex shrink-0 gap-2">
+            {actions}
+            <IconButton label="Fechar" onClick={onClose}>
+              <X size={18} />
+            </IconButton>
+          </div>
         </div>
         <div className="flex-1 overflow-y-auto px-6 py-6">{children}</div>
         {footer && <div className="pb-safe border-t border-line bg-surface-1 px-6 py-4">{footer}</div>}
       </div>
     </div>
+  );
+}
+
+/** Confirmação por cima de tudo, com a cara do sistema. O Esc fecha só ela, não a janela de baixo. */
+export function ConfirmDialog({ title, text, confirm, onConfirm, onClose }: { title: string; text?: string; confirm: string; onConfirm: () => Promise<unknown>; onClose: () => void }) {
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      onClose();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [onClose]);
+  return createPortal(
+    <div className="fixed inset-0 z-[70] flex items-center justify-center p-6" role="alertdialog" aria-modal aria-label={title}>
+      <div className="absolute inset-0 bg-ink/80 backdrop-blur-sm" style={{ animation: "surge .2s ease both" }} onClick={onClose} />
+      <div className="janela relative w-full max-w-sm border border-line-strong border-t-accent bg-surface-1 p-6 shadow-[0_40px_80px_-20px_rgb(0_0_0/0.9)]">
+        <h2 className="display text-2xl">{title}</h2>
+        {text && <p className="mt-3 text-sm text-fg-muted">{text}</p>}
+        <div className="mt-6 grid grid-cols-2 gap-2">
+          <Button type="button" variant="outline" autoFocus onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button type="button" loading={busy} onClick={() => (setBusy(true), onConfirm().finally(() => setBusy(false)))}>
+            <Trash2 size={14} /> {confirm}
+          </Button>
+        </div>
+      </div>
+    </div>,
+    document.body,
   );
 }
 

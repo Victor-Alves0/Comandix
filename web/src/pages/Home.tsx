@@ -40,7 +40,7 @@ function notices(d: Dashboard): Notice[] {
   if (!d.cash_session) out.push({ tone: "warning", tag: "Caixa fechado", text: "Abra o caixa para poder receber as contas.", to: "/caixa" });
   if (d.open.bill_requested) out.push({ tone: "warning", tag: "Conta pedida", text: `${d.open.bill_requested} ${d.open.bill_requested === 1 ? "mesa espera" : "mesas esperam"} para pagar.`, to: "/contas" });
   if (d.kitchen.oldest_min >= 20) out.push({ tone: "accent", tag: "Produção", text: `Tem pedido esperando há ${duration(d.kitchen.oldest_min)}.`, to: "/cozinha/pedidos" });
-  if (d.kitchen.ready) out.push({ tone: "success", tag: "Para servir", text: `${d.kitchen.ready} ${d.kitchen.ready === 1 ? "prato pronto" : "pratos prontos"} esperando o garçom.`, to: "/pedidos" });
+  if (d.kitchen.ready) out.push({ tone: "success", tag: "Para servir", text: `${d.kitchen.ready} ${d.kitchen.ready === 1 ? "prato pronto" : "pratos prontos"} esperando o garçom.`, to: "/mesas" });
   if (d.open.idle) out.push({ tone: "accent", tag: "Mesa ociosa", text: `${d.open.idle} ${d.open.idle === 1 ? "mesa está" : "mesas estão"} sem pedido novo há um tempo. Vale passar e oferecer algo.`, to: "/mesas" });
   if (d.canceled.units) out.push({ tone: "accent", tag: "Cancelamentos", text: `${d.canceled.units} ${d.canceled.units === 1 ? "item cancelado" : "itens cancelados"} hoje (${money(d.canceled.cents)}).`, to: "/relatorios/historico" });
   const goal = d.goals.daily_cents;

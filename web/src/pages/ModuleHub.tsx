@@ -16,19 +16,14 @@ async function load(key: string, role: Role, area = 0): Promise<Stats> {
   const safe = <T,>(p: Promise<T>) => p.catch(() => null);
   const out: Stats = {};
   if (key === "mesas") {
-    const [floor, items, cash] = await Promise.all([
+    const [floor, cash] = await Promise.all([
       safe(api<Floor>("/tables")),
-      safe(api<ActiveItem[]>("/items")),
       isFinancial({ id: 0, name: "", role, perms: [], area_id: 0, area_name: "" }) ? safe(api<{ open: { session: { id: number } } | null }>("/cash")) : null,
     ]);
     if (floor) {
       const bill = floor.open.filter((t) => t.bill_requested_at).length;
       out["/mesas"] = { text: `${n(floor.open.length, "aberta", "abertas")} de ${floor.count}` };
       out["/contas"] = { text: bill ? `${n(bill, "mesa pediu", "mesas pediram")} a conta` : "ninguém pediu a conta", alert: bill > 0 };
-    }
-    if (items) {
-      const ready = items.filter((i) => i.status === "pronto").length;
-      out["/pedidos"] = { text: ready ? `${n(ready, "prato pronto", "pratos prontos")} para servir` : `${n(items.length, "item", "itens")} em andamento`, alert: ready > 0 };
     }
     if (cash) out["/caixa"] = cash.open ? { text: `Caixa #${cash.open.session.id} aberto` } : { text: "Caixa fechado", alert: true };
   }

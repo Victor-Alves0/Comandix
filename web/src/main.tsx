@@ -18,7 +18,6 @@ import { KitchenHistory } from "./pages/KitchenHistory";
 import { Transfers } from "./pages/Transfers";
 import { Login } from "./pages/Login";
 import { Menu } from "./pages/Menu";
-import { Orders } from "./pages/Orders";
 import { Payments } from "./pages/Payments";
 import { Printers } from "./pages/Printers";
 import { Backups } from "./pages/Backups";
@@ -41,7 +40,7 @@ const router = createBrowserRouter([
       { path: "mesas", element: only(SALAO, <Tables />) },
       { path: "m/:key", element: <ModuleHub /> },
       { path: "mesa/:number", element: only(SALAO, <TableOrder />) },
-      { path: "pedidos", element: only(SALAO, <Orders />) },
+      { path: "pedidos", element: <Navigate to="/mesas" replace /> },
       { path: "contas", element: only(["admin", "caixa"], <Bills />) },
       { path: "caixa", element: only(["admin", "caixa"], <Cash />) },
       // Gestão

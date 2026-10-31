@@ -6,7 +6,6 @@ import {
   House,
   ChartColumn,
   ChefHat,
-  ClipboardList,
   Flame,
   History,
   ArrowRightLeft,
@@ -45,10 +44,9 @@ export const MODULES: Module[] = [
     key: "mesas",
     title: "Mesas",
     icon: LayoutGrid,
-    desc: "Atendimento do salão, pedidos, contas e caixa",
+    desc: "Atendimento do salão, contas e caixa",
     items: [
       { to: "/mesas", label: "Mesas", icon: LayoutGrid, roles: ["admin", "caixa", "garcom"], desc: "Mapa do salão, abrir mesa e lançar pedidos" },
-      { to: "/pedidos", label: "Pedidos", icon: ClipboardList, roles: ["admin", "caixa", "garcom"], desc: "O que está saindo e o que está pronto para servir" },
       { to: "/contas", label: "Contas", icon: Wallet, roles: ["admin", "caixa"], desc: "Contas abertas e quem pediu para fechar" },
       { to: "/caixa", label: "Caixa", icon: HandCoins, roles: ["admin", "caixa"], desc: "Abertura, sangria, suprimento e fechamento do dia" },
     ],
@@ -326,6 +324,7 @@ const SHORTCUTS: [string, [string, string][]][] = [
   ["Mapa de mesas", [["0–9", "digitar o número da mesa"], ["↵", "abrir a mesa digitada"], ["/", "focar o campo da mesa"]]],
   ["Dentro da mesa", [["P", "lançar pedido (ou abrir a mesa livre)"], ["C", "pedir a conta"], ["T", "transferir / juntar"], ["A", "adiantamentos"], ["R", "receber a conta"], ["Esc", "voltar ao mapa"]]],
   ["Lançar pedido", [["digitar", "busca no cardápio (o cursor já começa lá)"], ["↑ ↓", "escolher o item"], ["↵", "um resultado: selecionar; vários: ir para a lista. Selecionado: quantidade, observação e conferência"], ["← →", "diminuir / aumentar a quantidade"], ["Tab", "trocar entre Lançar e Conferir"], ["Ctrl ↵", "ir para Conferir e lançar"], ["Esc", "limpar a busca / fechar"]]],
+  ["Produtos", [["Tab", "trocar entre Todos, Ativos e Desativados"]]],
   ["Produção", [["Tab", "trocar entre Solicitados e Preparando"]]],
   ["Receber conta", [["1–9", "lançar a forma de pagamento"], ["Ctrl ↵", "confirmar o recebimento"]]],
 ];

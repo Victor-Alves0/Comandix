@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Combobox } from "../components/Combobox";
 import { GroupsEditor, NoteChipsEditor, fromEdit, priceLabel, toEdit, type EditGroup } from "../components/Options";
 import { useAreas } from "../components/Areas";
-import { Alert, Button, DeleteButton, Empty, Expander, Field, menuFrom, useMenu, IconButton, Loading, PageHeader, SectionTitle, Sheet, Switch, Tabs, Tag, TextField, cx, stagger, useToast } from "../components/ui";
+import { Alert, Button, ConfirmDialog, Empty, Expander, Field, menuFrom, useMenu, IconButton, Loading, PageHeader, SectionTitle, Sheet, Switch, Tabs, Tag, TextField, cx, stagger, useHotkeys, useToast } from "../components/ui";
 import { api, normalize, type Printer, type Product } from "../lib/api";
 import { useAuth } from "../lib/auth";
 
@@ -24,6 +24,13 @@ export function Menu() {
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const { areas } = useAreas();
+  const [confirming, setConfirming] = useState(false);
+  useHotkeys({
+    tab: () => {
+      if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]')) return;
+      setShow((v) => (v === "todos" ? "ativos" : v === "ativos" ? "inativos" : "todos"));
+    },
+  });
   const [cats, setCats] = useState<Category[]>([]);
   const [managing, setManaging] = useState(false);
   const [importing, setImporting] = useState<MenuFile | null>(null);
@@ -212,6 +219,13 @@ export function Menu() {
         onClose={() => setForm(null)}
         kicker="Cardápio"
         title={form?.id ? "Editar produto" : "Novo produto"}
+        actions={
+          !!form?.id && (
+            <IconButton label={`Excluir ${form.name || "produto"}`} onClick={() => setConfirming(true)} className="hover:border-accent hover:text-accent">
+              <Trash2 size={16} />
+            </IconButton>
+          )
+        }
         footer={
           <Button size="lg" className="w-full" type="submit" form="product-form" loading={saving}>
             Salvar
@@ -242,8 +256,8 @@ export function Menu() {
             >
               <GroupsEditor value={form.groups} onChange={(groups) => setForm({ ...form, groups })} />
             </Expander>
-            <Expander title="Atalhos de observação" summary={form.note_chips.length ? form.note_chips.join(" · ") : "Padrões"} defaultOpen={form.note_chips.length > 0}>
-              <NoteChipsEditor value={form.note_chips} kitchen={form.area_ids.length > 0} onChange={(note_chips) => setForm({ ...form, note_chips })} />
+            <Expander title="Atalhos de observação" summary={form.note_chips.join(" · ") || "Padrões"} defaultOpen={form.note_chips.length > 0}>
+              <NoteChipsEditor value={form.note_chips} onChange={(note_chips) => setForm({ ...form, note_chips })} />
             </Expander>
             <Expander title="Configurações" summary={[areas.filter((a) => form.area_ids.includes(a.id)).map((a) => a.name).join(" + "), !form.active && "Desativado"].filter(Boolean).join(" · ")}>
               <Field label="Sai nas impressoras">
@@ -293,20 +307,24 @@ export function Menu() {
               )}
             </Expander>
             <Alert>{error}</Alert>
-            {!!form.id && (
-              <DeleteButton
-                what={form.name || "produto"}
-                onConfirm={() =>
-                  api<{ archived: boolean }>(`/products/${form.id}`, { method: "DELETE" }).then(
-                    () => (toast(`${form.name} excluído do cardápio`), setForm(null), load()),
-                    (e) => setError(e.message),
-                  )
-                }
-              />
-            )}
           </form>
         )}
       </Sheet>
+
+      {form && confirming && (
+        <ConfirmDialog
+          title={`Excluir ${form.name || "produto"}?`}
+          text="Sai do cardápio. O histórico continua com o nome."
+          confirm="Excluir"
+          onClose={() => setConfirming(false)}
+          onConfirm={() =>
+            api<{ archived: boolean }>(`/products/${form.id}`, { method: "DELETE" }).then(
+              () => (toast(`${form.name} excluído do cardápio`), setConfirming(false), setForm(null), load()),
+              (e) => (setConfirming(false), setError(e.message)),
+            )
+          }
+        />
+      )}
 
       {importing && <ImportSheet file={importing} current={products.length} onClose={() => setImporting(null)} onDone={() => (setImporting(null), load())} />}
       {managing && <CategoriesSheet cats={cats} printers={printers.filter((pr) => pr.print_orders)} onClose={() => setManaging(false)} onChanged={load} />}
