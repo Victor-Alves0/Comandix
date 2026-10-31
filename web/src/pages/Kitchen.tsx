@@ -60,7 +60,7 @@ export function Kitchen({ stage }: { stage: Stage }) {
         action={
           <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center">
             <AreaSelector />
-            <Button variant="outline" className="h-14" onClick={() => setCalling({ table: 0, area })}>
+            <Button variant="outline" onClick={() => setCalling({ table: 0, area })}>
               <Megaphone size={15} /> Chamar garçom
             </Button>
           </div>

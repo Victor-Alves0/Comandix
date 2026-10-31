@@ -1,8 +1,8 @@
 import { Activity, ChevronRight, Minus, Plus, Printer as PrinterIcon } from "lucide-react";
 import { Link } from "react-router";
 import { useEffect, useState } from "react";
-import { AreaEditor } from "../components/Areas";
-import { Alert, Button, Loading, PageHeader, SectionTitle, Switch, cx, stagger, useToast } from "../components/ui";
+import { AreaManager } from "../components/Areas";
+import { Alert, Button, InfoTip, Loading, PageHeader, SectionTitle, Switch, cx, stagger, useToast } from "../components/ui";
 import { api, type Printer, type Settings as SettingsData } from "../lib/api";
 
 const PRESETS = [20, 50, 100, 200, 500, 1000];
@@ -87,10 +87,7 @@ export function Settings() {
 
       <div className="grid items-start gap-x-12 gap-y-14 lg:grid-cols-2">
       <section className="entra" style={stagger(1)}>
-        <SectionTitle>Quantidade de mesas</SectionTitle>
-        <p className="mb-8 max-w-lg text-sm leading-relaxed text-fg-muted">
-          As mesas são numeradas de <strong className="text-fg">1</strong> até a quantidade definida aqui. Os garçons abrem qualquer uma digitando o número. Pode ir até {MAX.toLocaleString("pt-BR")}.
-        </p>
+        <SectionTitle right={<InfoTip label="Sobre a quantidade de mesas">As mesas são numeradas de 1 até a quantidade definida aqui. Os garçons abrem qualquer uma digitando o número. Pode ir até {MAX.toLocaleString("pt-BR")}.</InfoTip>}>Quantidade de mesas</SectionTitle>
 
         <div className="card flex items-stretch">
           <button onClick={() => step(-1)} aria-label="Menos uma mesa" className="flex w-16 items-center justify-center border-r border-line text-fg-muted transition-colors hover:text-accent sm:w-20">
@@ -111,12 +108,12 @@ export function Settings() {
           </button>
         </div>
 
-        <div className="mt-4 flex flex-wrap gap-2">
+        <div className="mt-4 grid grid-cols-6 gap-2">
           {PRESETS.map((p) => (
             <button
               key={p}
               onClick={() => setCount(String(p))}
-              className={cx("label border px-3 py-2 text-[0.6rem] tabular-nums transition-colors duration-300", n === p ? "border-accent bg-accent text-white" : "border-line text-fg-faint hover:border-line-strong")}
+              className={cx("label border py-2 text-center text-[0.6rem] tabular-nums transition-colors duration-300", n === p ? "border-accent bg-accent text-white" : "border-line text-fg-faint hover:border-line-strong")}
             >
               {p}
             </button>
@@ -127,8 +124,7 @@ export function Settings() {
 
       <section className="entra" style={stagger(2)}>
         <SectionTitle>Áreas de produção</SectionTitle>
-        <p className="mb-6 max-w-lg text-sm text-fg-muted">Cada linha de preparo: Cozinha, Churrasqueira… Em Produtos e Funcionários você diz o que é de cada uma.</p>
-        <AreaEditor />
+        <AreaManager />
       </section>
 
       <section className="entra" style={stagger(2)}>
@@ -152,8 +148,7 @@ export function Settings() {
       </section>
 
       <section className="entra" style={stagger(4)}>
-        <SectionTitle>Impressoras de contas (PDV)</SectionTitle>
-        <p className="mb-6 max-w-lg text-sm text-fg-muted">Conta, comprovante e 2ª via. Com mais de uma, o sistema pergunta.</p>
+        <SectionTitle right={<InfoTip label="Sobre as impressoras de contas">Conta, comprovante e 2ª via. Com mais de uma, o sistema pergunta.</InfoTip>}>Impressoras de contas (PDV)</SectionTitle>
         {!printers ? (
           <Loading />
         ) : printers.length === 0 ? (
@@ -188,7 +183,6 @@ export function Settings() {
           <Activity size={18} strokeWidth={1.5} className="text-accent" />
           <div className="min-w-0 flex-1">
             <p className="text-sm">Abrir o Debug</p>
-            <p className="mt-0.5 text-xs text-fg-faint">Tempo de cada chamada, histórico, erros e gargalos.</p>
           </div>
           <ChevronRight size={16} className="text-fg-faint" />
         </Link>

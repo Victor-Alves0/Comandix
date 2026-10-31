@@ -60,12 +60,12 @@ export const MODULES: Module[] = [
     icon: Settings2,
     desc: "Cadastros e configurações",
     items: [
-      { to: "/gestao/produtos", label: "Produtos", icon: Package, roles: ["admin"], desc: "Cardápio, preços, categorias e onde cada item imprime" },
+      { to: "/gestao/geral", label: "Geral", icon: Settings2, roles: ["admin"], desc: "Mesas, produção, conta, caixa e comprovantes" },
+      { to: "/gestao/produtos", label: "Produtos", icon: Package, roles: ["admin"], desc: "Preço, categorias e produtos" },
       { to: "/gestao/funcionarios", label: "Funcionários", icon: UsersRound, roles: ["admin"], desc: "Garçons, caixa e produção, com login e função" },
       { to: "/gestao/impressoras", label: "Impressoras", icon: Printer, roles: ["admin"], desc: "Impressoras de rede e a fila de impressão" },
       { to: "/gestao/pagamentos", label: "Pagamentos", icon: CreditCard, roles: ["admin"], desc: "Formas de pagamento aceitas no caixa" },
-      { to: "/gestao/geral", label: "Geral", icon: Settings2, roles: ["admin"], desc: "Mesas, conta, caixa, comprovantes, impressoras e debug" },
-      { to: "/gestao/backups", label: "Backups", icon: DatabaseBackup, roles: ["admin"], desc: "Exportar e importar todos os dados do estabelecimento" },
+      { to: "/gestao/backups", label: "Backups", icon: DatabaseBackup, roles: ["admin"], desc: "Exportar e importar os dados" },
     ],
   },
   {

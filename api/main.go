@@ -85,6 +85,7 @@ func main() {
 	mux.HandleFunc("GET /api/kitchen/waiters", s.auth(s.listWaiters, "cozinha"))
 	mux.HandleFunc("GET /api/areas", s.auth(s.listAreas))
 	mux.HandleFunc("POST /api/areas", s.auth(s.createArea, "admin"))
+	mux.HandleFunc("PUT /api/areas/order", s.auth(s.orderAreas, "admin"))
 	mux.HandleFunc("PUT /api/areas/{id}", s.auth(s.updateArea, "admin"))
 	mux.HandleFunc("DELETE /api/areas/{id}", s.auth(s.deleteArea, "admin"))
 	mux.HandleFunc("GET /api/notices", s.auth(s.listNotices))

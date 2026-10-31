@@ -99,14 +99,10 @@ export function Printers() {
             <Plus size={15} /> <span className="hidden sm:inline">Nova impressora</span>
           </Button>
         }
-      >
-        <p className="mt-6 max-w-2xl text-sm text-fg-muted">Térmicas de rede, pelo IP. Escolha o que sai em cada uma.</p>
-      </PageHeader>
+      />
 
       {printers.length === 0 ? (
-        <Empty icon={<PrinterIcon size={28} strokeWidth={1.2} />} title="Nenhuma impressora cadastrada">
-          O IP aparece no autoteste (segure o avanço de papel ao ligar).
-        </Empty>
+        <Empty icon={<PrinterIcon size={28} strokeWidth={1.2} />} title="Nenhuma impressora cadastrada" />
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {printers.map((p, i) => (
@@ -151,7 +147,6 @@ export function Printers() {
 
       <section className="entra mt-14" style={stagger(3)}>
         <SectionTitle right={<span className={cx("label", queued ? "text-accent" : "text-fg-faint")}>{queued ? `${queued} na fila` : `${jobs?.length ?? 0} recentes`}</span>}>Fila e impressões</SectionTitle>
-        <p className="-mt-2 mb-5 max-w-2xl text-sm text-fg-faint">Impressora parada? Os cupons esperam e saem sozinhos quando ela voltar.</p>
         {!jobs ? (
           <Loading />
         ) : jobs.length === 0 ? (

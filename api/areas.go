@@ -3,6 +3,7 @@ package main
 import (
 	"database/sql"
 	"net/http"
+	"strconv"
 )
 
 // Áreas de produção: cada uma é uma linha de preparo (Cozinha, Churrasqueira...). O produto diz em qual é feito
@@ -104,7 +105,21 @@ func (s *Server) updateArea(w http.ResponseWriter, r *http.Request) {
 	s.listAreas(w, r)
 }
 
-// deleteArea só tira área vazia: produto sem área sumiria da tela de produção.
+// orderAreas guarda a ordem da lista (a mesma do seletor).
+func (s *Server) orderAreas(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		IDs []int64 `json:"ids"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	for i, id := range in.IDs {
+		s.db.Exec(`UPDATE production_areas SET position = ? WHERE id = ?`, i+1, id)
+	}
+	s.listAreas(w, r)
+}
+
+// deleteArea: área em uso passa produtos e funcionários para outra (?para=id) antes de sair.
 func (s *Server) deleteArea(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r, "id")
 	if !ok {
@@ -119,8 +134,13 @@ func (s *Server) deleteArea(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "precisa existir pelo menos uma área")
 		return
 	case products > 0 || employees > 0:
-		writeErr(w, http.StatusConflict, "passe os produtos e funcionários dela para outra área antes de excluir")
-		return
+		to, _ := strconv.ParseInt(r.URL.Query().Get("para"), 10, 64)
+		if to == id || !s.areaExists(to) {
+			writeErr(w, http.StatusConflict, "escolha para qual área vão os produtos e funcionários")
+			return
+		}
+		s.db.Exec(`UPDATE products SET area_id = ? WHERE area_id = ?`, to, id)
+		s.db.Exec(`UPDATE employees SET area_id = ? WHERE area_id = ?`, to, id)
 	}
 	s.db.Exec(`DELETE FROM production_areas WHERE id = ?`, id)
 	s.listAreas(w, r)

@@ -1,4 +1,5 @@
-import { ChevronDown, CircleCheck, Printer as PrinterIcon, Trash2, TriangleAlert, X } from "lucide-react";
+import { createPortal } from "react-dom";
+import { ChevronDown, CircleCheck, Info, Printer as PrinterIcon, Trash2, TriangleAlert, X } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useId, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react";
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
@@ -115,6 +116,29 @@ export function Switch({ checked, onChange, label }: { checked: boolean; onChang
 }
 
 // ---- Títulos ----
+
+/** "i" que mostra a explicação ao passar o mouse, focar ou tocar. Fica no body para nunca ser cortada nem coberta. */
+export function InfoTip({ children, label = "Mais informações" }: { children: ReactNode; label?: string }) {
+  const [at, setAt] = useState<{ top: number; right: number } | null>(null);
+  const show = (e: { currentTarget: HTMLElement }) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    setAt({ top: r.bottom + 8, right: Math.max(8, window.innerWidth - r.right) });
+  };
+  return (
+    <>
+      <button type="button" aria-label={label} onMouseEnter={show} onMouseLeave={() => setAt(null)} onFocus={show} onBlur={() => setAt(null)} onClick={show} className="grid size-6 shrink-0 place-items-center text-fg-faint transition-colors hover:text-accent focus:text-accent">
+        <Info size={14} strokeWidth={1.6} />
+      </button>
+      {at &&
+        createPortal(
+          <span role="tooltip" className="fixed z-[90] w-[min(20rem,calc(100vw-1rem))] border border-line-strong bg-surface-2 px-3.5 py-2.5 text-xs leading-relaxed text-fg-muted shadow-[0_24px_48px_-12px_rgb(0_0_0/0.85)]" style={at}>
+            {children}
+          </span>,
+          document.body,
+        )}
+    </>
+  );
+}
 
 /** Rótulo magenta seguido de linha fina terminando num círculo: motivo gráfico da referência. */
 export function SectionTitle({ children, right }: { children: ReactNode; right?: ReactNode }) {

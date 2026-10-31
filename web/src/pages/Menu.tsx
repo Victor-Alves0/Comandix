@@ -449,9 +449,9 @@ function CategoriesSheet({ cats, printers, onClose, onChanged }: { cats: Categor
           onChange={(e) => setAdded(e.target.value)}
           placeholder="Nova categoria (ex.: Cervejas)"
           aria-label="Nova categoria"
-          className="h-12 min-w-0 flex-1 border border-line bg-surface-2 px-3.5 outline-none placeholder:text-fg-faint focus:border-accent"
+          className="h-11 min-w-0 flex-1 border border-line bg-surface-2 px-3.5 outline-none placeholder:text-fg-faint focus:border-accent"
         />
-        <Button type="submit" size="lg" className="px-4">
+        <Button type="submit" className="px-4">
           <Plus size={15} /> Criar
         </Button>
       </form>
