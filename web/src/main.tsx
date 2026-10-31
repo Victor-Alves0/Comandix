@@ -15,6 +15,7 @@ import { Goals } from "./pages/Goals";
 import { HistoryPage } from "./pages/HistoryPage";
 import { Kitchen } from "./pages/Kitchen";
 import { KitchenHistory } from "./pages/KitchenHistory";
+import { Transfers } from "./pages/Transfers";
 import { Login } from "./pages/Login";
 import { Menu } from "./pages/Menu";
 import { Orders } from "./pages/Orders";
@@ -55,6 +56,7 @@ const router = createBrowserRouter([
       { path: "relatorios/vendas", element: only(["admin"], <Sales />) },
       { path: "relatorios/metas", element: only(["admin"], <Goals />) },
       { path: "relatorios/historico", element: only(["admin"], <HistoryPage />) },
+      { path: "relatorios/transferencias", element: only(["admin"], <Transfers />) },
       { path: "relatorios/caixas", element: only(["admin", "caixa"], <CashHistory />) },
       // Cozinha
       { path: "cozinha/pedidos", element: only(["admin", "cozinha"], <Kitchen key="pedidos" stage="pedidos" />) },

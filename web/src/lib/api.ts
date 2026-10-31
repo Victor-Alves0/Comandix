@@ -61,6 +61,7 @@ export const STATE_LABEL: Record<TableState, string> = { livre: "Livre", consumo
 export type ItemStatus = "pendente" | "preparando" | "pronto" | "entregue" | "cancelado";
 
 export type OrderItem = {
+  transferred_from?: number; // mesa de onde veio
   id: number;
   product_id: number;
   product_name: string;
@@ -82,9 +83,10 @@ export type Payment = { method_id: number | null; method_name: string; amount_ce
 
 export type PaymentMethod = { id: number; name: string; kind: "dinheiro" | "outro"; active: boolean; position: number };
 
-export type Settings = { table_count: number; service_percent: number; idle_minutes: number; service_auto: boolean; advance_receipt: boolean; require_cash: boolean };
+export type Settings = { table_count: number; service_percent: number; idle_minutes: number; service_auto: boolean; advance_receipt: boolean; transfer_ticket: boolean; require_cash: boolean };
 
 export type Order = {
+  transfers?: Transfer[];
   id: number;
   table_number: number;
   waiter_name: string;
@@ -116,6 +118,16 @@ export type Advance = {
   cancel_reason?: string;
 };
 
+export type Transfer = {
+  id: number;
+  from_table: number;
+  to_table: number;
+  whole: boolean;
+  items: { quantity: number; name: string; options?: string; notes?: string }[];
+  created_by: string;
+  created_at: string;
+};
+
 export type Notice = { id: number; kind: "recusado" | "pronto" | "chamado"; table_number: number; text: string; created_by: string; created_at: string };
 
 export type KitchenRecord = {
@@ -137,6 +149,7 @@ export type KitchenRecord = {
 };
 
 export type ActiveItem = {
+  transferred_from?: number;
   id: number;
   order_id: number;
   table_number: number;

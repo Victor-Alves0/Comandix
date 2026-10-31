@@ -92,6 +92,7 @@ func main() {
 	mux.HandleFunc("PUT /api/payment-methods/{id}", s.auth(s.savePaymentMethod, "admin"))
 	mux.HandleFunc("DELETE /api/payment-methods/{id}", s.auth(s.deletePaymentMethod, "admin"))
 
+	mux.HandleFunc("GET /api/transfers", s.auth(s.listTransfers, "admin"))
 	mux.HandleFunc("GET /api/reports/sales", s.auth(s.salesReport, "admin"))
 	mux.HandleFunc("GET /api/reports/analysis", s.auth(s.analysisReport, "admin"))
 	mux.HandleFunc("GET /api/goals", s.auth(s.getGoals, "admin"))

@@ -359,6 +359,27 @@ export function TableOrder() {
               </div>
             )}
 
+            {!!order.transfers?.length && (
+              <section className="mt-8">
+                <p className="label mb-3 flex items-center gap-2 text-fg-faint">
+                  <ArrowRightLeft size={12} /> Transferências
+                </p>
+                <ul className="divide-y divide-line border-y border-line">
+                  {order.transfers.map((t) => (
+                    <li key={t.id} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 py-2.5 text-sm">
+                      <span className="font-display tabular-nums">
+                        {pad(t.from_table)} → {pad(t.to_table)}
+                      </span>
+                      <span className="min-w-0 flex-1">{t.whole ? "Mesa inteira: " : ""}{t.items.map((i) => `${i.quantity}× ${i.name}`).join(", ")}</span>
+                      <span className="text-xs text-fg-faint">
+                        {t.created_by.split(" ")[0]} · {clock(t.created_at)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+
             {canOrder && !paying && (
               <>
                 <div className="h-20 sm:hidden" />
@@ -465,7 +486,8 @@ export function TableOrder() {
           order={order}
           only={transferOnly}
           onClose={() => setSheet(null)}
-          onDone={(to, whole, opened) => {
+          onDone={(to, whole, opened, prints) => {
+            announcePrints(prints);
             toast(whole ? `Mesa ${pad(data.number)} passou para a ${pad(to)}` : opened ? `Mesa ${pad(to)} aberta com os itens transferidos` : `Itens passados para a mesa ${pad(to)}`);
             setSheet(null);
             if (whole) navigate(`/mesa/${to}`);
@@ -521,6 +543,11 @@ function ItemRow({ it, i, showMoney, compact = false, onOpen, onMenu, onDeliver 
               <Ban size={11} />
               {gone ? "Cancelado" : `${it.canceled_qty} de ${it.quantity} cancelado${it.canceled_qty > 1 ? "s" : ""}`}
               {it.cancel_reason && ` · ${it.cancel_reason}`}
+            </p>
+          )}
+          {!!it.transferred_from && (
+            <p className="mt-1 flex items-center gap-1.5 text-xs text-warning">
+              <ArrowRightLeft size={11} /> Veio da mesa {pad(it.transferred_from)}
             </p>
           )}
           {/* No celular, atendente e hora vão embaixo do nome. */}
@@ -716,25 +743,27 @@ function ItemSheet({
   );
 }
 
-/** Leva a comanda (ou só alguns itens) para outra mesa; se ela estiver aberta, junta as contas. */
-function TransferSheet({ order, only, onClose, onDone }: { order: Order; only: number[] | null; onClose: () => void; onDone: (to: number, whole: boolean, opened: boolean) => void }) {
+/** Leva a comanda (ou só alguns itens, na quantidade escolhida) para outra mesa; se ela estiver aberta, junta as contas. */
+function TransferSheet({ order, only, onClose, onDone }: { order: Order; only: number[] | null; onClose: () => void; onDone: (to: number, whole: boolean, opened: boolean, prints: PrintResult[]) => void }) {
   const items = order.items.filter((i) => left(i) > 0);
   const [to, setTo] = useState("");
   const [floor, setFloor] = useState<Floor | null>(null);
   useEffect(() => {
     api<Floor>("/tables").then(setFloor, () => {});
   }, []);
-  const [picked, setPicked] = useState<Set<number>>(() => new Set(only ?? items.map((i) => i.id)));
+  // Item marcado → quantos vão. Começa com a quantidade inteira.
+  const [picked, setPicked] = useState<Map<number, number>>(() => new Map(items.filter((i) => !only || only.includes(i.id)).map((i) => [i.id, left(i)])));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const whole = picked.size === items.length;
+  const whole = items.every((i) => picked.get(i.id) === left(i));
+  const units = [...picked.values()].reduce((a, b) => a + b, 0);
 
   async function send() {
     setBusy(true);
     setError("");
     try {
-      await api(`/orders/${order.id}/transfer`, { method: "POST", body: { table_number: Number(to), item_ids: whole ? [] : [...picked] } });
-      onDone(Number(to), whole, !dest);
+      const r = await api<{ prints?: PrintResult[] }>(`/orders/${order.id}/transfer`, { method: "POST", body: { table_number: Number(to), items: whole ? [] : [...picked].map(([id, quantity]) => ({ id, quantity })) } });
+      onDone(Number(to), whole, !dest, r.prints ?? []);
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);
@@ -757,13 +786,14 @@ function TransferSheet({ order, only, onClose, onDone }: { order: Order; only: n
           ? `Mesa ${pad(n)} está aberta (${dest.waiter_name.split(" ")[0]}): os itens entram na conta dela.`
           : `Mesa ${pad(n)} está livre: ela é aberta agora e recebe os itens.`;
 
-  const toggle = (id: number) =>
+  const toggle = (i: OrderItem) =>
     setPicked((p) => {
-      const n = new Set(p);
-      if (n.has(id)) n.delete(id);
-      else n.add(id);
+      const n = new Map(p);
+      if (n.has(i.id)) n.delete(i.id);
+      else n.set(i.id, left(i));
       return n;
     });
+  const change = (i: OrderItem, by: number) => setPicked((p) => new Map(p).set(i.id, Math.min(left(i), Math.max(1, (p.get(i.id) ?? 1) + by))));
 
   return (
     <Sheet
@@ -773,7 +803,7 @@ function TransferSheet({ order, only, onClose, onDone }: { order: Order; only: n
       title="Transferir"
       footer={
         <Button size="lg" className="w-full justify-between" onClick={send} loading={busy} disabled={!can}>
-          <span>{whole ? "Transferir a mesa" : `Transferir ${picked.size} ${picked.size === 1 ? "item" : "itens"}`}</span>
+          <span>{whole ? "Transferir a mesa" : `Transferir ${units} ${units === 1 ? "item" : "itens"}`}</span>
           <span className="tabular-nums">{to ? `→ ${pad(Number(to))}` : ""}</span>
         </Button>
       }
@@ -798,26 +828,40 @@ function TransferSheet({ order, only, onClose, onDone }: { order: Order; only: n
 
       <div className="mt-8 mb-3 flex items-center justify-between">
         <p className="label text-fg-faint">Itens</p>
-        <button onClick={() => setPicked(whole ? new Set() : new Set(items.map((i) => i.id)))} className="label text-[0.58rem] text-fg-faint hover:text-accent">
+        <button onClick={() => setPicked(whole ? new Map() : new Map(items.map((i) => [i.id, left(i)])))} className="label text-[0.58rem] text-fg-faint hover:text-accent">
           {whole ? "Desmarcar todos" : "Marcar todos"}
         </button>
       </div>
       <ul className="divide-y divide-line border-y border-line">
-        {items.map((i) => (
-          <li key={i.id}>
-            <button onClick={() => toggle(i.id)} className="flex w-full items-center gap-3 py-3 text-left text-sm">
-              <span className={cx("flex size-5 shrink-0 items-center justify-center border transition-colors", picked.has(i.id) ? "border-accent bg-accent text-white" : "border-line-strong")}>
-                {picked.has(i.id) && <Check size={13} />}
-              </span>
-              <span className="text-fg-faint tabular-nums">{left(i)}×</span>
-              <span className="min-w-0 flex-1 truncate">
-                {i.product_name}
-                {i.options && <span className="text-fg-faint"> · {i.options}</span>}
-              </span>
-              <span className="text-xs text-fg-faint">{clock(i.created_at)}</span>
-            </button>
-          </li>
-        ))}
+        {items.map((i) => {
+          const qty = picked.get(i.id);
+          return (
+            <li key={i.id} className="flex items-center gap-2">
+              <button onClick={() => toggle(i)} className="flex min-w-0 flex-1 items-center gap-3 py-3 text-left text-sm">
+                <span className={cx("flex size-5 shrink-0 items-center justify-center border transition-colors", qty ? "border-accent bg-accent text-white" : "border-line-strong")}>{!!qty && <Check size={13} />}</span>
+                {left(i) === 1 || !qty ? <span className="text-fg-faint tabular-nums">{left(i)}×</span> : null}
+                <span className="min-w-0 flex-1 truncate">
+                  {i.product_name}
+                  {i.options && <span className="text-fg-faint"> · {i.options}</span>}
+                </span>
+                <span className="text-xs text-fg-faint">{clock(i.created_at)}</span>
+              </button>
+              {!!qty && left(i) > 1 && (
+                <div className="flex shrink-0 items-center border border-line">
+                  <button onClick={() => change(i, -1)} aria-label={`Menos ${i.product_name}`} className="flex size-9 items-center justify-center text-fg-muted hover:text-accent">
+                    <Minus size={14} />
+                  </button>
+                  <span className="w-14 text-center text-sm tabular-nums">
+                    {qty} <span className="text-xs text-fg-faint">de {left(i)}</span>
+                  </span>
+                  <button onClick={() => change(i, 1)} aria-label={`Mais ${i.product_name}`} className="flex size-9 items-center justify-center text-fg-muted hover:text-accent">
+                    <Plus size={14} />
+                  </button>
+                </div>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </Sheet>
   );

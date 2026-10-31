@@ -281,6 +281,8 @@ func upgrade(db *sql.DB) {
 	}
 	db.Exec(optionsSchema)
 	db.Exec(noticesSchema)
+	db.Exec(transfersSchema)
+	addColumn(db, "order_items", "transferred_from", "INTEGER NOT NULL DEFAULT 0")
 	addColumn(db, "employees", "session_gen", "INTEGER NOT NULL DEFAULT 0") // sobe para derrubar sessões abertas
 	addColumn(db, "printers", "style", "TEXT NOT NULL DEFAULT 'padrao'")    // aparência dos cupons
 	addColumn(db, "order_items", "options", "TEXT NOT NULL DEFAULT ''")     // complementos escolhidos, já com o preço somado no item

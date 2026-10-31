@@ -1,4 +1,4 @@
-import { Ban, BellRing, ChefHat, Clock, Flame, Megaphone, Minus, Plus, type LucideIcon } from "lucide-react";
+import { ArrowRightLeft, Ban, BellRing, ChefHat, Clock, Flame, Megaphone, Minus, Plus, type LucideIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Alert, Button, Empty, Loading, PageHeader, Sheet, cx, stagger, useToast } from "../components/ui";
 import { api, clock, minutesSince, pad, type ActiveItem, type ItemStatus } from "../lib/api";
@@ -105,6 +105,7 @@ export function Kitchen({ stage }: { stage: Stage }) {
                       <span className="w-9 shrink-0 font-display text-2xl font-light text-accent tabular-nums">{it.quantity}×</span>
                       <div className="min-w-0 flex-1">
                         <p className="text-[1.05rem] leading-snug">{it.product_name}</p>
+                        {!!it.transferred_from && <p className="label mt-1 flex items-center gap-1.5 text-[0.55rem] text-warning"><ArrowRightLeft size={11} /> Veio da mesa {pad(it.transferred_from)}</p>}
                         {it.options && <p className="mt-0.5 font-medium text-fg">{it.options}</p>}
                         {it.notes && <p className="mt-1 border-l-2 border-orange bg-orange/10 px-2 py-1 text-sm text-orange">{it.notes}</p>}
                       </div>

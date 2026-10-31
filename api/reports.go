@@ -9,24 +9,25 @@ import (
 // ---- Pedidos em andamento (cozinha e salão) ----
 
 type ActiveItem struct {
-	ID          int64  `json:"id"`
-	OrderID     int64  `json:"order_id"`
-	TableNumber int    `json:"table_number"`
-	ProductName string `json:"product_name"`
-	Options     string `json:"options"`
-	Quantity    int    `json:"quantity"`
-	Notes       string `json:"notes"`
-	Status      string `json:"status"`
-	Kitchen     bool   `json:"kitchen"`
-	CreatedBy   string `json:"created_by"`
-	CreatedAt   string `json:"created_at"`
+	ID              int64  `json:"id"`
+	OrderID         int64  `json:"order_id"`
+	TableNumber     int    `json:"table_number"`
+	ProductName     string `json:"product_name"`
+	Options         string `json:"options"`
+	Quantity        int    `json:"quantity"`
+	Notes           string `json:"notes"`
+	Status          string `json:"status"`
+	Kitchen         bool   `json:"kitchen"`
+	CreatedBy       string `json:"created_by"`
+	CreatedAt       string `json:"created_at"`
+	TransferredFrom int    `json:"transferred_from,omitempty"`
 }
 
 // listActiveItems devolve os itens ainda não entregues das comandas abertas, do mais antigo para o mais novo.
 // Com ?kitchen=1, só o que é preparado na cozinha (a tela da cozinha não mostra chopp e refrigerante).
 func (s *Server) listActiveItems(w http.ResponseWriter, r *http.Request) {
 	q := `
-		SELECT i.id, i.order_id, o.table_number, i.product_name, i.options, i.quantity - i.canceled_qty, i.notes, i.status, p.kitchen, e.name, i.created_at
+		SELECT i.id, i.order_id, o.table_number, i.product_name, i.options, i.quantity - i.canceled_qty, i.notes, i.status, p.kitchen, e.name, i.created_at, i.transferred_from
 		FROM order_items i
 		JOIN orders o ON o.id = i.order_id AND o.status = 'open'
 		JOIN products p ON p.id = i.product_id
@@ -44,7 +45,7 @@ func (s *Server) listActiveItems(w http.ResponseWriter, r *http.Request) {
 	list := []ActiveItem{}
 	for rows.Next() {
 		var it ActiveItem
-		rows.Scan(&it.ID, &it.OrderID, &it.TableNumber, &it.ProductName, &it.Options, &it.Quantity, &it.Notes, &it.Status, &it.Kitchen, &it.CreatedBy, &it.CreatedAt)
+		rows.Scan(&it.ID, &it.OrderID, &it.TableNumber, &it.ProductName, &it.Options, &it.Quantity, &it.Notes, &it.Status, &it.Kitchen, &it.CreatedBy, &it.CreatedAt, &it.TransferredFrom)
 		list = append(list, it)
 	}
 	writeJSON(w, http.StatusOK, list)

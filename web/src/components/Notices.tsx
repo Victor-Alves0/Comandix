@@ -51,7 +51,8 @@ function KitchenBell() {
   useEffect(() => {
     if (!data) return;
     const pending = data.filter((i) => i.status === "pendente");
-    const fresh = seen.current ? pending.filter((i) => !seen.current!.has(i.id)) : [];
+    // Item transferido pode virar uma linha nova, mas não é pedido novo.
+    const fresh = seen.current ? pending.filter((i) => !seen.current!.has(i.id) && !i.transferred_from) : [];
     seen.current = new Set(pending.map((i) => i.id));
     if (fresh.length) {
       playSound("pedido");

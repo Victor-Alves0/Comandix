@@ -1,8 +1,6 @@
 package main
 
 import (
-	"database/sql"
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -96,97 +94,6 @@ func (s *Server) cancelItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"order": redact(o, userFrom(r)), "prints": prints})
-}
-
-// ---- Transferir / juntar ----
-
-// transferOrder leva a comanda inteira (ou só alguns itens) para outra mesa.
-// Se a mesa de destino já estiver aberta, os itens entram na comanda dela (juntar mesas).
-func (s *Server) transferOrder(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(w, r, "id")
-	if !ok || !s.openOrderOrFail(w, id) {
-		return
-	}
-	var in struct {
-		TableNumber int     `json:"table_number"`
-		ItemIDs     []int64 `json:"item_ids"`
-	}
-	if !readJSON(w, r, &in) {
-		return
-	}
-	var from, waiter int64
-	s.db.QueryRow(`SELECT table_number, waiter_id FROM orders WHERE id = ?`, id).Scan(&from, &waiter)
-	if in.TableNumber < 1 || in.TableNumber > s.tableCount() {
-		writeErr(w, http.StatusBadRequest, fmt.Sprintf("o salão tem mesas de 1 a %d", s.tableCount()))
-		return
-	}
-	if int64(in.TableNumber) == from {
-		writeErr(w, http.StatusBadRequest, "escolha outra mesa")
-		return
-	}
-	whole := len(in.ItemIDs) == 0
-
-	tx, err := s.db.Begin()
-	if err != nil {
-		serverErr(w, err)
-		return
-	}
-	defer tx.Rollback()
-
-	var target int64
-	err = tx.QueryRow(`SELECT id FROM orders WHERE table_number = ? AND status = 'open'`, in.TableNumber).Scan(&target)
-	switch {
-	case errors.Is(err, sql.ErrNoRows) && whole:
-		// Mesa livre e comanda inteira: só troca o número.
-		if _, err := tx.Exec(`UPDATE orders SET table_number = ? WHERE id = ?`, in.TableNumber, id); err != nil {
-			serverErr(w, err)
-			return
-		}
-		target = id
-	case errors.Is(err, sql.ErrNoRows):
-		res, err := tx.Exec(`INSERT INTO orders (table_number, waiter_id) VALUES (?, ?)`, in.TableNumber, waiter)
-		if err != nil {
-			serverErr(w, err)
-			return
-		}
-		target, _ = res.LastInsertId()
-	case err != nil:
-		serverErr(w, err)
-		return
-	}
-
-	if target != id {
-		q := `UPDATE order_items SET order_id = ? WHERE order_id = ?`
-		args := []any{target, id}
-		if !whole {
-			q += ` AND id IN (` + strings.TrimSuffix(strings.Repeat("?,", len(in.ItemIDs)), ",") + `)`
-			for _, it := range in.ItemIDs {
-				args = append(args, it)
-			}
-		}
-		if _, err := tx.Exec(q, args...); err != nil {
-			serverErr(w, err)
-			return
-		}
-		tx.Exec(`UPDATE orders SET bill_requested_at = NULL WHERE id = ?`, target)
-		if whole {
-			// Comanda de origem ficou vazia: impressões e adiantamentos passam para a de destino e ela some.
-			tx.Exec(`UPDATE print_jobs SET order_id = ? WHERE order_id = ?`, target, id)
-			if _, err := tx.Exec(`UPDATE order_payments SET order_id = ? WHERE order_id = ?`, target, id); err != nil {
-				serverErr(w, err)
-				return
-			}
-			if _, err := tx.Exec(`DELETE FROM orders WHERE id = ?`, id); err != nil {
-				serverErr(w, err)
-				return
-			}
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		serverErr(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"table_number": in.TableNumber, "order_id": target})
 }
 
 // ---- Receber conta ----

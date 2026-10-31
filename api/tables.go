@@ -18,11 +18,13 @@ type Settings struct {
 	ServiceAuto    bool `json:"service_auto"`    // a taxa já vem marcada ao receber a conta
 	AdvanceReceipt bool `json:"advance_receipt"` // imprime comprovante ao receber adiantamento
 	RequireCash    bool `json:"require_cash"`    // mesa e pedido só com o caixa aberto
+	TransferTicket bool `json:"transfer_ticket"` // imprime aviso de transferência nas impressoras dos itens
 }
 
 func (s *Server) settings() Settings {
 	return Settings{TableCount: s.tableCount(), ServicePercent: s.settingInt("service_percent", 10), IdleMinutes: s.settingInt("idle_minutes", 40),
-		ServiceAuto: s.settingInt("service_auto", 0) == 1, AdvanceReceipt: s.settingInt("advance_receipt", 0) == 1, RequireCash: s.settingInt("require_cash", 1) == 1}
+		ServiceAuto: s.settingInt("service_auto", 0) == 1, AdvanceReceipt: s.settingInt("advance_receipt", 0) == 1, RequireCash: s.settingInt("require_cash", 1) == 1,
+		TransferTicket: s.settingInt("transfer_ticket", 0) == 1}
 }
 
 func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
@@ -49,7 +51,7 @@ func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for key, v := range map[string]int{"table_count": in.TableCount, "service_percent": in.ServicePercent, "idle_minutes": in.IdleMinutes,
-		"service_auto": b2i(in.ServiceAuto), "advance_receipt": b2i(in.AdvanceReceipt), "require_cash": b2i(in.RequireCash)} {
+		"service_auto": b2i(in.ServiceAuto), "advance_receipt": b2i(in.AdvanceReceipt), "require_cash": b2i(in.RequireCash), "transfer_ticket": b2i(in.TransferTicket)} {
 		if err := s.setSetting(key, v); err != nil {
 			serverErr(w, err)
 			return
@@ -136,21 +138,22 @@ func (s *Server) getTable(w http.ResponseWriter, r *http.Request) {
 // ---- Comandas ----
 
 type OrderItem struct {
-	ID             int64   `json:"id"`
-	ProductID      int64   `json:"product_id"`
-	ProductName    string  `json:"product_name"`
-	Options        string  `json:"options"`      // complementos escolhidos ("Morango, Leite condensado")
-	Quantity       int     `json:"quantity"`     // quantidade lançada
-	CanceledQty    int     `json:"canceled_qty"` // quanto disso foi cancelado
-	UnitPriceCents *int64  `json:"unit_price_cents,omitempty"`
-	Notes          string  `json:"notes"`
-	Status         string  `json:"status"`
-	CreatedBy      string  `json:"created_by"`
-	CreatedAt      string  `json:"created_at"`
-	CancelReason   string  `json:"cancel_reason,omitempty"`
-	CanceledBy     *string `json:"canceled_by,omitempty"`
-	CanceledAt     *string `json:"canceled_at,omitempty"`
-	Launch         int64   `json:"launch"` // itens enviados juntos (mesmo cupom) têm o mesmo número
+	ID              int64   `json:"id"`
+	ProductID       int64   `json:"product_id"`
+	ProductName     string  `json:"product_name"`
+	Options         string  `json:"options"`      // complementos escolhidos ("Morango, Leite condensado")
+	Quantity        int     `json:"quantity"`     // quantidade lançada
+	CanceledQty     int     `json:"canceled_qty"` // quanto disso foi cancelado
+	UnitPriceCents  *int64  `json:"unit_price_cents,omitempty"`
+	Notes           string  `json:"notes"`
+	Status          string  `json:"status"`
+	CreatedBy       string  `json:"created_by"`
+	CreatedAt       string  `json:"created_at"`
+	CancelReason    string  `json:"cancel_reason,omitempty"`
+	CanceledBy      *string `json:"canceled_by,omitempty"`
+	CanceledAt      *string `json:"canceled_at,omitempty"`
+	Launch          int64   `json:"launch"`                     // itens enviados juntos (mesmo cupom) têm o mesmo número
+	TransferredFrom int     `json:"transferred_from,omitempty"` // mesa de onde o item veio
 }
 
 type Payment struct {
@@ -178,6 +181,7 @@ type Order struct {
 	Payments        []Payment   `json:"payments,omitempty"`
 	PaidCents       *int64      `json:"paid_cents,omitempty"` // pago até agora (adiantamentos, na mesa aberta)
 	Advances        []Advance   `json:"advances,omitempty"`
+	Transfers       []Transfer  `json:"transfers,omitempty"`
 	Items           []OrderItem `json:"items"`
 }
 
@@ -255,7 +259,7 @@ func (s *Server) loadOrder(id int64) (*Order, error) {
 	}
 	rows, err := s.db.Query(`
 		SELECT i.id, i.product_id, i.product_name, i.options, i.quantity, i.canceled_qty, i.unit_price_cents, i.notes, i.status,
-		       e.name, i.created_at, i.cancel_reason, c.name, i.canceled_at, i.launch
+		       e.name, i.created_at, i.cancel_reason, c.name, i.canceled_at, i.launch, i.transferred_from
 		FROM order_items i JOIN employees e ON e.id = i.created_by LEFT JOIN employees c ON c.id = i.canceled_by
 		WHERE i.order_id = ? ORDER BY i.id`, id)
 	if err != nil {
@@ -265,7 +269,7 @@ func (s *Server) loadOrder(id int64) (*Order, error) {
 		var it OrderItem
 		var price int64
 		rows.Scan(&it.ID, &it.ProductID, &it.ProductName, &it.Options, &it.Quantity, &it.CanceledQty, &price, &it.Notes, &it.Status,
-			&it.CreatedBy, &it.CreatedAt, &it.CancelReason, &it.CanceledBy, &it.CanceledAt, &it.Launch)
+			&it.CreatedBy, &it.CreatedAt, &it.CancelReason, &it.CanceledBy, &it.CanceledAt, &it.Launch, &it.TransferredFrom)
 		it.UnitPriceCents = &price
 		subtotal += int64(it.Quantity-it.CanceledQty) * price
 		o.Items = append(o.Items, it)
@@ -288,6 +292,9 @@ func (s *Server) loadOrder(id int64) (*Order, error) {
 	pays.Close()
 	o.PaidCents = &paid
 	if o.Advances, err = s.loadAdvances(id); err != nil {
+		return nil, err
+	}
+	if o.Transfers, err = s.queryTransfers(`WHERE t.from_order = ? OR t.to_order = ? ORDER BY t.id`, id, id); err != nil {
 		return nil, err
 	}
 	return o, nil
