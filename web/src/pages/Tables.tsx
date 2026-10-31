@@ -146,14 +146,14 @@ export function Tables() {
         <header className="entra mb-8 flex flex-wrap items-end justify-between gap-x-4 gap-y-4">
           <div className="min-w-0">
             <p className="label text-fg-faint">{showMoney ? "Mesas" : `${greeting()},`}</p>
-            <h1 className="display mt-2 truncate text-4xl sm:text-6xl">
+            <h1 className="display mt-2 truncate text-[2.75rem] sm:text-6xl">
               {showMoney ? "Salão" : user?.name.split(" ")[0]}
               <span className="text-accent">.</span>
             </h1>
           </div>
-          <div className="flex border border-line bg-surface-0/60">
-            <Stat label="Ocupadas" value={`${all.length}/${count}`} />
-            {showMoney ? <Stat label="Em aberto" value={money(total)} /> : <Stat label="Livres" value={`${count - all.length}`} />}
+          <div className="flex gap-4 pb-1 sm:gap-6">
+            <Stat label="Ocupadas" value={`${all.length}`} />
+            {showMoney && <Stat label="Em aberto" value={money(total)} />}
             <Stat label="Prontos" value={`${ready}`} accent={ready > 0} />
           </div>
         </header>
@@ -193,7 +193,7 @@ export function Tables() {
         )}
 
         {/* No celular, as mesas em atendimento vêm antes do mapa: é o que o garçom mais consulta. */}
-        <div className="mb-12 lg:hidden">
+        <div className={cx("lg:hidden", serviceOpen ? "mb-12" : "mb-3")}>
           <InService shown={serviceOpen} onToggle={toggleService} open={open} mine={mine} setMine={setMine} idle={idle} onMenu={(e, t) => openMenu(e, tableMenu(t.number, t), `Mesa ${pad(t.number)}`)} />
         </div>
 
@@ -338,7 +338,7 @@ function OpenRow({ t, i, state, onMenu }: { t: OpenTable; i: number; state: Tabl
 
 function Stat({ label, value, accent }: { label: string; value: string; accent?: boolean }) {
   return (
-    <div className="border-r border-line px-2 py-2 last:border-r-0 sm:px-4 sm:py-3">
+    <div>
       <p className="label text-[0.5rem] whitespace-nowrap text-fg-faint sm:text-[0.56rem]">{label}</p>
       <p className={cx("mt-1 font-display text-sm font-light whitespace-nowrap tabular-nums sm:text-xl", accent ? "text-accent" : "text-fg")}>{value}</p>
     </div>

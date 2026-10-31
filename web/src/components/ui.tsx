@@ -144,7 +144,7 @@ export function InfoTip({ children, label = "Mais informações" }: { children: 
 /** Com onToggle, o título abre e fecha a seção. */
 export function SectionTitle({ children, right, open, onToggle }: { children: ReactNode; right?: ReactNode; open?: boolean; onToggle?: () => void }) {
   return (
-    <div className="mb-5 flex items-center gap-3 sm:gap-4">
+    <div className={cx("flex items-center gap-3 sm:gap-4", open !== false && "mb-5")}>
       <h2 className="label min-w-0 truncate text-accent">
         {onToggle ? (
           <button type="button" aria-expanded={open} onClick={onToggle} className="label flex items-center gap-2 py-1 text-accent">
