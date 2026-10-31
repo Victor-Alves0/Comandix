@@ -1,17 +1,20 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 )
 
@@ -31,7 +34,8 @@ type Server struct {
 func (s *Server) key() []byte { return *s.secret.Load() }
 
 func main() {
-	dbPath := env("COMANDIX_DB", "comandix.db")
+	desktopDB, ln, ready := desktopSetup()
+	dbPath := env("COMANDIX_DB", cmp.Or(desktopDB, "comandix.db"))
 	addr := env("COMANDIX_ADDR", ":8080")
 
 	db := openDB(dbPath)
@@ -45,6 +49,10 @@ func main() {
 	go s.dbMaintenance()
 
 	mux := http.NewServeMux()
+	// Sem login: é como o instalador e o atalho descobrem que quem está na porta é o Comandix.
+	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]string{"app": "comandix"})
+	})
 	mux.HandleFunc("POST /api/auth/login", s.login)
 	mux.HandleFunc("GET /api/auth/me", s.auth(s.me))
 	mux.HandleFunc("POST /api/system/shutdown", s.auth(s.shutdown, "admin"))
@@ -148,10 +156,18 @@ func main() {
 
 	mux.Handle("/", spaHandler())
 
-	log.Printf("Comandix em http://localhost%s", addr)
+	if ln == nil {
+		var err error
+		if ln, err = net.Listen("tcp", addr); err != nil {
+			if errors.Is(err, syscall.EADDRINUSE) {
+				log.Fatalf("a porta de %s já está em uso por outro programa; escolha outra com COMANDIX_ADDR=:8081", addr)
+			}
+			log.Fatal(err)
+		}
+	}
+	log.Printf("Comandix em http://localhost:%d", ln.Addr().(*net.TCPAddr).Port)
 	// Tempos limite: um aparelho que abre conexão e não manda nada não prende o servidor.
 	srv := &http.Server{
-		Addr:              addr,
 		Handler:           secure(s.debug.trace(logRequests(mux))),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       5 * time.Minute, // restaurar backup grande
@@ -160,10 +176,12 @@ func main() {
 		MaxHeaderBytes:    64 << 10,
 	}
 	go func() {
-		if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+		if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
 			log.Fatal(err)
 		}
 	}()
+
+	ready()
 
 	// Desligado pelo gerente: termina o que está em andamento, fecha o banco e sai com 0,
 	// para o serviço do sistema (Restart=on-failure) não ligar de novo.

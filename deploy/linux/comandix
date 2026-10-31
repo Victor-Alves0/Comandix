@@ -57,8 +57,35 @@ enderecos() {
 		{ sub("/.*", "", $4); print "  http://" $4 ":" porta }'
 }
 
+# ocupada: alguém responde nessa porta.
+ocupada() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
+
+# escolher_porta: se outro programa está na porta, passa para a próxima livre e guarda a escolha,
+# para o endereço dos celulares não mudar a cada vez que o Comandix liga.
+escolher_porta() {
+	ocupada "$PORTA" || return 0
+	local p
+	for p in $(seq "$((PORTA + 1))" "$((PORTA + 19))"); do
+		ocupada "$p" && continue
+		mkdir -p "$(dirname "$CONF")"
+		if [ -f "$CONF" ] && grep -q '^PORTA=' "$CONF"; then
+			sed -i "s/^PORTA=.*/PORTA=$p/" "$CONF"
+		else
+			echo "PORTA=$p" >>"$CONF"
+		fi
+		echo "A porta $PORTA está em uso por outro programa; o Comandix passou a usar a $p." >&2
+		echo "Se o firewall estiver ativo, libere a porta $p para os celulares." >&2
+		PORTA=$p
+		URL="http://localhost:$PORTA"
+		return 0
+	done
+	echo "Nenhuma porta livre entre $PORTA e $((PORTA + 19)). Feche o programa que está usando." >&2
+	return 1
+}
+
 servidor() {
 	mkdir -p "$DADOS"
+	escolher_porta || exit 1 # ligando sozinho, a porta pode ter sido tomada desde a última vez
 	echo $$ >"$PID"
 	export COMANDIX_DB="$DADOS/comandix.db" COMANDIX_ADDR=":$PORTA"
 	exec "$SERVIDOR"
@@ -66,10 +93,7 @@ servidor() {
 
 iniciar() {
 	if ligado; then return 0; fi
-	if respondendo; then
-		echo "A porta $PORTA já está em uso por outro programa. Troque em $CONF (PORTA=8081)." >&2
-		return 1
-	fi
+	escolher_porta || return 1
 	if servico; then
 		systemctl --user start comandix
 	else
@@ -115,7 +139,7 @@ status() {
 		echo "Nos celulares (mesmo Wi-Fi):"
 		enderecos
 	elif respondendo; then
-		echo "Comandix desligado, e a porta $PORTA está em uso por outro programa."
+		echo "Comandix desligado, e a porta $PORTA está em uso por outro programa (ao ligar, ele usa a próxima livre)."
 	else
 		echo "Comandix desligado. Para ligar: comandix iniciar"
 	fi

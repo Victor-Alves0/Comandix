@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Gera o instalador do Comandix para Linux: dist/Comandix-instalar-linux-<arquitetura>.run
+# Gera os instaladores do Comandix: dist/Comandix-instalar-linux-<arquitetura>.run e dist/Comandix-instalar-windows.exe
 # É um arquivo só. No outro computador: sh Comandix-instalar-linux-amd64.run
-#   ./empacotar.sh            → amd64 (PC comum) e arm64 (Raspberry Pi e afins)
+#   ./empacotar.sh            → Linux amd64 (PC comum), Linux arm64 (Raspberry Pi e afins) e Windows
+#   ./empacotar.sh windows    → só o Windows (precisa do makensis: apt install nsis)
 #   ./empacotar.sh amd64      → só uma arquitetura
 set -euo pipefail
 cd "$(dirname "$0")"
 
-ARQS=("${@:-amd64 arm64}")
+ARQS=("${@:-amd64 arm64 windows}")
 read -ra ARQS <<<"${ARQS[*]}"
 # O GitHub Actions informa a versão da release; aqui, usa a data e o commit.
 if [ -z "${VERSAO:-}" ]; then
@@ -20,6 +21,16 @@ touch api/static/.gitkeep
 
 rm -rf dist && mkdir -p dist
 for arq in "${ARQS[@]}"; do
+	if [ "$arq" = windows ]; then
+		pasta="dist/montagem-windows"
+		mkdir -p "$pasta"
+		(cd api && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -H=windowsgui" -o "../$pasta/comandix.exe" .)
+		cp deploy/windows/comandix.nsi deploy/windows/comandix.ico "$pasta/"
+		echo "$VERSAO" >"$pasta/VERSAO.txt"
+		(cd "$pasta" && makensis -V2 -DVERSAO="$VERSAO" -DSAIDA="../Comandix-instalar-windows.exe" comandix.nsi)
+		rm -rf "$pasta"
+		continue
+	fi
 	pasta="dist/montagem-$arq/comandix"
 	mkdir -p "$pasta"
 	(cd api && CGO_ENABLED=0 GOOS=linux GOARCH="$arq" go build -trimpath -ldflags="-s -w" -o "../$pasta/comandix-api" .)

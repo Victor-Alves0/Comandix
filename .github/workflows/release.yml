@@ -1,4 +1,4 @@
-# Publica uma release com os instaladores para Linux.
+# Publica uma release com os instaladores para Linux e Windows.
 # Actions → Gerar release → Run workflow (ou: gh workflow run release.yml). Versão opcional; sem ela, usa a data.
 # Empurrar uma tag v* também publica.
 name: Gerar release
@@ -9,6 +9,10 @@ on:
       versao:
         description: "Versão (ex.: v1.2.0). Em branco, usa a data de hoje."
         required: false
+      rascunho:
+        description: "Só rascunho, para testar antes de publicar"
+        type: boolean
+        default: false
   push:
     tags: ["v*"]
 
@@ -39,12 +43,16 @@ jobs:
           else v="v$(date +%Y.%m.%d)-$GITHUB_RUN_NUMBER"; fi
           echo "VERSAO=$v" >> "$GITHUB_ENV"
 
+      - name: Instalar o NSIS (instalador do Windows)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq nsis
+
       - name: Gerar os instaladores
         run: ./empacotar.sh
 
       - name: Publicar
         env:
           GH_TOKEN: ${{ github.token }}
+          RASCUNHO: ${{ inputs.rascunho }}
         run: |
           # Com uma tag já empurrada, a release usa essa tag; sem ela, cria no commit atual.
-          gh release create "$VERSAO" dist/*.run --title "Comandix $VERSAO" --target "$GITHUB_SHA" --generate-notes
+          gh release create "$VERSAO" dist/*.run dist/*.exe --title "Comandix $VERSAO" --target "$GITHUB_SHA" --generate-notes $([ "$RASCUNHO" = true ] && echo --draft)

@@ -46,6 +46,19 @@ Ele instala para o usuário atual e não precisa de internet nem de Go/Node:
 Se o firewall estiver ativo, os celulares só acessam depois de liberar a porta 8080. O instalador
 avisa e mostra o comando, mas não mexe no firewall.
 
+Se a porta 8080 estiver com outro programa, o Comandix passa para a próxima livre (até 8099) e guarda
+a escolha. Se quem está nela é o próprio Comandix, só abre a tela.
+
+### Windows
+
+Rode `Comandix-instalar-windows.exe` (Windows 10 ou mais novo, 64 bits). Não precisa de administrador.
+
+- No Menu Iniciar: **Comandix** (liga e abre a tela), **Parar Comandix** e **Endereço para os celulares**.
+- Os dados ficam em `%LOCALAPPDATA%\Comandix\dados`: atualizar ou desinstalar não apaga.
+- Ligar junto com o Windows é opcional e começa desmarcado no instalador.
+- Na primeira vez, o Windows pergunta se libera o acesso à rede: permita em **redes privadas** para os celulares acessarem.
+- O instalador não é assinado: o SmartScreen pode avisar; use "Mais informações" → "Executar assim mesmo".
+
 Para testar o executável direto, sem instalar: `cd api && ./comandix-api` (abre em http://localhost:8080).
 
 Na primeira execução o banco é criado com 100 mesas, um cardápio de exemplo e o login **admin / admin123**
