@@ -95,12 +95,10 @@ export function Tables() {
         () => {
           document.getElementById("mesa")?.focus();
           setTyped((t) => (t + d).slice(0, 4));
-          setError("");
         },
       ]),
     ),
   });
-  const [error, setError] = useState("");
   const [mine, setMine] = useState(user?.role === "garcom");
   const [page, setPage] = useState(0);
   const [mapOpen, toggleMap] = useRemembered("mapa");
@@ -115,14 +113,11 @@ export function Tables() {
   const total = all.reduce((s, t) => s + (t.total_cents ?? 0), 0);
   const idle = floor?.idle_minutes ?? 40;
 
+  const validTable = Number(typed) >= 1 && Number(typed) <= count;
+
   function go(e?: React.FormEvent) {
     e?.preventDefault();
-    const n = Number(typed);
-    if (!Number.isInteger(n) || n < 1 || n > count) {
-      setError(`O salão tem mesas de 1 a ${count}.`);
-      return;
-    }
-    navigate(`/mesa/${n}`);
+    if (validTable) navigate(`/mesa/${Number(typed)}`);
   }
 
   // Mapa: com número digitado, mostra só as mesas que começam com ele; senão, a faixa de 100 escolhida.
@@ -138,7 +133,6 @@ export function Tables() {
   const pages = Math.ceil(count / PAGE);
 
   if (!floor) return <Loading />;
-  const typedTable = typed ? byNumber.get(Number(typed)) : undefined;
 
   return (
     <div className="grid gap-x-10 gap-y-12 lg:grid-cols-[minmax(0,1fr)_22rem]">
@@ -159,8 +153,8 @@ export function Tables() {
         </header>
 
         {/* Atalho principal: digitar o número da mesa e ir. */}
-        <form onSubmit={go} className="entra card flex items-stretch" style={stagger(1)}>
-          <label htmlFor="mesa" className="flex flex-1 flex-col justify-center px-5 py-3">
+        <form onSubmit={go} className="entra card mb-8 flex items-stretch" style={stagger(1)}>
+          <label htmlFor="mesa" className="flex flex-1 flex-col justify-center px-5 py-[0.43rem] sm:py-2">
             <span className="label text-accent">Mesa nº</span>
             <input
               id="mesa"
@@ -171,26 +165,20 @@ export function Tables() {
               value={typed}
               onChange={(e) => {
                 setTyped(e.target.value.replace(/\D/g, "").slice(0, 4));
-                setError("");
               }}
               placeholder="—"
-              className="display mt-1 w-full bg-transparent text-[3.25rem] text-fg outline-none placeholder:text-line-strong sm:text-6xl"
+              className="display mt-0.5 w-full bg-transparent text-[2.75rem] leading-none text-fg outline-none placeholder:text-line-strong sm:text-5xl"
             />
           </label>
           <button
             type="submit"
-            disabled={!typed}
+            disabled={!validTable}
             aria-label="Abrir mesa"
             className="group flex w-24 items-center justify-center bg-accent text-white transition-[background-color,box-shadow] duration-300 hover:bg-accent-hover hover:shadow-[0_0_28px_var(--color-accent-glow)] disabled:bg-surface-3 disabled:text-fg-faint sm:w-32"
           >
             <ArrowRight size={30} strokeWidth={1.4} className="transition-transform duration-300 group-hover:translate-x-1" />
           </button>
         </form>
-        {error || typed ? (
-          <p className={cx("mt-3 mb-8 text-sm", error ? "text-accent" : "text-fg-faint")}>{error || (typedTable ? `Mesa ${typed} em atendimento · ${typedTable.waiter_name}` : `Mesa ${typed} livre · Enter para abrir`)}</p>
-        ) : (
-          <div className="mb-8" />
-        )}
 
         {/* No celular, as mesas em atendimento vêm antes do mapa: é o que o garçom mais consulta. */}
         <div className={cx("lg:hidden", serviceOpen ? "mb-12" : "mb-3")}>
