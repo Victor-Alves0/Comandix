@@ -225,16 +225,9 @@ function CallSheet({ table, area, onClose, onDone }: { table: number; area: numb
           />
         </Field>
         {!fixed && areas.length > 1 && (
-          <div>
-            <p className="label mb-3 text-fg-faint">Chamando de</p>
-            <div className="flex flex-wrap gap-1.5">
-              {areas.map((a) => (
-                <button key={a.id} onClick={() => setFrom(a.id)} aria-pressed={source === a.id} className={cx("border px-2.5 py-1.5 text-xs transition-colors", source === a.id ? "border-accent bg-accent/15 text-accent" : "border-line text-fg-faint hover:text-fg-muted")}>
-                  {a.name}
-                </button>
-              ))}
-            </div>
-          </div>
+          <Field label="Chamando de" htmlFor="chamar-de">
+            <Combobox id="chamar-de" value={source} onChange={setFrom} options={areas.map((a) => ({ value: a.id, label: a.name }))} />
+          </Field>
         )}
         <div>
           <label className="label mb-2 block text-fg-faint" htmlFor="chamar-mesa">

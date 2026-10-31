@@ -360,6 +360,19 @@ export function useHotkeys(map: Record<string, (e: KeyboardEvent) => void>, enab
  * Excluir em dois toques, sem caixa de confirmação do navegador. onConfirm cuida do erro;
  * o aviso lembra que o histórico não some.
  */
+/** Lixeira para o lado do X da janela (Sheet actions), com a confirmação em popup. */
+export function DeleteAction({ what, text, onConfirm }: { what: string; text?: string; onConfirm: () => Promise<unknown> }) {
+  const [asking, setAsking] = useState(false);
+  return (
+    <>
+      <IconButton label={`Excluir ${what}`} onClick={() => setAsking(true)} className="hover:border-accent hover:text-accent">
+        <Trash2 size={16} />
+      </IconButton>
+      {asking && <ConfirmDialog title={`Excluir ${what}?`} text={text} confirm="Excluir" onClose={() => setAsking(false)} onConfirm={() => onConfirm().finally(() => setAsking(false))} />}
+    </>
+  );
+}
+
 export function DeleteButton({ what, onConfirm }: { what: string; onConfirm: () => Promise<unknown> }) {
   const [armed, setArmed] = useState(false);
   const [busy, setBusy] = useState(false);

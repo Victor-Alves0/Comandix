@@ -1,7 +1,8 @@
-import { Check, ChefHat, Plus, Search, X } from "lucide-react";
+import { Plus, Search, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Combobox } from "../components/Combobox";
-import { Alert, Button, DeleteButton, Field, Loading, PageHeader, Sheet, Switch, Tag, TextField, cx, stagger, useToast } from "../components/ui";
+import { MultiPicker } from "../components/MultiPicker";
+import { Alert, Button, DeleteAction, Expander, Field, Loading, PageHeader, Sheet, Switch, Tag, TextField, cx, stagger, useToast } from "../components/ui";
 import { useAreas } from "../components/Areas";
 import { PERMS, ROLE_LABEL, api, normalize, type Employee, type Perm, type Role } from "../lib/api";
 
@@ -126,6 +127,7 @@ export function Team() {
         onClose={() => setForm(null)}
         kicker="Equipe"
         title={form?.id ? "Editar" : "Novo funcionário"}
+        actions={!!form?.id && <DeleteAction what={form.name.split(" ")[0] || "funcionário"} text="Perde o acesso na hora. O histórico continua com o nome." onConfirm={() => remove(form.id, form.name)} />}
         footer={
           <Button size="lg" className="w-full" type="submit" form="employee-form" loading={saving}>
             Salvar
@@ -154,38 +156,13 @@ export function Team() {
               required={!form.id}
             />
             {form.role === "garcom" && areas.length > 0 && (
-              <Field label="Acompanha a produção de" hint="Sem nenhuma, a Produção não aparece para ele.">
-                <div className="flex flex-wrap gap-2">
-                  {areas.map((a) => {
-                    const on = form.view_areas.includes(a.id);
-                    return (
-                      <button key={a.id} type="button" aria-pressed={on} onClick={() => setForm({ ...form, view_areas: on ? form.view_areas.filter((x) => x !== a.id) : [...form.view_areas, a.id] })} className={cx("flex h-10 items-center gap-2 border px-3 text-sm transition-colors", on ? "border-accent bg-accent/10 text-fg" : "border-line text-fg-muted hover:border-line-strong")}>
-                        {on ? <Check size={14} className="text-accent" /> : <ChefHat size={14} />} {a.name}
-                      </button>
-                    );
-                  })}
-                </div>
+              <Field label="Acompanha a produção de" hint="Sem nenhuma, a Produção não aparece.">
+                <MultiPicker label="Acompanha a produção de" options={areas.map((a) => ({ value: a.id, label: a.name }))} value={form.view_areas} onChange={(view_areas) => setForm({ ...form, view_areas })} />
               </Field>
             )}
             {/* Permissões só fazem sentido para garçom: gerente e caixa podem tudo, produção só vê os pedidos. */}
             {form.role === "garcom" ? (
-              <fieldset>
-                <legend className="label mb-3 text-[0.6rem] text-fg-faint">O que pode fazer na mesa</legend>
-                <ul className="divide-y divide-line border border-line">
-                  {PERMS.map((p) => {
-                    const on = form.perms.includes(p.key);
-                    return (
-                      <li key={p.key} className="flex items-center justify-between gap-4 px-4 py-3">
-                        <div>
-                          <p className="text-sm">{p.label}</p>
-                          <p className="text-xs text-fg-faint">{p.hint}</p>
-                        </div>
-                        <Switch checked={on} onChange={(v) => setForm({ ...form, perms: v ? [...form.perms, p.key] : form.perms.filter((x) => x !== p.key) })} label={p.label} />
-                      </li>
-                    );
-                  })}
-                </ul>
-              </fieldset>
+              <Permissions value={form.perms} onChange={(perms) => setForm({ ...form, perms })} />
             ) : (
               form.role !== "cozinha" && <p className="text-xs text-fg-faint">{ROLE_LABEL[form.role]} pode fazer tudo na mesa: lançar, transferir, cancelar, reimprimir, tirar e receber a conta.</p>
             )}
@@ -199,10 +176,41 @@ export function Team() {
               </div>
             )}
             <Alert>{error}</Alert>
-            {!!form.id && <DeleteButton what={form.name.split(" ")[0] || "funcionário"} onConfirm={() => remove(form.id, form.name)} />}
           </form>
         )}
       </Sheet>
     </>
+  );
+}
+
+/** O que o garçom pode fazer na mesa: recolhido, com busca. */
+function Permissions({ value, onChange }: { value: Perm[]; onChange: (v: Perm[]) => void }) {
+  const [query, setQuery] = useState("");
+  const shown = PERMS.filter((p) => normalize(`${p.label} ${p.hint}`).includes(normalize(query.trim())));
+  return (
+    <Expander title="Permissões" summary={`${value.length} de ${PERMS.length}`}>
+      <div className="flex h-11 items-center gap-2.5 border border-line bg-surface-2 px-3">
+        <Search size={15} className="shrink-0 text-fg-faint" />
+        <input value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === "Enter" && e.preventDefault()} placeholder="Buscar permissão" aria-label="Buscar permissão" className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-fg-faint" />
+      </div>
+      {shown.length === 0 ? (
+        <p className="py-3 text-center text-sm text-fg-faint">Nada encontrado.</p>
+      ) : (
+        <ul className="divide-y divide-line border border-line">
+          {shown.map((p) => {
+            const on = value.includes(p.key);
+            return (
+              <li key={p.key} className="flex items-center justify-between gap-4 px-4 py-3">
+                <div>
+                  <p className="text-sm">{p.label}</p>
+                  <p className="text-xs text-fg-faint">{p.hint}</p>
+                </div>
+                <Switch checked={on} onChange={(v) => onChange(v ? [...value, p.key] : value.filter((x) => x !== p.key))} label={p.label} />
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Expander>
   );
 }

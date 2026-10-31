@@ -1,8 +1,9 @@
-import { ArrowDown, ArrowUp, Check, ChefHat, Download, FileUp, MoreVertical, Pencil, Settings, Plus, Printer as PrinterIcon, Search, Tags, Trash2, UtensilsCrossed, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Download, FileUp, MoreVertical, Pencil, Settings, Plus, Printer as PrinterIcon, Search, Tags, Trash2, UtensilsCrossed, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Combobox } from "../components/Combobox";
 import { GroupsEditor, NoteChipsEditor, fromEdit, priceLabel, toEdit, type EditGroup } from "../components/Options";
 import { useAreas } from "../components/Areas";
+import { MultiPicker } from "../components/MultiPicker";
 import { Alert, Button, ConfirmDialog, Empty, Expander, Field, menuFrom, useMenu, IconButton, Loading, PageHeader, SectionTitle, Sheet, Switch, Tabs, Tag, TextField, cx, stagger, useHotkeys, useToast } from "../components/ui";
 import { api, normalize, type Printer, type Product } from "../lib/api";
 import { useAuth } from "../lib/auth";
@@ -264,37 +265,11 @@ export function Menu() {
                 {printers.filter((pr) => pr.print_orders).length === 0 ? (
                   <p className="border border-dashed border-line px-4 py-3 text-sm text-fg-faint">Nenhuma impressora de pedidos. Cadastre em Gestão → Impressoras.</p>
                 ) : (
-                  <div className="flex flex-wrap gap-2">
-                    {printers
-                      .filter((pr) => pr.print_orders)
-                      .map((pr) => {
-                        const on = form.printer_ids.includes(pr.id);
-                        return (
-                          <button
-                            key={pr.id}
-                            type="button"
-                            aria-pressed={on}
-                            onClick={() => setForm({ ...form, printer_ids: on ? form.printer_ids.filter((x) => x !== pr.id) : [...form.printer_ids, pr.id] })}
-                            className={cx("flex h-10 items-center gap-2 border px-3 text-sm transition-colors", on ? "border-accent bg-accent/10 text-fg" : "border-line text-fg-muted hover:border-line-strong")}
-                          >
-                            {on ? <Check size={14} className="text-accent" /> : <PrinterIcon size={14} />} {pr.name}
-                          </button>
-                        );
-                      })}
-                  </div>
+                  <MultiPicker label="Sai nas impressoras" options={printers.filter((pr) => pr.print_orders).map((pr) => ({ value: pr.id, label: pr.name }))} value={form.printer_ids} onChange={(printer_ids) => setForm({ ...form, printer_ids })} />
                 )}
               </Field>
               <Field label="Local de produção" hint="Sem nenhum, não tem pendente nem entregue.">
-                <div className="flex flex-wrap gap-2">
-                  {areas.map((a) => {
-                    const on = form.area_ids.includes(a.id);
-                    return (
-                      <button key={a.id} type="button" aria-pressed={on} onClick={() => setForm({ ...form, area_ids: on ? form.area_ids.filter((x) => x !== a.id) : [...form.area_ids, a.id] })} className={cx("flex h-10 items-center gap-2 border px-3 text-sm transition-colors", on ? "border-accent bg-accent/10 text-fg" : "border-line text-fg-muted hover:border-line-strong")}>
-                        {on ? <Check size={14} className="text-accent" /> : <ChefHat size={14} />} {a.name}
-                      </button>
-                    );
-                  })}
-                </div>
+                <MultiPicker label="Local de produção" options={areas.map((a) => ({ value: a.id, label: a.name }))} value={form.area_ids} onChange={(area_ids) => setForm({ ...form, area_ids })} />
               </Field>
               {!!form.id && (
                 <div className="flex items-center justify-between border border-line px-4 py-3">
@@ -510,16 +485,7 @@ function CategoryTools({ cat, printers, onDone, onError }: { cat: Category; prin
       </div>
       <div>
         <p className="label mb-2 text-[0.58rem] text-fg-faint">Local de produção</p>
-        <div className={row}>
-          {areas.map((a) => {
-            const on = chosenAreas.includes(a.id);
-            return (
-              <button key={a.id} type="button" aria-pressed={on} onClick={() => setChosenAreas(on ? chosenAreas.filter((x) => x !== a.id) : [...chosenAreas, a.id])} className={cx("flex h-9 items-center gap-2 border px-3 transition-colors", on ? "border-accent bg-accent/10" : "border-line text-fg-muted hover:border-line-strong")}>
-                {on ? <Check size={13} className="text-accent" /> : <ChefHat size={13} />} {a.name}
-              </button>
-            );
-          })}
-        </div>
+        <MultiPicker label="Local de produção" options={areas.map((a) => ({ value: a.id, label: a.name }))} value={chosenAreas} onChange={setChosenAreas} />
         <Button className="mt-3 h-10 px-4" disabled={busy} onClick={() => apply({ area_ids: chosenAreas }, chosenAreas.length ? "Locais definidos" : "Sem local de produção")}>
           Aplicar a todos
         </Button>
@@ -531,22 +497,7 @@ function CategoryTools({ cat, printers, onDone, onError }: { cat: Category; prin
           <p className="text-xs text-fg-faint">Nenhuma impressora de pedidos cadastrada.</p>
         ) : (
           <>
-            <div className={row}>
-              {printers.map((pr) => {
-                const on = chosen.includes(pr.id);
-                return (
-                  <button
-                    key={pr.id}
-                    type="button"
-                    aria-pressed={on}
-                    onClick={() => setChosen(on ? chosen.filter((x) => x !== pr.id) : [...chosen, pr.id])}
-                    className={cx("flex h-9 items-center gap-2 border px-3 transition-colors", on ? "border-accent bg-accent/10" : "border-line text-fg-muted hover:border-line-strong")}
-                  >
-                    {on ? <Check size={13} className="text-accent" /> : <PrinterIcon size={13} />} {pr.name}
-                  </button>
-                );
-              })}
-            </div>
+            <MultiPicker label="Saem nas impressoras" options={printers.map((pr) => ({ value: pr.id, label: pr.name }))} value={chosen} onChange={setChosen} />
             <Button className="mt-3 h-10 px-4" disabled={busy} onClick={() => apply({ printer_ids: chosen }, chosen.length ? "Impressoras definidas" : "Sem impressora")}>
               Aplicar a todos
             </Button>

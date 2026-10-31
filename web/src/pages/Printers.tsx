@@ -1,6 +1,6 @@
 import { ArrowRightLeft, MoreVertical, Plus, Printer as PrinterIcon, RotateCcw, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { DeleteButton, Alert, Button, Empty, Field, IconButton, Loading, PageHeader, SectionTitle, Sheet, Switch, Tag, TextField, cx, menuFrom, stagger, useMenu, useToast, type MenuItem } from "../components/ui";
+import { DeleteAction, Alert, Button, Empty, Field, IconButton, Loading, PageHeader, SectionTitle, Sheet, Switch, Tag, TextField, cx, menuFrom, stagger, useMenu, useToast, type MenuItem } from "../components/ui";
 import { api, clock, pad, since, type PrintJob, type PrintResult, type PrintStyle, type Printer } from "../lib/api";
 import { usePolling } from "../lib/usePolling";
 
@@ -194,6 +194,20 @@ export function Printers() {
         onClose={() => setForm(null)}
         kicker="Gestão"
         title={form?.id ? "Editar impressora" : "Nova impressora"}
+        actions={
+          !!form?.id && (
+            <DeleteAction
+              what={form.name || "impressora"}
+              text="O histórico continua com o nome."
+              onConfirm={() =>
+                api(`/printers/${form.id}`, { method: "DELETE" }).then(
+                  () => (toast(`${form.name} excluída`), setForm(null), load()),
+                  (e) => setError(e.message),
+                )
+              }
+            />
+          )
+        }
         footer={
           <Button size="lg" className="w-full" type="submit" form="printer-form" loading={saving}>
             Salvar
@@ -273,17 +287,6 @@ export function Printers() {
               <p className="mt-2 text-xs text-fg-faint">O teste imprime um pedido de exemplo nesse estilo. Os produtos que saem aqui são escolhidos no produto ou na categoria.</p>
             </Field>
             <Alert>{error}</Alert>
-            {!!form.id && (
-              <DeleteButton
-                what={form.name}
-                onConfirm={() =>
-                  api(`/printers/${form.id}`, { method: "DELETE" }).then(
-                    () => (toast(`${form.name} excluída`), setForm(null), load()),
-                    (e) => setError(e.message),
-                  )
-                }
-              />
-            )}
           </form>
         )}
       </Sheet>
