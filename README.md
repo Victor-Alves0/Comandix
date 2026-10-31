@@ -135,7 +135,7 @@ Todas as rotas (exceto login) pedem `Authorization: Bearer <token>`.
 | GET/PUT | `/api/settings` | `{table_count}`: quantidade de mesas do salão (PUT só gerente) |
 | GET | `/api/tables` | `{count, open: [...]}`: total de mesas e as que estão em atendimento |
 | GET | `/api/tables/{n}` | mesa `n` com a comanda aberta (ou `order: null`) |
-| POST | `/api/tables/{n}/open` | abre comanda na mesa `n` (ou devolve a já aberta) |
+| POST | `/api/tables/{n}/items` | lança o primeiro pedido da mesa `n`: é ele que abre a comanda (ou entra na já aberta) |
 | GET | `/api/orders?from&to` | contas fechadas no período (caixa/gerente) |
 | GET | `/api/orders/{id}` | comanda com itens (valores só para caixa/gerente) |
 | POST | `/api/orders/{id}/items` | `{items: [{product_id, quantity, notes}]}` |

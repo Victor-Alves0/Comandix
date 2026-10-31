@@ -204,6 +204,12 @@ func prepare(db *sql.DB) error {
 	upgrade(db)
 	seed(db)
 	ensureAreas(db)
+	// A mesa só abre com o primeiro pedido; comanda aberta sem nada dentro é sobra de quando abria antes.
+	db.Exec(`DELETE FROM orders WHERE status = 'open'
+		AND id NOT IN (SELECT order_id FROM order_items)
+		AND id NOT IN (SELECT order_id FROM order_payments)
+		AND id NOT IN (SELECT order_id FROM print_jobs WHERE order_id IS NOT NULL)
+		AND id NOT IN (SELECT from_order FROM transfers) AND id NOT IN (SELECT to_order FROM transfers)`)
 	return nil
 }
 

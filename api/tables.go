@@ -216,34 +216,6 @@ func (s *Server) sendOrder(w http.ResponseWriter, r *http.Request, status int, i
 	writeJSON(w, status, redact(o, userFrom(r)))
 }
 
-// openOrder abre uma comanda na mesa; se já houver uma aberta, devolve a existente.
-func (s *Server) openOrder(w http.ResponseWriter, r *http.Request) {
-	n, ok := s.tableNumber(w, r)
-	if !ok {
-		return
-	}
-	var existing int64
-	if err := s.db.QueryRow(`SELECT id FROM orders WHERE table_number = ? AND status = 'open'`, n).Scan(&existing); err == nil {
-		s.sendOrder(w, r, http.StatusOK, existing)
-		return
-	}
-	if !s.cashAllowsOrders(w) {
-		return
-	}
-	res, err := s.db.Exec(`INSERT INTO orders (table_number, waiter_id) VALUES (?, ?)`, n, userFrom(r).ID)
-	if err != nil {
-		// Outro garçom abriu a mesma mesa nesse instante: vale a comanda dele.
-		if s.db.QueryRow(`SELECT id FROM orders WHERE table_number = ? AND status = 'open'`, n).Scan(&existing) == nil {
-			s.sendOrder(w, r, http.StatusOK, existing)
-			return
-		}
-		serverErr(w, err)
-		return
-	}
-	id, _ := res.LastInsertId()
-	s.sendOrder(w, r, http.StatusCreated, id)
-}
-
 // cashAllowsOrders barra mesa nova e pedido com o caixa fechado (Gestão → Geral pode desligar a regra).
 func (s *Server) cashAllowsOrders(w http.ResponseWriter) bool {
 	if s.settingInt("require_cash", 1) != 1 {
@@ -330,7 +302,23 @@ func (s *Server) getOrder(w http.ResponseWriter, r *http.Request) {
 // addItems lança vários itens de uma vez — o garçom monta o pedido no celular e envia junto.
 func (s *Server) addItems(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r, "id")
-	if !ok || !s.cashAllowsOrders(w) {
+	if ok {
+		s.launch(w, r, id, 0)
+	}
+}
+
+// addItemsToTable é o primeiro pedido da mesa: a mesa só fica aberta quando ele é lançado.
+// Se outro garçom abriu a mesma mesa nesse meio-tempo, os itens entram na comanda dele.
+func (s *Server) addItemsToTable(w http.ResponseWriter, r *http.Request) {
+	if n, ok := s.tableNumber(w, r); ok {
+		s.launch(w, r, 0, n)
+	}
+}
+
+// launch grava os itens na comanda id ou, com table, na comanda aberta da mesa (cria se não houver).
+// Comanda e itens entram na mesma transação: falhou, a mesa continua livre.
+func (s *Server) launch(w http.ResponseWriter, r *http.Request, id int64, table int) {
+	if !s.cashAllowsOrders(w) {
 		return
 	}
 	var in struct {
@@ -360,6 +348,20 @@ func (s *Server) addItems(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 
+	if table > 0 {
+		err := tx.QueryRow(`SELECT id FROM orders WHERE table_number = ? AND status = 'open'`, table).Scan(&id)
+		if errors.Is(err, sql.ErrNoRows) {
+			res, e := tx.Exec(`INSERT INTO orders (table_number, waiter_id) VALUES (?, ?)`, table, userFrom(r).ID)
+			if e != nil {
+				serverErr(w, e)
+				return
+			}
+			id, _ = res.LastInsertId()
+		} else if err != nil {
+			serverErr(w, err)
+			return
+		}
+	}
 	var status string
 	if err := tx.QueryRow(`SELECT status FROM orders WHERE id = ?`, id).Scan(&status); err != nil || status != "open" {
 		writeErr(w, http.StatusConflict, "comanda não está aberta")

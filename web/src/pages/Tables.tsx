@@ -51,7 +51,7 @@ export function Tables() {
   // Botão direito numa mesa: atalhos sem precisar abrir a tela dela.
   function tableMenu(n: number, t: OpenTable | undefined): MenuItem[] {
     const go = (acao?: string) => navigate(`/mesa/${n}${acao ? `?acao=${acao}` : ""}`);
-    if (!t) return [{ label: `Abrir mesa ${pad(n)}`, icon: <DoorOpen size={15} />, onSelect: () => go() }];
+    if (!t) return [{ label: `Ir para mesa ${pad(n)}`, icon: <DoorOpen size={15} />, onSelect: () => go() }];
     const items: MenuItem[] = [{ label: "Ver mesa", icon: <ArrowRight size={15} />, onSelect: () => go() }];
     if (can(user, "lancar")) items.push({ label: "Lançar pedido", icon: <Plus size={15} />, onSelect: () => go("pedido") });
     if (can(user, "conta") && !t.bill_requested_at)

@@ -80,7 +80,7 @@ func main() {
 
 	mux.HandleFunc("GET /api/tables", s.auth(s.listTables))
 	mux.HandleFunc("GET /api/tables/{number}", s.auth(s.getTable))
-	mux.HandleFunc("POST /api/tables/{number}/open", s.auth(s.openOrder, "garcom", "caixa"))
+	mux.HandleFunc("POST /api/tables/{number}/items", s.perm("lancar", s.addItemsToTable))
 
 	mux.HandleFunc("GET /api/orders", s.auth(s.listClosedOrders, "caixa"))
 	mux.HandleFunc("GET /api/orders/{id}", s.auth(s.getOrder))

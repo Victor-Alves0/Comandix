@@ -85,19 +85,6 @@ export function TableOrder() {
   const order = data?.order ?? null;
   const setOrder = (o: Order) => setData({ number: Number(number), order: o });
 
-  async function openTable() {
-    setBusy(true);
-    setActionError("");
-    try {
-      setOrder(await api<Order>(`/tables/${number}/open`, { method: "POST" }));
-      setSheet("add");
-    } catch (e) {
-      setActionError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function setStatus(itemId: number, status: ItemStatus) {
     if (!order) return;
     try {
@@ -193,7 +180,7 @@ export function TableOrder() {
   const hasItems = !!order?.items.some((i) => left(i) > 0);
   useHotkeys(
     {
-      p: () => (order ? may("lancar") && setSheet("add") : canOrder && openTable()),
+      p: () => may("lancar") && setSheet("add"),
       c: () => order && may("conta") && hasItems && bill.choose(null, "Imprimir a conta em", order.bill_requested_at ? printBill : requestBill),
       t: () => order && may("transferir") && (setTransferOnly(null), setSheet("transfer")),
       r: () => order && showMoney && hasItems && setReceiving(true),
@@ -293,9 +280,9 @@ export function TableOrder() {
         <div className="card entra flex flex-col items-center px-6 py-16 text-center" style={stagger(1)}>
           <Receipt size={34} strokeWidth={1.1} className="text-fg-faint" />
           <p className="label mt-5 text-fg-muted">Nenhuma comanda aberta</p>
-          {canOrder && (
-            <Button size="lg" className="mt-8" onClick={openTable} loading={busy}>
-              <Plus size={16} /> Abrir mesa <Kbd>P</Kbd>
+          {may("lancar") && (
+            <Button size="lg" className="mt-8" onClick={() => setSheet("add")}>
+              <Plus size={16} /> Lançar pedido <Kbd>P</Kbd>
             </Button>
           )}
         </div>
@@ -452,9 +439,9 @@ export function TableOrder() {
         </div>
       )}
 
-      {order && sheet === "add" && (
+      {sheet === "add" && (
         <AddItems
-          orderId={order.id}
+          orderId={order?.id ?? null}
           tableNumber={data.number}
           showMoney={showMoney}
           onClose={() => setSheet(null)}
@@ -1399,7 +1386,7 @@ function AddItems({
   onClose,
   onSent,
 }: {
-  orderId: number;
+  orderId: number | null; // nulo: mesa livre, que só abre quando este pedido for lançado
   tableNumber: number;
   showMoney: boolean;
   onClose: () => void;
@@ -1409,7 +1396,7 @@ function AddItems({
   const [category, setCategory] = useState("Todos");
   const [query, setQuery] = useState("");
   // Rascunho salvo no aparelho: fechar a janela sem querer não perde o que já foi anotado.
-  const draftKey = `comandix.rascunho.${orderId}`;
+  const draftKey = `comandix.rascunho.${orderId ?? `mesa.${tableNumber}`}`;
   const [draft, setDraft] = useState<Draft>(() => loadDraft(draftKey));
   const { lines, batch } = draft;
   useEffect(() => {
@@ -1504,7 +1491,7 @@ function AddItems({
     setSending(true);
     setError("");
     try {
-      const res = await api<{ order: Order; prints: PrintResult[] | null }>(`/orders/${orderId}/items`, {
+      const res = await api<{ order: Order; prints: PrintResult[] | null }>(orderId ? `/orders/${orderId}/items` : `/tables/${tableNumber}/items`, {
         method: "POST",
         body: { items: lines.map((l) => ({ product_id: l.productId, quantity: l.qty, notes: l.notes, option_ids: l.options ?? [] })) },
       });
