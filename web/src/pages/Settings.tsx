@@ -17,6 +17,7 @@ export function Settings() {
   const [auto, setAuto] = useState(false);
   const [advanceReceipt, setAdvanceReceipt] = useState(false);
   const [transferTicket, setTransferTicket] = useState(false);
+  const [skipDelivery, setSkipDelivery] = useState(false);
   const [requireCash, setRequireCash] = useState(true);
   const [printers, setPrinters] = useState<Printer[] | null>(null);
   const [error, setError] = useState("");
@@ -31,6 +32,7 @@ export function Settings() {
       setAuto(s.service_auto);
       setAdvanceReceipt(s.advance_receipt);
       setTransferTicket(s.transfer_ticket);
+      setSkipDelivery(s.skip_delivery);
       setRequireCash(s.require_cash);
     });
     api<Printer[]>("/printers").then(setPrinters, () => setPrinters([]));
@@ -51,14 +53,14 @@ export function Settings() {
   const sp = Number(service);
   const im = Number(idle);
   const valid = Number.isInteger(n) && n >= 1 && n <= MAX && service !== "" && sp >= 0 && sp <= 30 && im >= 5 && im <= 600;
-  const changed = valid && (n !== saved?.table_count || sp !== saved?.service_percent || im !== saved?.idle_minutes || auto !== saved?.service_auto || advanceReceipt !== saved?.advance_receipt || transferTicket !== saved?.transfer_ticket || requireCash !== saved?.require_cash);
+  const changed = valid && (n !== saved?.table_count || sp !== saved?.service_percent || im !== saved?.idle_minutes || auto !== saved?.service_auto || advanceReceipt !== saved?.advance_receipt || transferTicket !== saved?.transfer_ticket || skipDelivery !== saved?.skip_delivery || requireCash !== saved?.require_cash);
   const step = (d: number) => setCount(String(Math.min(MAX, Math.max(1, (Number(count) || 0) + d))));
 
   async function save() {
     setSaving(true);
     setError("");
     try {
-      setSaved(await api<SettingsData>("/settings", { method: "PUT", body: { table_count: n, service_percent: sp, idle_minutes: im, service_auto: auto, advance_receipt: advanceReceipt, transfer_ticket: transferTicket, require_cash: requireCash } }));
+      setSaved(await api<SettingsData>("/settings", { method: "PUT", body: { table_count: n, service_percent: sp, idle_minutes: im, service_auto: auto, advance_receipt: advanceReceipt, transfer_ticket: transferTicket, skip_delivery: skipDelivery, require_cash: requireCash } }));
       toast("Configurações salvas");
     } catch (e) {
       setError((e as Error).message);
@@ -133,8 +135,9 @@ export function Settings() {
           <Number_ label="Taxa de serviço" suffix="%" value={service} onChange={setService} max={2} hint="Sugerida ao receber; dá para mudar na hora." />
           <Number_ label="Mesa ociosa após" suffix="min" value={idle} onChange={setIdle} max={3} hint="Sem pedido novo nesse tempo, fica ociosa." />
         </div>
-        <div className="mt-4">
+        <div className="mt-4 space-y-4">
           <Toggle checked={auto} onChange={setAuto} title="Taxa de serviço já vem marcada" hint="Desligado, o caixa marca quando o cliente aceitar." />
+          <Toggle checked={skipDelivery} onChange={setSkipDelivery} title="Garçom não precisa marcar entregue" hint="Pronto já conta como entregue, e o que sai do bar também. O garçom continua recebendo o aviso." />
         </div>
       </section>
 

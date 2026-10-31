@@ -70,6 +70,10 @@ export function TableOrder() {
   const [receiving, setReceiving] = useState(() => params.get("acao") === "receber");
   const bill = useBillPrinters();
   const [transferOnly, setTransferOnly] = useState<number[] | null>(null);
+  const [skipDelivery, setSkipDelivery] = useState(false);
+  useEffect(() => {
+    api<Settings>("/settings").then((s) => setSkipDelivery(s.skip_delivery), () => {});
+  }, []);
   const openMenu = useMenu();
   useEffect(() => {
     if (!sheet && !receiving && params.has("acao")) setParams({}, { replace: true });
@@ -153,7 +157,7 @@ export function TableOrder() {
         if (batch.length > 1)
           items.push({ label: `Reimprimir pedido das ${clock(it.created_at)}`, hint: `${batch.length} itens`, icon: <Printer size={15} />, onSelect: () => reprint(batch.map((i) => i.id), `pedido das ${clock(it.created_at)}`) });
       }
-      if (it.status !== "entregue") items.push({ label: "Marcar como entregue", icon: <Check size={15} />, onSelect: () => setStatus(it.id, "entregue") });
+      if (it.status !== "entregue" && !skipDelivery) items.push({ label: "Marcar como entregue", icon: <Check size={15} />, onSelect: () => setStatus(it.id, "entregue") });
       if (may("transferir")) items.push({ label: "Transferir item", icon: <ArrowRightLeft size={15} />, onSelect: () => (setTransferOnly([it.id]), setSheet("transfer")) });
     }
     if (may("cancelar") && q > 0) items.push("-", { label: "Cancelar item…", icon: <Ban size={15} />, danger: true, onSelect: () => (setCancelNow(true), setDetail(it.id)) });
@@ -352,7 +356,7 @@ export function TableOrder() {
                       compact={paying}
                       onOpen={() => (setCancelNow(false), setDetail(it.id))}
                       onMenu={(e) => openMenu(e, itemMenu(it), `${left(it) || it.quantity}× ${it.product_name}`)}
-                      onDeliver={canOrder ? () => setStatus(it.id, "entregue") : undefined}
+                      onDeliver={canOrder && !skipDelivery ? () => setStatus(it.id, "entregue") : undefined}
                     />
                   ))}
                 </ul>

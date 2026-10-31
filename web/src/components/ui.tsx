@@ -171,7 +171,7 @@ export function Expander({ title, summary, defaultOpen = false, children }: { ti
 export function PageHeader({ kicker, title, action, children }: { kicker: string; title: ReactNode; action?: ReactNode; children?: ReactNode }) {
   return (
     <header className="entra relative z-20 mb-10">
-      <div className="flex items-end justify-between gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
           <p className="label text-fg-faint">{kicker}</p>
           <h1 className="display cursor-after mt-3 text-[clamp(1.6rem,8vw,2.75rem)] sm:text-7xl">{title}</h1>

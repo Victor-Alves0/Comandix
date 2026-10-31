@@ -62,7 +62,7 @@ const router = createBrowserRouter([
       { path: "cozinha/pedidos", element: only(["admin", "cozinha"], <Kitchen key="pedidos" stage="pedidos" />) },
       { path: "cozinha/ordem", element: only(["admin", "cozinha"], <Kitchen key="ordem" stage="ordem" />) },
       { path: "cozinha/historico", element: only(["admin", "cozinha"], <KitchenHistory />) },
-      { path: "cozinha/entrega", element: only(["admin", "cozinha"], <Kitchen key="entrega" stage="entrega" />) },
+      { path: "cozinha/entrega", element: <Navigate to="/cozinha/historico" replace /> },
     ],
   },
   { path: "*", element: <Navigate to="/" replace /> },

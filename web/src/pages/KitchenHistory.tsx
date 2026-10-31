@@ -1,6 +1,7 @@
 import { Ban, History, Search } from "lucide-react";
 import { useState } from "react";
 import { AreaSelector, useProductionArea } from "../components/Areas";
+import { ProductionTabs } from "../components/ProductionTabs";
 import { PRESETS, PeriodPicker, rangeQuery, type Range } from "../components/Period";
 import { Alert, Empty, Loading, PageHeader, Tabs, Tag, cx } from "../components/ui";
 import { api, clock, normalize, pad, parseDate, type KitchenRecord } from "../lib/api";
@@ -32,6 +33,7 @@ export function KitchenHistory() {
   return (
     <>
       <PageHeader kicker="Produção" title="Histórico" action={<AreaSelector />}>
+        <ProductionTabs active="historico" />
         <div className="mt-8">
           <PeriodPicker value={range} onChange={pick} />
         </div>

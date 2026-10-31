@@ -1,8 +1,8 @@
 import { Check, ClipboardList } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { Empty, IconButton, Loading, PageHeader, Tabs, Tag, cx, stagger, useToast } from "../components/ui";
-import { api, pad, since, type ActiveItem, type ItemStatus } from "../lib/api";
+import { api, pad, since, type ActiveItem, type ItemStatus, type Settings } from "../lib/api";
 import { usePolling } from "../lib/usePolling";
 
 type View = "prontos" | "cozinha" | "bar" | "todos";
@@ -25,6 +25,10 @@ export function Orders() {
   const toast = useToast();
   const { data: items, setData, refresh } = usePolling(() => api<ActiveItem[]>("/items"), 6000);
   const [view, setView] = useState<View>("prontos");
+  const [skipDelivery, setSkipDelivery] = useState(false);
+  useEffect(() => {
+    api<Settings>("/settings").then((s) => setSkipDelivery(s.skip_delivery), () => {});
+  }, []);
 
   async function deliver(it: ActiveItem) {
     setData((list) => list?.filter((x) => x.id !== it.id) ?? null);
@@ -83,13 +87,15 @@ export function Orders() {
                   </span>
                 </div>
               </div>
-              <IconButton
-                label="Marcar como entregue"
-                onClick={() => deliver(it)}
-                className={cx("size-11", it.status === "pronto" ? "border-success bg-success/10 text-success hover:border-success hover:text-success" : "")}
-              >
-                <Check size={18} />
-              </IconButton>
+              {!skipDelivery && (
+                <IconButton
+                  label="Marcar como entregue"
+                  onClick={() => deliver(it)}
+                  className={cx("size-11", it.status === "pronto" ? "border-success bg-success/10 text-success hover:border-success hover:text-success" : "")}
+                >
+                  <Check size={18} />
+                </IconButton>
+              )}
             </li>
           ))}
         </ul>

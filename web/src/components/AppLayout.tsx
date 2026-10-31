@@ -4,7 +4,6 @@ import {
   LockKeyhole,
   HandCoins,
   House,
-  BellRing,
   ChartColumn,
   ChefHat,
   ClipboardList,
@@ -85,11 +84,10 @@ export const MODULES: Module[] = [
     key: "cozinha",
     title: "Produção",
     icon: ChefHat,
-    desc: "Fila de produção e entrega",
+    desc: "Fila de produção",
     items: [
-      { to: "/cozinha/pedidos", label: "Pedidos", icon: ChefHat, roles: ["admin", "cozinha"], desc: "Tudo o que chegou, em ordem de chegada" },
-      { to: "/cozinha/ordem", label: "Ordem", icon: Flame, roles: ["admin", "cozinha"], desc: "O que está no fogo agora" },
-      { to: "/cozinha/entrega", label: "Entrega", icon: BellRing, roles: ["admin", "cozinha"], desc: "Pratos prontos esperando o garçom" },
+      { to: "/cozinha/pedidos", label: "Solicitados", icon: ChefHat, roles: ["admin", "cozinha"], desc: "Tudo o que chegou, em ordem de chegada" },
+      { to: "/cozinha/ordem", label: "Preparando", icon: Flame, roles: ["admin", "cozinha"], desc: "O que está em preparo agora" },
       { to: "/cozinha/historico", label: "Histórico", icon: History, roles: ["admin", "cozinha"], desc: "O que saiu, tempos de preparo e o que foi recusado" },
     ],
   },
@@ -328,6 +326,7 @@ const SHORTCUTS: [string, [string, string][]][] = [
   ["Mapa de mesas", [["0–9", "digitar o número da mesa"], ["↵", "abrir a mesa digitada"], ["/", "focar o campo da mesa"]]],
   ["Dentro da mesa", [["P", "lançar pedido (ou abrir a mesa livre)"], ["C", "pedir a conta"], ["T", "transferir / juntar"], ["A", "adiantamentos"], ["R", "receber a conta"], ["Esc", "voltar ao mapa"]]],
   ["Lançar pedido", [["digitar", "busca no cardápio (o cursor já começa lá)"], ["↑ ↓", "escolher o item"], ["↵", "um resultado: selecionar; vários: ir para a lista. Selecionado: quantidade, observação e conferência"], ["← →", "diminuir / aumentar a quantidade"], ["Tab", "trocar entre Lançar e Conferir"], ["Ctrl ↵", "ir para Conferir e lançar"], ["Esc", "limpar a busca / fechar"]]],
+  ["Produção", [["Tab", "trocar entre Solicitados e Preparando"]]],
   ["Receber conta", [["1–9", "lançar a forma de pagamento"], ["Ctrl ↵", "confirmar o recebimento"]]],
 ];
 

@@ -86,7 +86,7 @@ export type Payment = { method_id: number | null; method_name: string; amount_ce
 
 export type PaymentMethod = { id: number; name: string; kind: "dinheiro" | "outro"; active: boolean; position: number };
 
-export type Settings = { table_count: number; service_percent: number; idle_minutes: number; service_auto: boolean; advance_receipt: boolean; transfer_ticket: boolean; require_cash: boolean };
+export type Settings = { table_count: number; service_percent: number; idle_minutes: number; service_auto: boolean; advance_receipt: boolean; transfer_ticket: boolean; skip_delivery: boolean; require_cash: boolean };
 
 export type Order = {
   transfers?: Transfer[];

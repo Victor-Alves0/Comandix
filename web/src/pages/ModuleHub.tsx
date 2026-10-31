@@ -67,8 +67,7 @@ async function load(key: string, role: Role, area = 0): Promise<Stats> {
     if (items) {
       const count = (s: string) => items.filter((i) => i.status === s && (!area || i.area_id === area)).length;
       out["/cozinha/pedidos"] = { text: `${n(count("pendente"), "pendente", "pendentes")}` };
-      out["/cozinha/ordem"] = { text: `${count("preparando")} no fogo` };
-      out["/cozinha/entrega"] = { text: `${n(count("pronto"), "pronto", "prontos")} para sair`, alert: count("pronto") > 0 };
+      out["/cozinha/ordem"] = { text: `${count("preparando")} em preparo` };
     }
   }
   return out;

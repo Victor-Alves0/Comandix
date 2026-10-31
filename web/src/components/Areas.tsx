@@ -94,7 +94,7 @@ export function AreaSelector() {
         aria-label={`Área atual: ${current.name}. Trocar área`}
         onClick={() => setOpen(!open)}
         onKeyDown={(e) => (e.key === "ArrowDown" || e.key === "ArrowUp") && (e.preventDefault(), setOpen(true))}
-        className={cx("group flex min-h-14 w-full items-center gap-4 border bg-surface-1 px-5 py-3 text-left transition-colors duration-300 hover:border-line-strong sm:min-w-60", open ? "border-accent" : "border-line")}
+        className={cx("group flex h-14 w-full items-center gap-4 border bg-surface-1 px-5 text-left transition-colors duration-300 hover:border-line-strong sm:min-w-60", open ? "border-accent" : "border-line")}
       >
         <ChefHat size={22} strokeWidth={1.5} className="shrink-0 text-accent" aria-hidden />
         <span>

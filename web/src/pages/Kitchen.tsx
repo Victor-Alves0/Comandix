@@ -1,17 +1,17 @@
-import { ArrowRightLeft, Ban, BellRing, ChefHat, Clock, Flame, Megaphone, Minus, Plus, type LucideIcon } from "lucide-react";
+import { ArrowRightLeft, Ban, ChefHat, Clock, Flame, Megaphone, Minus, Plus, type LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { AreaSelector, useProductionArea } from "../components/Areas";
+import { ProductionTabs } from "../components/ProductionTabs";
 import { Combobox } from "../components/Combobox";
 import { Alert, Button, Empty, Field, Loading, PageHeader, Sheet, cx, stagger, useToast } from "../components/ui";
 import { ROLE_LABEL, api, clock, minutesSince, pad, type ActiveItem, type ItemStatus, type Role } from "../lib/api";
 import { usePolling } from "../lib/usePolling";
 
-export type Stage = "pedidos" | "ordem" | "entrega";
+export type Stage = "pedidos" | "ordem";
 
 const STAGES: Record<Stage, { status: ItemStatus; next: ItemStatus; title: string; kicker: string; action: string; icon: LucideIcon; empty: string }> = {
-  pedidos: { status: "pendente", next: "preparando", title: "Pedidos", kicker: "Novos na produção", action: "Iniciar preparo", icon: ChefHat, empty: "Nenhum pedido novo." },
-  ordem: { status: "preparando", next: "pronto", title: "Ordem", kicker: "Em preparo · mais antigos primeiro", action: "Pronto", icon: Flame, empty: "Nada no fogo agora." },
-  entrega: { status: "pronto", next: "entregue", title: "Entrega", kicker: "Prontos aguardando o garçom", action: "Entregue", icon: BellRing, empty: "Nenhum prato esperando." },
+  pedidos: { status: "pendente", next: "preparando", title: "Solicitados", kicker: "Novos na produção", action: "Iniciar preparo", icon: ChefHat, empty: "Nenhum pedido novo." },
+  ordem: { status: "preparando", next: "pronto", title: "Preparando", kicker: "Em preparo · mais antigos primeiro", action: "Pronto", icon: Flame, empty: "Nada em preparo agora." },
 };
 
 /** Tempo de espera: até 10 min normal, até 20 atenção, depois urgente. */
@@ -58,27 +58,15 @@ export function Kitchen({ stage }: { stage: Stage }) {
         kicker={cfg.kicker}
         title={cfg.title}
         action={
-          <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center">
+          <div className="flex w-full flex-col items-stretch gap-2 sm:w-auto sm:flex-row sm:items-center">
             <AreaSelector />
-            <Button variant="outline" onClick={() => setCalling({ table: 0, area })}>
+            <Button size="lg" variant="outline" onClick={() => setCalling({ table: 0, area })}>
               <Megaphone size={15} /> Chamar garçom
             </Button>
           </div>
         }
       >
-        <div className="mt-8 grid grid-cols-3 border border-line bg-surface-0/60">
-          {(Object.keys(STAGES) as Stage[]).map((s) => {
-            const st = STAGES[s];
-            return (
-              <div key={s} className={cx("border-r border-line p-4 last:border-r-0 sm:p-5", s === stage && "bg-surface-1")}>
-                <p className={cx("label flex items-center gap-2 text-[0.58rem]", s === stage ? "text-accent" : "text-fg-faint")}>
-                  <st.icon size={12} /> {st.title}
-                </p>
-                <p className="mt-2 font-display text-3xl font-light tabular-nums">{counts[st.status] ?? 0}</p>
-              </div>
-            );
-          })}
-        </div>
+        <ProductionTabs active={stage} counts={{ pendente: counts.pendente ?? 0, preparando: counts.preparando ?? 0 }} />
       </PageHeader>
 
       {cards.length === 0 ? (
@@ -123,11 +111,9 @@ export function Kitchen({ stage }: { stage: Stage }) {
                             {cfg.action}
                           </button>
                         )}
-                        {stage !== "entrega" && (
-                          <button onClick={() => setRefusing(it)} className="label flex items-center justify-center gap-1.5 border border-line px-2.5 py-2 text-[0.55rem] text-fg-faint transition-colors hover:border-accent hover:text-accent">
+                        <button onClick={() => setRefusing(it)} className="label flex items-center justify-center gap-1.5 border border-line px-2.5 py-2 text-[0.55rem] text-fg-faint transition-colors hover:border-accent hover:text-accent">
                             <Ban size={11} /> Recusar
                           </button>
-                        )}
                       </div>
                     </li>
                   ))}

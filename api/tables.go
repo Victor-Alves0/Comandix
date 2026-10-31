@@ -19,12 +19,13 @@ type Settings struct {
 	AdvanceReceipt bool `json:"advance_receipt"` // imprime comprovante ao receber adiantamento
 	RequireCash    bool `json:"require_cash"`    // mesa e pedido só com o caixa aberto
 	TransferTicket bool `json:"transfer_ticket"` // imprime aviso de transferência nas impressoras dos itens
+	SkipDelivery   bool `json:"skip_delivery"`   // garçom não marca entrega: pronto já conta como entregue, bar já sai entregue
 }
 
 func (s *Server) settings() Settings {
 	return Settings{TableCount: s.tableCount(), ServicePercent: s.settingInt("service_percent", 10), IdleMinutes: s.settingInt("idle_minutes", 40),
 		ServiceAuto: s.settingInt("service_auto", 0) == 1, AdvanceReceipt: s.settingInt("advance_receipt", 0) == 1, RequireCash: s.settingInt("require_cash", 1) == 1,
-		TransferTicket: s.settingInt("transfer_ticket", 0) == 1}
+		TransferTicket: s.settingInt("transfer_ticket", 0) == 1, SkipDelivery: s.settingInt("skip_delivery", 0) == 1}
 }
 
 func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
@@ -51,11 +52,16 @@ func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for key, v := range map[string]int{"table_count": in.TableCount, "service_percent": in.ServicePercent, "idle_minutes": in.IdleMinutes,
-		"service_auto": b2i(in.ServiceAuto), "advance_receipt": b2i(in.AdvanceReceipt), "require_cash": b2i(in.RequireCash), "transfer_ticket": b2i(in.TransferTicket)} {
+		"service_auto": b2i(in.ServiceAuto), "advance_receipt": b2i(in.AdvanceReceipt), "require_cash": b2i(in.RequireCash), "transfer_ticket": b2i(in.TransferTicket), "skip_delivery": b2i(in.SkipDelivery)} {
 		if err := s.setSetting(key, v); err != nil {
 			serverErr(w, err)
 			return
 		}
+	}
+	if in.SkipDelivery { // ao ligar, o que ficou esperando a marcação não pode ficar pendurado
+		s.db.Exec(`UPDATE order_items SET status = 'entregue', delivered_at = CURRENT_TIMESTAMP
+			WHERE order_id IN (SELECT id FROM orders WHERE status = 'open') AND quantity > canceled_qty
+			  AND (status = 'pronto' OR (status IN ('pendente', 'preparando') AND product_id IN (SELECT id FROM products WHERE kitchen = 0)))`)
 	}
 	writeJSON(w, http.StatusOK, s.settings())
 }
@@ -342,6 +348,7 @@ func (s *Server) addItems(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	skipDelivery := s.settingInt("skip_delivery", 0) == 1 // antes da transação: com uma conexão só, consulta fora dela trava
 	tx, err := s.db.Begin()
 	if err != nil {
 		serverErr(w, err)
@@ -386,6 +393,9 @@ func (s *Server) addItems(w http.ResponseWriter, r *http.Request) {
 		}
 		itemID, _ := res.LastInsertId()
 		itemIDs = append(itemIDs, itemID)
+		if skipDelivery { // o que sai do bar não passa pela produção: já nasce entregue
+			tx.Exec(`UPDATE order_items SET status = 'entregue', delivered_at = CURRENT_TIMESTAMP WHERE id = ? AND product_id IN (SELECT id FROM products WHERE kitchen = 0)`, itemID)
+		}
 	}
 	// Os itens deste envio formam um lançamento, identificado pelo primeiro item: é o que a reimpressão repete.
 	tx.Exec(`UPDATE order_items SET launch = ? WHERE order_id = ? AND launch = 0`, itemIDs[0], id)
@@ -443,6 +453,9 @@ func (s *Server) updateItemStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.Status == "pronto" {
 		s.noticeReady(id, itemID, userFrom(r).Name)
+		if s.settingInt("skip_delivery", 0) == 1 {
+			s.db.Exec(`UPDATE order_items SET status = 'entregue', delivered_at = CURRENT_TIMESTAMP WHERE id = ?`, itemID)
+		}
 	}
 	s.sendOrder(w, r, http.StatusOK, id)
 }
