@@ -2,9 +2,10 @@ import { Ban, History, Search } from "lucide-react";
 import { useState } from "react";
 import { AreaSelector, useProductionArea } from "../components/Areas";
 import { ProductionTabs } from "../components/ProductionTabs";
-import { PRESETS, PeriodPicker, rangeQuery, type Range } from "../components/Period";
+import { PRESETS, PeriodSelect, rangeQuery, type Range } from "../components/Period";
 import { Alert, Empty, Loading, PageHeader, Tabs, Tag, cx } from "../components/ui";
-import { api, clock, normalize, pad, parseDate, type KitchenRecord } from "../lib/api";
+import { api, can, clock, normalize, pad, parseDate, type KitchenRecord } from "../lib/api";
+import { useAuth } from "../lib/auth";
 import { usePolling } from "../lib/usePolling";
 
 const minutes = (from: string, to?: string | null) => (to ? Math.max(0, Math.round((parseDate(to).getTime() - parseDate(from).getTime()) / 60000)) : null);
@@ -12,6 +13,8 @@ const day = (s: string) => parseDate(s).toLocaleDateString("pt-BR", { day: "2-di
 
 /** Tudo o que passou pela produção: o que saiu, com o tempo de preparo, e o que foi recusado ou cancelado. */
 export function KitchenHistory() {
+  const { user } = useAuth();
+  const mayPickPeriod = user?.role !== "garcom" || can(user, "historico"); // sem a permissão, o garçom vê só hoje
   const [range, setRange] = useState<Range>(PRESETS[0].range());
   const [tab, setTab] = useState<"saiu" | "recusado">("saiu");
   const [q, setQ] = useState("");
@@ -34,9 +37,11 @@ export function KitchenHistory() {
     <>
       <PageHeader kicker="Produção" title="Histórico" action={<AreaSelector />}>
         <ProductionTabs active="historico" />
-        <div className="mt-8">
-          <PeriodPicker value={range} onChange={pick} />
-        </div>
+        {mayPickPeriod && (
+          <div className="mt-6">
+            <PeriodSelect value={range} onChange={pick} />
+          </div>
+        )}
       </PageHeader>
       <Alert>{error}</Alert>
       {!data ? (

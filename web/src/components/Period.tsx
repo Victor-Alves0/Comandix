@@ -1,3 +1,5 @@
+import { ChevronDown } from "lucide-react";
+import { useState } from "react";
 import { isoDay } from "../lib/api";
 import { cx } from "./ui";
 
@@ -51,6 +53,47 @@ export function PeriodPicker({ value, onChange }: { value: Range; onChange: (r: 
       <input type="date" aria-label="De" value={value.from} max={value.to} onChange={(e) => e.target.value && onChange({ ...value, from: e.target.value })} className={dateInput} />
       <span className="text-fg-faint">→</span>
       <input type="date" aria-label="Até" value={value.to} min={value.from} max={isoDay()} onChange={(e) => e.target.value && onChange({ ...value, to: e.target.value })} className={dateInput} />
+    </div>
+  );
+}
+
+/** Período num seletor só: não quebra linha no celular. As datas aparecem só em "Personalizado". */
+export function PeriodSelect({ value, onChange }: { value: Range; onChange: (r: Range) => void }) {
+  const [custom, setCustom] = useState(false);
+  const preset = PRESETS.find((p) => {
+    const r = p.range();
+    return r.from === value.from && r.to === value.to;
+  });
+  const showDates = custom || !preset;
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="relative w-full sm:w-56">
+        <select
+          aria-label="Período"
+          value={showDates ? "personalizado" : preset!.key}
+          onChange={(e) => {
+            const p = PRESETS.find((x) => x.key === e.target.value);
+            setCustom(!p);
+            if (p) onChange(p.range());
+          }}
+          className="h-11 w-full appearance-none border border-line bg-surface-2 pr-10 pl-3.5 text-sm text-fg outline-none transition-colors focus:border-accent"
+        >
+          {PRESETS.map((p) => (
+            <option key={p.key} value={p.key}>
+              {p.label}
+            </option>
+          ))}
+          <option value="personalizado">Personalizado</option>
+        </select>
+        <ChevronDown size={16} className="pointer-events-none absolute top-1/2 right-3.5 -translate-y-1/2 text-fg-faint" />
+      </div>
+      {showDates && (
+        <div className="flex min-w-0 items-center gap-2">
+          <input type="date" aria-label="De" value={value.from} max={value.to} onChange={(e) => e.target.value && onChange({ ...value, from: e.target.value })} className={dateInput} />
+          <span className="text-fg-faint">→</span>
+          <input type="date" aria-label="Até" value={value.to} min={value.from} max={isoDay()} onChange={(e) => e.target.value && onChange({ ...value, to: e.target.value })} className={dateInput} />
+        </div>
+      )}
     </div>
   );
 }

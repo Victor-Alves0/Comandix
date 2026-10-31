@@ -28,14 +28,14 @@ type User struct {
 }
 
 // Permissões de mesa. Gerente e caixa têm todas; cada garçom tem as suas (Gestão → Funcionários).
-var allPerms = []string{"lancar", "transferir", "cancelar", "reimprimir", "conta", "ver_total", "producao"}
+var allPerms = []string{"lancar", "transferir", "cancelar", "reimprimir", "conta", "ver_total", "producao", "historico"}
 
 // defaultWaiterPerms: o que um garçom novo já pode fazer.
 const defaultWaiterPerms = "lancar,transferir,reimprimir,conta"
 
 var permLabel = map[string]string{
 	"lancar": "lançar itens", "transferir": "transferir itens", "cancelar": "cancelar itens",
-	"reimprimir": "reimprimir itens", "conta": "tirar a conta", "ver_total": "ver o valor da conta", "producao": "alterar a produção",
+	"reimprimir": "reimprimir itens", "conta": "tirar a conta", "ver_total": "ver o valor da conta", "producao": "alterar a produção", "historico": "consultar o histórico temporal",
 }
 
 func (u User) can(p string) bool { return contains(u.Perms, p) }

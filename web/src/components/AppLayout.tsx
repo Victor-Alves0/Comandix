@@ -85,7 +85,7 @@ export const MODULES: Module[] = [
     icon: ChefHat,
     desc: "Fila de produção",
     items: [
-      { to: "/cozinha/pedidos", label: "Solicitados", icon: ChefHat, roles: ["admin", "cozinha", "garcom"], desc: "Tudo o que chegou, em ordem de chegada" },
+      { to: "/cozinha/pedidos", label: "Solicitados", icon: ChefHat, roles: ["admin", "cozinha", "garcom"], desc: "Tudo o que foi pedido, em ordem de chegada" },
       { to: "/cozinha/ordem", label: "Preparando", icon: Flame, roles: ["admin", "cozinha", "garcom"], desc: "O que está em preparo agora" },
       { to: "/cozinha/historico", label: "Histórico", icon: History, roles: ["admin", "cozinha", "garcom"], desc: "O que saiu, tempos de preparo e o que foi recusado" },
     ],

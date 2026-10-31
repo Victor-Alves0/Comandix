@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"time"
 )
 
 // Avisos entre a cozinha e o salão: item recusado (todos do salão veem), chamado (todos ou só o escolhido) e item pronto (só o garçom da mesa).
@@ -222,6 +223,11 @@ func (s *Server) kitchenHistory(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		writeErr(w, http.StatusBadRequest, "período inválido")
 		return
+	}
+	// Garçom sem a permissão só vê o dia de hoje, seja qual for o período pedido.
+	if u := userFrom(r); u.Role == "garcom" && !u.can("historico") {
+		from = time.Now().Format("2006-01-02")
+		to = from
 	}
 	filter, filterArgs := areaFilter(userFrom(r))
 	rows, err := s.rdb.Query(`
