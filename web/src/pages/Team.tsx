@@ -156,9 +156,9 @@ export function Team() {
               required={!form.id}
             />
             {form.role === "garcom" && areas.length > 0 && (
-              <Field label="Acompanha a produção de" hint="Sem nenhuma, a Produção não aparece.">
+              <Expander title="Acompanha a produção" summary={`${areas.filter((a) => form.view_areas.includes(a.id)).length} de ${areas.length}`}>
                 <MultiPicker label="Acompanha a produção de" options={areas.map((a) => ({ value: a.id, label: a.name }))} value={form.view_areas} onChange={(view_areas) => setForm({ ...form, view_areas })} />
-              </Field>
+              </Expander>
             )}
             {/* Permissões só fazem sentido para garçom: gerente e caixa podem tudo, produção só vê os pedidos. */}
             {form.role === "garcom" ? (
