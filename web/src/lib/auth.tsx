@@ -19,7 +19,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!tokenStore.get()) return;
     api<User>("/auth/me")
       .then(setUser)
-      .catch(() => tokenStore.clear())
+      .catch(() => {}) // sessão recusada (401) a api já limpa; sem rede, o login salvo continua valendo
       .finally(() => setLoading(false));
   }, []);
 
