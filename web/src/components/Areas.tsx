@@ -25,10 +25,12 @@ const subscribe = (fn: () => void) => {
 /** A área que a tela mostra: a do funcionário, se ele tiver uma; senão a escolhida no seletor (0 é todas). */
 export function useProductionArea() {
   const { user } = useAuth();
-  const { areas } = useAreas();
+  const { areas: all } = useAreas();
   const picked = useSyncExternalStore(subscribe, chosen);
-  const fixed = user?.area_id || 0;
-  const area = fixed || (picked && (!areas.length || areas.some((a) => a.id === picked)) ? picked : 0);
+  // Garçom só acompanha as áreas dele; com uma só, ela já é a escolhida.
+  const areas = user?.role === "garcom" ? all.filter((a) => user.view_areas?.includes(a.id)) : all;
+  const fixed = user?.area_id || (user?.role === "garcom" && areas.length === 1 ? areas[0].id : 0);
+  const area = fixed || (picked && areas.some((a) => a.id === picked) ? picked : 0);
   const set = useCallback((id: number) => {
     localStorage.setItem(KEY, String(id));
     listeners.forEach((fn) => fn());

@@ -18,23 +18,24 @@ import (
 const tokenTTL = 12 * time.Hour // um turno
 
 type User struct {
-	ID       int64    `json:"id"`
-	Name     string   `json:"name"`
-	Role     string   `json:"role"`
-	Perms    []string `json:"perms"`   // o que pode fazer na mesa; gerente e caixa podem tudo
-	AreaID   int64    `json:"area_id"` // área de produção onde trabalha; 0 é todas
-	AreaName string   `json:"area_name"`
+	ID        int64    `json:"id"`
+	Name      string   `json:"name"`
+	Role      string   `json:"role"`
+	Perms     []string `json:"perms"`   // o que pode fazer na mesa; gerente e caixa podem tudo
+	AreaID    int64    `json:"area_id"` // área de produção onde trabalha; 0 é todas
+	AreaName  string   `json:"area_name"`
+	ViewAreas []int64  `json:"view_areas,omitempty"` // garçom: áreas de produção que pode acompanhar
 }
 
 // Permissões de mesa. Gerente e caixa têm todas; cada garçom tem as suas (Gestão → Funcionários).
-var allPerms = []string{"lancar", "transferir", "cancelar", "reimprimir", "conta", "ver_total"}
+var allPerms = []string{"lancar", "transferir", "cancelar", "reimprimir", "conta", "ver_total", "producao"}
 
 // defaultWaiterPerms: o que um garçom novo já pode fazer.
 const defaultWaiterPerms = "lancar,transferir,reimprimir,conta"
 
 var permLabel = map[string]string{
 	"lancar": "lançar itens", "transferir": "transferir itens", "cancelar": "cancelar itens",
-	"reimprimir": "reimprimir itens", "conta": "tirar a conta", "ver_total": "ver o valor da conta",
+	"reimprimir": "reimprimir itens", "conta": "tirar a conta", "ver_total": "ver o valor da conta", "producao": "alterar a produção",
 }
 
 func (u User) can(p string) bool { return contains(u.Perms, p) }
@@ -127,6 +128,7 @@ func (s *Server) auth(next http.HandlerFunc, roles ...string) http.HandlerFunc {
 			return
 		}
 		u.withPerms(perms)
+		u.ViewAreas = s.viewAreas(u)
 		if t, ok := w.(*traced); ok {
 			t.user = u.Name
 		}
@@ -168,6 +170,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	s.guard.ok(keys...)
 	u.withPerms(perms)
+	u.ViewAreas = s.viewAreas(u)
 	writeJSON(w, http.StatusOK, map[string]any{"token": s.signToken(u, gen), "user": u})
 }
 

@@ -49,10 +49,9 @@ func (s *Server) listActiveItems(w http.ResponseWriter, r *http.Request) {
 		JOIN orders o ON o.id = i.order_id AND o.status = 'open'
 		JOIN employees e ON e.id = i.created_by
 		WHERE i.status IN ('pendente', 'preparando', 'pronto') AND i.quantity > i.canceled_qty`
-		if u := userFrom(r); u.AreaID > 0 {
-			q += ` AND ia.area_id = ?` // quem é de uma área só vê a dela
-			args = append(args, u.AreaID)
-		}
+		filter, filterArgs := areaFilter(userFrom(r))
+		q += filter
+		args = filterArgs
 	}
 	rows, err := s.db.Query(q+` ORDER BY i.created_at, i.id`, args...)
 	if err != nil {

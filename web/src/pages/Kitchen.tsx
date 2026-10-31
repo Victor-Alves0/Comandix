@@ -4,7 +4,8 @@ import { AreaSelector, useProductionArea } from "../components/Areas";
 import { ProductionTabs } from "../components/ProductionTabs";
 import { Combobox } from "../components/Combobox";
 import { Alert, Button, Empty, Field, Loading, PageHeader, Sheet, cx, stagger, useToast } from "../components/ui";
-import { ROLE_LABEL, api, clock, minutesSince, pad, type ActiveItem, type ItemStatus, type Role } from "../lib/api";
+import { ROLE_LABEL, api, can, clock, minutesSince, pad, type ActiveItem, type ItemStatus, type Role } from "../lib/api";
+import { useAuth } from "../lib/auth";
 import { usePolling } from "../lib/usePolling";
 
 export type Stage = "pedidos" | "ordem";
@@ -24,6 +25,9 @@ export function Kitchen({ stage }: { stage: Stage }) {
   const cfg = STAGES[stage];
   const toast = useToast();
   const { area, areas } = useProductionArea();
+  const { user } = useAuth();
+  const canCall = user?.role !== "garcom";
+  const canEdit = canCall || can(user, "producao");
   const { data: all, setData, refresh } = usePolling(() => api<ActiveItem[]>("/items?kitchen=1"), 5000);
   const items = useMemo(() => all?.filter((i) => !area || i.area_id === area), [all, area]);
 
@@ -58,14 +62,16 @@ export function Kitchen({ stage }: { stage: Stage }) {
   return (
     <>
       <PageHeader
-        kicker={cfg.kicker}
+        kicker={canEdit ? cfg.kicker : `${cfg.kicker} · só acompanhar`}
         title={cfg.title}
         action={
           <div className="flex w-full flex-col items-stretch gap-2 sm:w-auto sm:flex-row sm:items-center">
             <AreaSelector />
-            <Button size="lg" variant="outline" onClick={() => setCalling({ table: 0, area })}>
+            {canCall && (
+              <Button size="lg" variant="outline" onClick={() => setCalling({ table: 0, area })}>
               <Megaphone size={15} /> Chamar garçom
             </Button>
+            )}
           </div>
         }
       >
@@ -92,9 +98,11 @@ export function Kitchen({ stage }: { stage: Stage }) {
                     <p className="text-xs text-fg-faint">
                       {clock(list[0].created_at)} · {list[0].created_by.split(" ")[0]}
                     </p>
-                    <button onClick={() => setCalling({ table: list[0].table_number, area: area || list[0].area_id })} className="label mt-2 inline-flex items-center gap-1.5 text-[0.55rem] text-fg-muted transition-colors hover:text-accent">
+                    {canCall && (
+                      <button onClick={() => setCalling({ table: list[0].table_number, area: area || list[0].area_id })} className="label mt-2 inline-flex items-center gap-1.5 text-[0.55rem] text-fg-muted transition-colors hover:text-accent">
                       <Megaphone size={11} /> Chamar garçom
                     </button>
+                    )}
                   </div>
                 </header>
                 <ul className="flex-1 divide-y divide-line">
@@ -109,7 +117,8 @@ export function Kitchen({ stage }: { stage: Stage }) {
                         {it.options && <p className="mt-0.5 font-medium text-fg">{it.options}</p>}
                         {it.notes && <p className="mt-1 border-l-2 border-orange bg-orange/10 px-2 py-1 text-sm text-orange">{it.notes}</p>}
                       </div>
-                      <div className="flex shrink-0 flex-col items-stretch gap-1.5">
+                      {canEdit && (
+                        <div className="flex shrink-0 flex-col items-stretch gap-1.5">
                         {list.length > 1 && (
                           <button onClick={() => advance([it])} className="label border border-line-strong px-2.5 py-2 text-[0.55rem] text-fg-muted transition-colors hover:border-accent hover:text-accent">
                             {cfg.action}
@@ -119,15 +128,18 @@ export function Kitchen({ stage }: { stage: Stage }) {
                             <Ban size={11} /> Recusar
                           </button>
                       </div>
+                      )}
                     </li>
                   ))}
                 </ul>
+                {canEdit && (
                 <button
                   onClick={() => advance(list)}
                   className="label flex h-12 items-center justify-center gap-2 bg-accent text-white transition-[background-color,box-shadow] duration-300 hover:bg-accent-hover hover:shadow-[0_0_28px_var(--color-accent-glow)]"
                 >
                   {cfg.action} {list.length > 1 && "· tudo"}
                 </button>
+                )}
               </article>
             );
           })}

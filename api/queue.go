@@ -385,7 +385,7 @@ func (s *Server) listPrintJobs(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, list)
 }
 
-// retryPrintJob: se o cupom ainda está na fila, tenta agora; se já saiu (ou foi descartado), imprime uma 2ª via.
+// retryPrintJob: se o cupom ainda está na fila, tenta agora; se já saiu (ou foi descartado), imprime de novo, marcado como reimpressão.
 func (s *Server) retryPrintJob(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r, "id")
 	if !ok {
@@ -415,7 +415,10 @@ func (s *Server) retryPrintJob(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	j.summary = trimCopy(j.summary) + " (2ª via)"
+	if j.summary == trimCopy(j.summary) { // a que já é reimpressão ou 2ª via já diz isso no papel
+		j.payload = append(reprintBanner(j.printer), j.payload...)
+	}
+	j.summary = trimCopy(j.summary) + " (reimpressão)"
 	writeJSON(w, http.StatusOK, s.dispatch([]job{j}, userFrom(r).ID)[0])
 }
 

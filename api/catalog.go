@@ -21,16 +21,18 @@ type Employee struct {
 	CreatedAt string   `json:"created_at"`
 	AreaID    int64    `json:"area_id"`
 	AreaName  string   `json:"area_name"`
+	ViewAreas []int64  `json:"view_areas"`
 }
 
 type employeeInput struct {
-	Name     string    `json:"name"`
-	Username string    `json:"username"`
-	Password string    `json:"password"`
-	Role     string    `json:"role"`
-	Active   *bool     `json:"active"`
-	Perms    *[]string `json:"perms"`   // só vale para garçom; ausente = padrão (novo) ou mantém (edição)
-	AreaID   int64     `json:"area_id"` // só vale para produção; 0 é todas as áreas
+	Name      string    `json:"name"`
+	Username  string    `json:"username"`
+	Password  string    `json:"password"`
+	Role      string    `json:"role"`
+	Active    *bool     `json:"active"`
+	Perms     *[]string `json:"perms"`      // só vale para garçom; ausente = padrão (novo) ou mantém (edição)
+	AreaID    int64     `json:"area_id"`    // só vale para produção; 0 é todas as áreas
+	ViewAreas []int64   `json:"view_areas"` // só vale para garçom: áreas que acompanha; ausente mantém
 }
 
 // permsText guarda só permissões conhecidas, na ordem de allPerms.
@@ -71,7 +73,31 @@ func (in *employeeInput) validate(creating bool) string {
 	return ""
 }
 
+// saveViewAreas troca as áreas que o garçom acompanha; quem deixa de ser garçom perde a lista.
+func (s *Server) saveViewAreas(id int64, role string, areas []int64) {
+	if role != "garcom" {
+		s.db.Exec(`DELETE FROM employee_areas WHERE employee_id = ?`, id)
+		return
+	}
+	if areas == nil {
+		return
+	}
+	s.db.Exec(`DELETE FROM employee_areas WHERE employee_id = ?`, id)
+	for _, area := range areas {
+		s.db.Exec(`INSERT OR IGNORE INTO employee_areas (employee_id, area_id) VALUES (?, ?)`, id, area)
+	}
+}
+
 func (s *Server) listEmployees(w http.ResponseWriter, r *http.Request) {
+	views := map[int64][]int64{} // antes da lista: com uma conexão só, consulta dentro dela trava
+	if links, err := s.db.Query(`SELECT employee_id, area_id FROM employee_areas`); err == nil {
+		for links.Next() {
+			var id, area int64
+			links.Scan(&id, &area)
+			views[id] = append(views[id], area)
+		}
+		links.Close()
+	}
 	rows, err := s.db.Query(`SELECT id, name, username, role, active, created_at, perms, area_id, COALESCE((SELECT a.name FROM production_areas a WHERE a.id = employees.area_id), '') FROM employees WHERE deleted = 0 ORDER BY active DESC, name`)
 	if err != nil {
 		serverErr(w, err)
@@ -86,6 +112,10 @@ func (s *Server) listEmployees(w http.ResponseWriter, r *http.Request) {
 		u := User{Role: e.Role}
 		u.withPerms(perms)
 		e.Perms = u.Perms
+		e.ViewAreas = views[e.ID]
+		if e.ViewAreas == nil {
+			e.ViewAreas = []int64{}
+		}
 		list = append(list, e)
 	}
 	writeJSON(w, http.StatusOK, list)
@@ -98,6 +128,11 @@ func (s *Server) createEmployee(w http.ResponseWriter, r *http.Request) {
 	}
 	if msg := in.validate(true); msg != "" {
 		writeErr(w, http.StatusBadRequest, msg)
+		return
+	}
+	var badArea string
+	if in.ViewAreas, badArea = s.cleanAreas(in.ViewAreas); badArea != "" {
+		writeErr(w, http.StatusBadRequest, badArea)
 		return
 	}
 	if in.Role != "cozinha" {
@@ -125,6 +160,7 @@ func (s *Server) createEmployee(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, _ := res.LastInsertId()
+	s.saveViewAreas(id, in.Role, in.ViewAreas)
 	writeJSON(w, http.StatusCreated, map[string]int64{"id": id})
 }
 
@@ -139,6 +175,11 @@ func (s *Server) updateEmployee(w http.ResponseWriter, r *http.Request) {
 	}
 	if msg := in.validate(false); msg != "" {
 		writeErr(w, http.StatusBadRequest, msg)
+		return
+	}
+	var badArea string
+	if in.ViewAreas, badArea = s.cleanAreas(in.ViewAreas); badArea != "" {
+		writeErr(w, http.StatusBadRequest, badArea)
 		return
 	}
 	if in.Role != "cozinha" {
@@ -170,6 +211,7 @@ func (s *Server) updateEmployee(w http.ResponseWriter, r *http.Request) {
 	if in.Perms != nil {
 		s.db.Exec(`UPDATE employees SET perms = ? WHERE id = ?`, permsText(*in.Perms), id)
 	}
+	s.saveViewAreas(id, in.Role, in.ViewAreas)
 	if in.Password != "" {
 		hash, err := bcrypt.GenerateFromPassword([]byte(in.Password), bcrypt.DefaultCost)
 		if err != nil {

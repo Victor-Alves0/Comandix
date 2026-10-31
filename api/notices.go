@@ -71,6 +71,10 @@ func (s *Server) refuseItem(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
+	if !waiterMayChange(userFrom(r), in.AreaID) {
+		writeErr(w, http.StatusForbidden, "sem permissão para alterar a produção")
+		return
+	}
 	reason := cleanText(in.Reason, maxShort)
 	if reason == "" {
 		writeErr(w, http.StatusBadRequest, "informe o motivo da recusa")
@@ -220,6 +224,7 @@ func (s *Server) kitchenHistory(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "período inválido")
 		return
 	}
+	filter, filterArgs := areaFilter(userFrom(r))
 	rows, err := s.db.Query(`
 		SELECT i.id, o.table_number, i.product_name, i.options, i.quantity, i.canceled_qty, i.notes, CASE WHEN i.status = 'entregue' THEN i.status ELSE ia.status END, e.name,
 		       i.created_at, ia.ready_at, i.delivered_at, c.name, i.canceled_at, i.cancel_reason, ia.area_id, COALESCE((SELECT a.name FROM production_areas a WHERE a.id = ia.area_id), '')
@@ -227,8 +232,8 @@ func (s *Server) kitchenHistory(w http.ResponseWriter, r *http.Request) {
 		JOIN employees e ON e.id = i.created_by LEFT JOIN employees c ON c.id = i.canceled_by
 		WHERE (ia.status = 'pronto' OR i.canceled_qty > 0)
 		  AND i.created_at >= datetime(?, 'utc') AND i.created_at < datetime(?, '+1 day', 'utc')
-		  AND (?3 = 0 OR ia.area_id = ?3)
-		ORDER BY i.id DESC LIMIT 2000`, from, to, userFrom(r).AreaID)
+		  `+filter+`
+		ORDER BY i.id DESC LIMIT 2000`, append([]any{from, to}, filterArgs...)...)
 	if err != nil {
 		serverErr(w, err)
 		return

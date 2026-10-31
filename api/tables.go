@@ -450,6 +450,10 @@ func (s *Server) updateItemStatus(w http.ResponseWriter, r *http.Request) {
 		in.AreaID = u.AreaID
 	}
 	status := in.Status
+	if (status == "pendente" || status == "preparando" || status == "pronto") && !waiterMayChange(u, in.AreaID) {
+		writeErr(w, http.StatusForbidden, "sem permissão para alterar a produção")
+		return
+	}
 	if in.AreaID > 0 && (status == "pendente" || status == "preparando" || status == "pronto") {
 		// Cada área cuida da sua parte; o item só fica pronto quando todas terminam.
 		res, err := s.db.Exec(`UPDATE item_areas SET status = ?1, ready_at = CASE WHEN ?1 = 'pronto' THEN CURRENT_TIMESTAMP END WHERE item_id = ? AND area_id = ?

@@ -2,11 +2,11 @@ import { measure, startTelemetry } from "./telemetry";
 
 export type Role = "admin" | "garcom" | "cozinha" | "caixa";
 
-export type User = { id: number; name: string; role: Role; perms: Perm[]; area_id: number; area_name: string };
+export type User = { id: number; name: string; role: Role; perms: Perm[]; area_id: number; area_name: string; view_areas?: number[] };
 export type Area = { id: number; name: string; products: number; employees: number };
 
 // Permissões de mesa (gerente e caixa têm todas; cada garçom tem as suas).
-export type Perm = "lancar" | "transferir" | "cancelar" | "reimprimir" | "conta" | "ver_total";
+export type Perm = "lancar" | "transferir" | "cancelar" | "reimprimir" | "conta" | "ver_total" | "producao";
 export const PERMS: { key: Perm; label: string; hint: string }[] = [
   { key: "lancar", label: "Lançar itens", hint: "Fazer pedidos na mesa" },
   { key: "transferir", label: "Transferir itens", hint: "Passar itens ou a mesa inteira para outra" },
@@ -14,6 +14,7 @@ export const PERMS: { key: Perm; label: string; hint: string }[] = [
   { key: "reimprimir", label: "Reimprimir itens", hint: "Mandar de novo para a produção ou o bar" },
   { key: "conta", label: "Tirar a conta", hint: "Imprimir a conta para o cliente conferir" },
   { key: "ver_total", label: "Ver o valor da conta", hint: "Mostrar o total da mesa no celular" },
+  { key: "producao", label: "Alterar a produção", hint: "Mudar o estado e recusar itens nas áreas que acompanha" },
 ];
 export const can = (u: User | null, p: Perm) => !!u?.perms?.includes(p);
 

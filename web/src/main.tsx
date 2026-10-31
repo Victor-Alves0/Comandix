@@ -58,9 +58,9 @@ const router = createBrowserRouter([
       { path: "relatorios/transferencias", element: only(["admin"], <Transfers />) },
       { path: "relatorios/caixas", element: only(["admin", "caixa"], <CashHistory />) },
       // Cozinha
-      { path: "cozinha/pedidos", element: only(["admin", "cozinha"], <Kitchen key="pedidos" stage="pedidos" />) },
-      { path: "cozinha/ordem", element: only(["admin", "cozinha"], <Kitchen key="ordem" stage="ordem" />) },
-      { path: "cozinha/historico", element: only(["admin", "cozinha"], <KitchenHistory />) },
+      { path: "cozinha/pedidos", element: only(["admin", "cozinha", "garcom"], <Kitchen key="pedidos" stage="pedidos" />) },
+      { path: "cozinha/ordem", element: only(["admin", "cozinha", "garcom"], <Kitchen key="ordem" stage="ordem" />) },
+      { path: "cozinha/historico", element: only(["admin", "cozinha", "garcom"], <KitchenHistory />) },
       { path: "cozinha/entrega", element: <Navigate to="/cozinha/historico" replace /> },
     ],
   },

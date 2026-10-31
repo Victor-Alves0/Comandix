@@ -204,6 +204,13 @@ func (t *ticket) cut() []byte {
 	return t.buf.Bytes()
 }
 
+// reprintBanner vai antes de um cupom já impresso, para o papel dizer que é reimpressão.
+func reprintBanner(p Printer) []byte {
+	t := newTicket(p.Paper)
+	t.align(true).reverse(true).bold(true).line(" *** REIMPRESSÃO *** ").reverse(false).bold(false).align(false)
+	return t.buf.Bytes()
+}
+
 func printerAddr(address string) string {
 	if _, _, err := net.SplitHostPort(address); err == nil {
 		return address
@@ -495,7 +502,7 @@ func plural(n int, one, many string) string {
 // dispatch envia os cupons em paralelo (uma impressora fora do ar não atrasa as outras) e registra cada um.
 
 // printOrderItems manda cada item recém-lançado para as impressoras do produto dele.
-// Com copy, é uma 2ª via pedida no PDV: sai marcada como tal e com quem lançou originalmente.
+// Com copy, é uma reimpressão pedida no PDV: sai marcada como tal e com quem lançou originalmente.
 func (s *Server) printOrderItems(orderID int64, itemIDs []int64, u User, copy bool) []PrintResult {
 	if len(itemIDs) == 0 {
 		return nil
@@ -550,8 +557,8 @@ func (s *Server) printOrderItems(orderID int64, itemIDs []int64, u User, copy bo
 		}
 		area, summary := g.printer.Name, fmt.Sprintf("%d %s", count, plural(count, "item", "itens"))
 		if copy {
-			area += " · 2ª via"
-			summary += " (2ª via)"
+			area += " · REIMPRESSÃO"
+			summary += " (reimpressão)"
 		}
 		jobs = append(jobs, job{
 			printer: g.printer, kind: "pedido", orderID: &orderID, table: &table, summary: summary,

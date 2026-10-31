@@ -72,7 +72,7 @@ async function load(key: string, role: Role, area = 0): Promise<Stats> {
 export function ModuleHub() {
   const { key = "" } = useParams();
   const { user } = useAuth();
-  const mod = user ? modulesFor(user.role).find((m) => m.key === key) : undefined;
+  const mod = user ? modulesFor(user).find((m) => m.key === key) : undefined;
   const [stats, setStats] = useState<Stats>({});
   const { area } = useProductionArea();
 

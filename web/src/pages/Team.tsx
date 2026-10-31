@@ -1,4 +1,4 @@
-import { Plus, Search, X } from "lucide-react";
+import { Check, ChefHat, Plus, Search, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Combobox } from "../components/Combobox";
 import { Alert, Button, DeleteButton, Field, Loading, PageHeader, Sheet, Switch, Tag, TextField, cx, stagger, useToast } from "../components/ui";
@@ -19,10 +19,10 @@ const ROLE_OPTIONS: { value: Role; label: string; detail: string }[] = [
   { value: "admin", label: "Gerente", detail: "Acesso total: equipe, cardápio e salão" },
 ];
 
-type Form = { id: number; name: string; username: string; password: string; role: Role; active: boolean; perms: Perm[]; area_id: number };
+type Form = { id: number; name: string; username: string; password: string; role: Role; active: boolean; perms: Perm[]; area_id: number; view_areas: number[] };
 // Garçom novo já lança, transfere, reimprime e tira conta; cancelar e ver o valor ficam a critério do gerente.
 const DEFAULT_PERMS: Perm[] = ["lancar", "transferir", "reimprimir", "conta"];
-const blank: Form = { id: 0, name: "", username: "", password: "", role: "garcom", active: true, perms: DEFAULT_PERMS, area_id: 0 };
+const blank: Form = { id: 0, name: "", username: "", password: "", role: "garcom", active: true, perms: DEFAULT_PERMS, area_id: 0, view_areas: [] };
 
 export function Team() {
   const toast = useToast();
@@ -69,7 +69,7 @@ export function Team() {
 
   const edit = (emp?: Employee) => {
     setError("");
-    setForm(emp ? { id: emp.id, name: emp.name, username: emp.username, password: "", role: emp.role, active: emp.active, perms: emp.role === "garcom" ? emp.perms : DEFAULT_PERMS, area_id: emp.area_id } : { ...blank });
+    setForm(emp ? { id: emp.id, name: emp.name, username: emp.username, password: "", role: emp.role, active: emp.active, perms: emp.role === "garcom" ? emp.perms : DEFAULT_PERMS, area_id: emp.area_id, view_areas: emp.view_areas ?? [] } : { ...blank });
   };
 
   if (!team) return <Loading />;
@@ -153,6 +153,20 @@ export function Team() {
               onChange={(e) => setForm({ ...form, password: e.target.value })}
               required={!form.id}
             />
+            {form.role === "garcom" && areas.length > 0 && (
+              <Field label="Acompanha a produção de" hint="Sem nenhuma, a Produção não aparece para ele.">
+                <div className="flex flex-wrap gap-2">
+                  {areas.map((a) => {
+                    const on = form.view_areas.includes(a.id);
+                    return (
+                      <button key={a.id} type="button" aria-pressed={on} onClick={() => setForm({ ...form, view_areas: on ? form.view_areas.filter((x) => x !== a.id) : [...form.view_areas, a.id] })} className={cx("flex h-10 items-center gap-2 border px-3 text-sm transition-colors", on ? "border-accent bg-accent/10 text-fg" : "border-line text-fg-muted hover:border-line-strong")}>
+                        {on ? <Check size={14} className="text-accent" /> : <ChefHat size={14} />} {a.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </Field>
+            )}
             {/* Permissões só fazem sentido para garçom: gerente e caixa podem tudo, produção só vê os pedidos. */}
             {form.role === "garcom" ? (
               <fieldset>

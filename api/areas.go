@@ -25,6 +25,11 @@ CREATE TABLE IF NOT EXISTS product_areas (
 	area_id    INTEGER NOT NULL REFERENCES production_areas(id),
 	PRIMARY KEY (product_id, area_id)
 );
+CREATE TABLE IF NOT EXISTS employee_areas (
+	employee_id INTEGER NOT NULL REFERENCES employees(id),
+	area_id     INTEGER NOT NULL REFERENCES production_areas(id),
+	PRIMARY KEY (employee_id, area_id)
+);
 CREATE TABLE IF NOT EXISTS item_areas (
 	item_id  INTEGER NOT NULL REFERENCES order_items(id),
 	area_id  INTEGER NOT NULL,
@@ -179,10 +184,12 @@ func (s *Server) deleteArea(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.db.Exec(`INSERT OR IGNORE INTO product_areas (product_id, area_id) SELECT product_id, ? FROM product_areas WHERE area_id = ?`, to, id)
+		s.db.Exec(`INSERT OR IGNORE INTO employee_areas (employee_id, area_id) SELECT employee_id, ? FROM employee_areas WHERE area_id = ?`, to, id)
 		s.db.Exec(`UPDATE OR IGNORE item_areas SET area_id = ? WHERE area_id = ?`, to, id)
 		s.db.Exec(`UPDATE employees SET area_id = ? WHERE area_id = ?`, to, id)
 	}
 	s.db.Exec(`DELETE FROM product_areas WHERE area_id = ?`, id)
+	s.db.Exec(`DELETE FROM employee_areas WHERE area_id = ?`, id)
 	s.db.Exec(`DELETE FROM production_areas WHERE id = ?`, id)
 	s.listAreas(w, r)
 }
@@ -243,6 +250,47 @@ func (s *Server) productAreaLinks() (map[int64][]int64, map[int64][]string) {
 		names[pid] = append(names[pid], name)
 	}
 	return ids, names
+}
+
+// viewAreas: as áreas que o garçom pode acompanhar (só a função garçom tem essa lista).
+func (s *Server) viewAreas(u User) []int64 {
+	if u.Role != "garcom" {
+		return nil
+	}
+	out := []int64{}
+	rows, err := s.db.Query(`SELECT area_id FROM employee_areas WHERE employee_id = ?`, u.ID)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		rows.Scan(&id)
+		out = append(out, id)
+	}
+	return out
+}
+
+// areaFilter limita a produção ao que a pessoa pode ver: uma área, as acompanhadas pelo garçom, ou tudo.
+func areaFilter(u User) (string, []any) {
+	switch {
+	case u.Role == "garcom" && len(u.ViewAreas) == 0:
+		return ` AND 0`, nil
+	case u.Role == "garcom":
+		args := []any{}
+		for _, id := range u.ViewAreas {
+			args = append(args, id)
+		}
+		return ` AND ia.area_id IN (` + marks(len(args)) + `)`, args
+	case u.AreaID > 0:
+		return ` AND ia.area_id = ?`, []any{u.AreaID}
+	}
+	return "", nil
+}
+
+// waiterMayChange: garçom só altera a produção com a permissão e nas áreas que acompanha.
+func waiterMayChange(u User, area int64) bool {
+	return u.Role != "garcom" || (u.can("producao") && slices.Contains(u.ViewAreas, area))
 }
 
 // itemInMyArea: quem é de uma área só mexe nos itens que passam por ela.

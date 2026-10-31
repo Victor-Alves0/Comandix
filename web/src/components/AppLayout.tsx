@@ -84,9 +84,9 @@ export const MODULES: Module[] = [
     icon: ChefHat,
     desc: "Fila de produção",
     items: [
-      { to: "/cozinha/pedidos", label: "Solicitados", icon: ChefHat, roles: ["admin", "cozinha"], desc: "Tudo o que chegou, em ordem de chegada" },
-      { to: "/cozinha/ordem", label: "Preparando", icon: Flame, roles: ["admin", "cozinha"], desc: "O que está em preparo agora" },
-      { to: "/cozinha/historico", label: "Histórico", icon: History, roles: ["admin", "cozinha"], desc: "O que saiu, tempos de preparo e o que foi recusado" },
+      { to: "/cozinha/pedidos", label: "Solicitados", icon: ChefHat, roles: ["admin", "cozinha", "garcom"], desc: "Tudo o que chegou, em ordem de chegada" },
+      { to: "/cozinha/ordem", label: "Preparando", icon: Flame, roles: ["admin", "cozinha", "garcom"], desc: "O que está em preparo agora" },
+      { to: "/cozinha/historico", label: "Histórico", icon: History, roles: ["admin", "cozinha", "garcom"], desc: "O que saiu, tempos de preparo e o que foi recusado" },
     ],
   },
 ];
@@ -94,8 +94,9 @@ export const MODULES: Module[] = [
 export const hubPath = (m: Module) => m.to ?? `/m/${m.key}`;
 
 /** Módulos que a função enxerga, só com as funções dela dentro. */
-export const modulesFor = (role: Role) =>
-  MODULES.map((m) => ({ ...m, items: m.items.filter((i) => i.roles.includes(role)) })).filter((m) => (m.to ? m.roles!.includes(role) : m.items.length > 0));
+export const modulesFor = ({ role, view_areas }: Pick<User, "role" | "view_areas">) =>
+  MODULES.filter((m) => m.key !== "cozinha" || role !== "garcom" || view_areas?.length) // garçom só vê se acompanha alguma área
+    .map((m) => ({ ...m, items: m.items.filter((i) => i.roles.includes(role)) })).filter((m) => (m.to ? m.roles!.includes(role) : m.items.length > 0));
 
 /** Em qual módulo a tela atual está (a mesa aberta conta como Mesas). */
 const moduleOf = (mods: Module[], path: string) =>
@@ -141,7 +142,7 @@ export function AppLayout() {
   const [help, setHelp] = useState(false);
 
   // Alt+1…9 levam a cada item do menu lateral, na ordem; "?" mostra a lista de atalhos.
-  const jump = user ? (modulesFor(user.role).length === 1 ? modulesFor(user.role)[0].items.map((i) => i.to) : modulesFor(user.role).map(hubPath)) : [];
+  const jump = user ? (modulesFor(user).length === 1 ? modulesFor(user)[0].items.map((i) => i.to) : modulesFor(user).map(hubPath)) : [];
   const keys: Record<string, () => void> = { "?": () => setHelp((h) => !h) };
   jump.slice(0, 9).forEach((to, i) => (keys[`alt+${i + 1}`] = () => navigate(to)));
   useHotkeys(keys, !!user);
@@ -164,7 +165,7 @@ export function AppLayout() {
   if (loading) return <Splash />;
   if (!user) return <Navigate to="/login" replace />;
 
-  const mods = modulesFor(user.role);
+  const mods = modulesFor(user);
   const active = moduleOf(mods, path);
   const page = active?.items.find((i) => path.startsWith(i.to)) ?? (path.startsWith("/mesa/") ? active?.items[0] : undefined);
   // Quem usa um módulo só (garçom, cozinha) vê as funções direto, sem a página do módulo no meio.
@@ -265,7 +266,7 @@ export function AppLayout() {
       <nav aria-label="Módulos" className="pb-safe fixed inset-x-0 bottom-0 z-40 border-t border-line bg-ink/90 backdrop-blur-xl md:hidden">
         <div className="flex h-16">
           {bar.map(({ key, to, label: text, icon: Icon, on }) => (
-            <Link key={key} to={to} className={cx("relative flex flex-1 flex-col items-center justify-center gap-1.5 transition-colors", on && !menu ? "text-accent" : "text-fg-faint")}>
+            <Link key={key} to={to} onClick={() => setMenu(false)} className={cx("relative flex flex-1 flex-col items-center justify-center gap-1.5 transition-colors", on && !menu ? "text-accent" : "text-fg-faint")}>
               {on && !menu && <span className="absolute top-0 h-0.5 w-8 bg-accent" />}
               <Icon size={20} strokeWidth={1.6} />
               <span className="label text-[0.55rem]">{text}</span>
@@ -294,7 +295,7 @@ export function AppLayout() {
           </div>
           <div className="border-b border-line py-3">
             {links.map(({ key, to, label: text, icon: Icon, on }) => (
-              <Link key={key} to={to} className={cx("relative flex h-14 items-center gap-4 px-5", on ? "text-accent" : "text-fg-muted")}>
+              <Link key={key} to={to} onClick={() => setMenu(false)} className={cx("relative flex h-14 items-center gap-4 px-5", on ? "text-accent" : "text-fg-muted")}>
                 {on && <span className="absolute inset-y-3 left-0 w-0.5 bg-accent" />}
                 <Icon size={19} strokeWidth={1.6} />
                 <span className="label text-[0.72rem]">{text}</span>
