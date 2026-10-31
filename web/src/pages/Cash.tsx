@@ -2,7 +2,7 @@ import { ArrowDownToLine, ArrowUpFromLine, LockKeyhole, LockKeyholeOpen, Printer
 import { useState } from "react";
 import { Link } from "react-router";
 import { Alert, Button, Loading, PageHeader, SectionTitle, Sheet, cx, stagger, useToast } from "../components/ui";
-import { ago, api, clock, money, pad, parseDate, toCents, type CashSummary, type PrintResult } from "../lib/api";
+import { ago, api, clock, money, pad, parseDate, toCents, type CashSummary, type PrintResult, printFailed } from "../lib/api";
 import { usePolling } from "../lib/usePolling";
 
 type Current = { open: CashSummary | null; last: CashSummary | null };
@@ -45,7 +45,7 @@ export function Cash() {
   const [closing, setClosing] = useState(false);
 
   function printed(prints: PrintResult[] | null, what: string) {
-    const bad = (prints ?? []).filter((p) => !p.ok);
+    const bad = (prints ?? []).filter(printFailed);
     if (bad.length) toast(`${bad[0].printer}: ${bad[0].error} (na fila)`, "error");
     else if (prints?.length) toast(what, "print");
   }

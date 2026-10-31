@@ -21,7 +21,7 @@ type Advance struct {
 
 // loadAdvances traz todos os adiantamentos da comanda, inclusive os cancelados (para o histórico da mesa).
 func (s *Server) loadAdvances(orderID int64) ([]Advance, error) {
-	rows, err := s.db.Query(`
+	rows, err := s.rdb.Query(`
 		SELECT p.id, p.method_name, p.amount_cents, COALESCE(e.name, ''), p.created_at, c.name, p.canceled_at, p.cancel_reason
 		FROM order_payments p LEFT JOIN employees e ON e.id = p.created_by LEFT JOIN employees c ON c.id = p.canceled_by
 		WHERE p.order_id = ? AND p.advance = 1 ORDER BY p.id`, orderID)
@@ -61,12 +61,23 @@ func (s *Server) addAdvance(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "forma de pagamento inválida")
 		return
 	}
-	o, err := s.loadOrder(id)
+	// Confere e grava na mesma transação: a conta não muda nem fecha no meio do caminho.
+	tx, err := s.db.Begin()
 	if err != nil {
 		serverErr(w, err)
 		return
 	}
-	due := *o.SubtotalCents - *o.PaidCents
+	defer tx.Rollback()
+	var orderStatus string
+	var due int64
+	err = tx.QueryRow(`SELECT o.status,
+		COALESCE((SELECT SUM((quantity - canceled_qty) * unit_price_cents) FROM order_items WHERE order_id = o.id), 0)
+		- COALESCE((SELECT SUM(amount_cents) FROM order_payments WHERE order_id = o.id AND canceled_at IS NULL), 0)
+		FROM orders o WHERE o.id = ?`, id).Scan(&orderStatus, &due)
+	if err != nil || orderStatus != "open" {
+		writeErr(w, http.StatusConflict, "comanda não está aberta")
+		return
+	}
 	if due <= 0 {
 		writeErr(w, http.StatusBadRequest, "a conta já está toda paga: receba a conta para fechar")
 		return
@@ -75,12 +86,17 @@ func (s *Server) addAdvance(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "o adiantamento vai até "+brl(due))
 		return
 	}
-	if _, err := s.db.Exec(`INSERT INTO order_payments (order_id, method_id, method_name, amount_cents, advance, created_by, session_id)
+	if _, err := tx.Exec(`INSERT INTO order_payments (order_id, method_id, method_name, amount_cents, advance, created_by, session_id)
 		VALUES (?, ?, ?, ?, 1, ?, ?)`, id, in.MethodID, name, in.AmountCents, userFrom(r).ID, session); err != nil {
 		serverErr(w, err)
 		return
 	}
-	if o, err = s.loadOrder(id); err != nil {
+	if err := tx.Commit(); err != nil {
+		serverErr(w, err)
+		return
+	}
+	o, err := s.loadOrder(id)
+	if err != nil {
 		serverErr(w, err)
 		return
 	}

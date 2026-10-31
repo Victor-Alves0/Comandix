@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -33,11 +34,11 @@ type Notice struct {
 func (s *Server) listNotices(w http.ResponseWriter, r *http.Request) {
 	u := userFrom(r)
 	var last int64
-	s.db.QueryRow(`SELECT COALESCE(MAX(id), 0) FROM notices`).Scan(&last)
+	s.rdb.QueryRow(`SELECT COALESCE(MAX(id), 0) FROM notices`).Scan(&last)
 	out := []Notice{}
 	after, err := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
 	if err == nil && u.Role != "cozinha" {
-		rows, err := s.db.Query(`SELECT id, kind, table_number, text, source, created_by, created_at FROM notices
+		rows, err := s.rdb.Query(`SELECT id, kind, table_number, text, source, created_by, created_at FROM notices
 			WHERE id > ? AND created_at >= datetime('now', '-12 hours') AND (kind = 'recusado' OR (kind = 'chamado' AND waiter_id IS NULL) OR waiter_id = ?) ORDER BY id LIMIT 50`, after, u.ID)
 		if err != nil {
 			serverErr(w, err)
@@ -133,7 +134,6 @@ func (s *Server) refuseItem(w http.ResponseWriter, r *http.Request) {
 		serverErr(w, err)
 		return
 	}
-	tx.Exec(`DELETE FROM notices WHERE created_at < datetime('now', '-7 days')`)
 	if err := tx.Commit(); err != nil {
 		serverErr(w, err)
 		return
@@ -190,11 +190,10 @@ func (s *Server) callWaiter(w http.ResponseWriter, r *http.Request) {
 }
 
 // noticeReady avisa o garçom da mesa de que o item ficou pronto.
-func (s *Server) noticeReady(orderID, itemID int64, by string) {
-	s.db.Exec(`INSERT INTO notices (kind, table_number, waiter_id, text, created_by)
+func noticeReady(tx *sql.Tx, orderID, itemID int64, by string) {
+	tx.Exec(`INSERT INTO notices (kind, table_number, waiter_id, text, created_by)
 		SELECT 'pronto', o.table_number, o.waiter_id, (i.quantity - i.canceled_qty) || '× ' || i.product_name, ?
 		FROM order_items i JOIN orders o ON o.id = i.order_id WHERE i.id = ? AND i.order_id = ?`, by, itemID, orderID)
-	s.db.Exec(`DELETE FROM notices WHERE created_at < datetime('now', '-7 days')`)
 }
 
 type KitchenRecord struct {
@@ -225,7 +224,7 @@ func (s *Server) kitchenHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	filter, filterArgs := areaFilter(userFrom(r))
-	rows, err := s.db.Query(`
+	rows, err := s.rdb.Query(`
 		SELECT i.id, o.table_number, i.product_name, i.options, i.quantity, i.canceled_qty, i.notes, CASE WHEN i.status = 'entregue' THEN i.status ELSE ia.status END, e.name,
 		       i.created_at, ia.ready_at, i.delivered_at, c.name, i.canceled_at, i.cancel_reason, ia.area_id, COALESCE((SELECT a.name FROM production_areas a WHERE a.id = ia.area_id), '')
 		FROM order_items i JOIN orders o ON o.id = i.order_id JOIN item_areas ia ON ia.item_id = i.id

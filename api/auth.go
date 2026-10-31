@@ -121,7 +121,7 @@ func (s *Server) auth(next http.HandlerFunc, roles ...string) http.HandlerFunc {
 		}
 		var u User
 		var perms string
-		err := s.db.QueryRow(`SELECT id, name, role, perms, area_id, COALESCE((SELECT a.name FROM production_areas a WHERE a.id = employees.area_id), '') FROM employees WHERE id = ? AND active = 1 AND deleted = 0 AND session_gen = ?`, id, gen).
+		err := s.rdb.QueryRow(`SELECT id, name, role, perms, area_id, COALESCE((SELECT a.name FROM production_areas a WHERE a.id = employees.area_id), '') FROM employees WHERE id = ? AND active = 1 AND deleted = 0 AND session_gen = ?`, id, gen).
 			Scan(&u.ID, &u.Name, &u.Role, &perms, &u.AreaID, &u.AreaName)
 		if err != nil {
 			writeErr(w, http.StatusUnauthorized, "sessão encerrada, entre novamente")

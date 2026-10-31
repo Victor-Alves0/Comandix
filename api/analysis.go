@@ -56,7 +56,7 @@ func (s *Server) analysisReport(w http.ResponseWriter, r *http.Request) {
 	a.Waiters, a.Categories, a.Products, a.Canceled = []WaiterStats{}, []Bucket{}, []ProductStats{}, []CancelStats{}
 
 	// Por conta: bruto, itens, desconto e serviço; depois agrupa pelo garçom da mesa.
-	rows, err := s.db.Query(`
+	rows, err := s.rdb.Query(`
 		WITH o AS (
 			SELECT o.id, o.waiter_id, o.discount_cents, o.service_cents,
 			       (julianday(o.closed_at) - julianday(o.opened_at)) * 1440 AS stay,
@@ -83,7 +83,7 @@ func (s *Server) analysisReport(w http.ResponseWriter, r *http.Request) {
 	const sold = `
 		FROM order_items i JOIN orders o ON o.id = i.order_id JOIN products p ON p.id = i.product_id
 		WHERE o.status = 'closed' AND i.quantity > i.canceled_qty AND o.closed_at >= datetime(?, 'utc') AND o.closed_at < datetime(?, '+1 day', 'utc')`
-	rows, err = s.db.Query(`SELECT COALESCE(NULLIF(p.category, ''), 'Sem categoria'), SUM((i.quantity - i.canceled_qty) * i.unit_price_cents), SUM(i.quantity - i.canceled_qty)`+
+	rows, err = s.rdb.Query(`SELECT COALESCE(NULLIF(p.category, ''), 'Sem categoria'), SUM((i.quantity - i.canceled_qty) * i.unit_price_cents), SUM(i.quantity - i.canceled_qty)`+
 		sold+` GROUP BY 1 ORDER BY 2 DESC`, from, to)
 	if err == nil {
 		for rows.Next() {
@@ -97,7 +97,7 @@ func (s *Server) analysisReport(w http.ResponseWriter, r *http.Request) {
 	// Todos os produtos do cardápio + os que já saíram dele mas venderam no período.
 	// As variações vêm antes: com uma conexão só, consultar com a lista aberta trava.
 	parts := s.variants("i.product_id", from, to)
-	rows, err = s.db.Query(`
+	rows, err = s.rdb.Query(`
 		SELECT p.id, p.name, COALESCE(NULLIF(p.category, ''), 'Sem categoria'), p.active,
 		       COALESCE(v.qty, 0), COALESCE(v.total, 0), COALESCE(v.orders, 0)
 		FROM products p LEFT JOIN (
@@ -117,7 +117,7 @@ func (s *Server) analysisReport(w http.ResponseWriter, r *http.Request) {
 		rows.Close()
 	}
 
-	rows, err = s.db.Query(closedTotals+`SELECT CAST(strftime('%w', closed_at, 'localtime') AS INTEGER), CAST(strftime('%H', closed_at, 'localtime') AS INTEGER), SUM(total), COUNT(*)
+	rows, err = s.rdb.Query(closedTotals+`SELECT CAST(strftime('%w', closed_at, 'localtime') AS INTEGER), CAST(strftime('%H', closed_at, 'localtime') AS INTEGER), SUM(total), COUNT(*)
 		FROM t GROUP BY 1, 2`, from, to)
 	if err == nil {
 		for rows.Next() {
@@ -129,7 +129,7 @@ func (s *Server) analysisReport(w http.ResponseWriter, r *http.Request) {
 		rows.Close()
 	}
 
-	rows, err = s.db.Query(`SELECT COALESCE(NULLIF(cancel_reason, ''), 'Sem motivo'), SUM(canceled_qty), SUM(canceled_qty * unit_price_cents)
+	rows, err = s.rdb.Query(`SELECT COALESCE(NULLIF(cancel_reason, ''), 'Sem motivo'), SUM(canceled_qty), SUM(canceled_qty * unit_price_cents)
 		FROM order_items WHERE canceled_qty > 0 AND canceled_at >= datetime(?, 'utc') AND canceled_at < datetime(?, '+1 day', 'utc') GROUP BY 1 ORDER BY 3 DESC`, from, to)
 	if err == nil {
 		for rows.Next() {
@@ -140,7 +140,7 @@ func (s *Server) analysisReport(w http.ResponseWriter, r *http.Request) {
 		rows.Close()
 	}
 
-	s.db.QueryRow(`SELECT COUNT(*), COALESCE(SUM(discount_cents), 0) FROM orders
+	s.rdb.QueryRow(`SELECT COUNT(*), COALESCE(SUM(discount_cents), 0) FROM orders
 		WHERE status = 'closed' AND discount_cents > 0 AND closed_at >= datetime(?, 'utc') AND closed_at < datetime(?, '+1 day', 'utc')`, from, to).
 		Scan(&a.Discounts.Orders, &a.Discounts.Cents)
 

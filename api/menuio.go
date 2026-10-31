@@ -35,7 +35,7 @@ const menuFormat = "comandix-cardapio"
 
 func (s *Server) exportMenu(w http.ResponseWriter, r *http.Request) {
 	out := menuFile{Format: menuFormat, Version: 1, Exported: time.Now().Format(time.RFC3339), Categories: []string{}, Products: []menuProduct{}}
-	rows, err := s.db.Query(`SELECT name FROM categories ORDER BY position, name`)
+	rows, err := s.rdb.Query(`SELECT name FROM categories ORDER BY position, name`)
 	if err != nil {
 		serverErr(w, err)
 		return
@@ -52,7 +52,7 @@ func (s *Server) exportMenu(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, areaNames := s.productAreaLinks()
-	rows, err = s.db.Query(`SELECT id, name, description, category, price_cents, kitchen, active, note_chips FROM products WHERE deleted = 0
+	rows, err = s.rdb.Query(`SELECT id, name, description, category, price_cents, kitchen, active, note_chips FROM products WHERE deleted = 0
 		ORDER BY COALESCE((SELECT position FROM categories c WHERE c.name = products.category), 1e9), category, name`)
 	if err != nil {
 		serverErr(w, err)

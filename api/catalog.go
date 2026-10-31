@@ -90,7 +90,7 @@ func (s *Server) saveViewAreas(id int64, role string, areas []int64) {
 
 func (s *Server) listEmployees(w http.ResponseWriter, r *http.Request) {
 	views := map[int64][]int64{} // antes da lista: com uma conexão só, consulta dentro dela trava
-	if links, err := s.db.Query(`SELECT employee_id, area_id FROM employee_areas`); err == nil {
+	if links, err := s.rdb.Query(`SELECT employee_id, area_id FROM employee_areas`); err == nil {
 		for links.Next() {
 			var id, area int64
 			links.Scan(&id, &area)
@@ -98,7 +98,7 @@ func (s *Server) listEmployees(w http.ResponseWriter, r *http.Request) {
 		}
 		links.Close()
 	}
-	rows, err := s.db.Query(`SELECT id, name, username, role, active, created_at, perms, area_id, COALESCE((SELECT a.name FROM production_areas a WHERE a.id = employees.area_id), '') FROM employees WHERE deleted = 0 ORDER BY active DESC, name`)
+	rows, err := s.rdb.Query(`SELECT id, name, username, role, active, created_at, perms, area_id, COALESCE((SELECT a.name FROM production_areas a WHERE a.id = employees.area_id), '') FROM employees WHERE deleted = 0 ORDER BY active DESC, name`)
 	if err != nil {
 		serverErr(w, err)
 		return
@@ -298,7 +298,7 @@ func (s *Server) listProducts(w http.ResponseWriter, r *http.Request) {
 		q += ` AND active = 1`
 	}
 	// Na ordem das categorias (Gestão → Produtos → Categorias), depois pelo nome.
-	rows, err := s.db.Query(q + ` ORDER BY COALESCE((SELECT position FROM categories c WHERE c.name = p.category), 1e9), category, name`)
+	rows, err := s.rdb.Query(q + ` ORDER BY COALESCE((SELECT position FROM categories c WHERE c.name = p.category), 1e9), category, name`)
 	if err != nil {
 		serverErr(w, err)
 		return
@@ -324,7 +324,7 @@ func (s *Server) listProducts(w http.ResponseWriter, r *http.Request) {
 			list[i].AreaIDs, list[i].AreaNames = ids, areaNames[list[i].ID]
 		}
 	}
-	links, err := s.db.Query(`SELECT product_id, printer_id FROM product_printers ORDER BY printer_id`)
+	links, err := s.rdb.Query(`SELECT product_id, printer_id FROM product_printers ORDER BY printer_id`)
 	if err == nil {
 		for links.Next() {
 			var pd, pr int64

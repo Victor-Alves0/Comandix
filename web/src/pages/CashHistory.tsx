@@ -1,7 +1,7 @@
 import { ChevronDown, Printer, HandCoins } from "lucide-react";
 import { useState } from "react";
 import { Empty, IconButton, Loading, PageHeader, Tag, cx, stagger, useToast } from "../components/ui";
-import { api, clock, money, parseDate, type CashSummary, type PrintResult } from "../lib/api";
+import { api, clock, money, parseDate, type CashSummary, type PrintResult, printFailed } from "../lib/api";
 import { usePolling } from "../lib/usePolling";
 import { CashReport, Difference } from "./Cash";
 
@@ -24,7 +24,7 @@ export function CashHistory() {
 
   async function reprint(id: number) {
     const r = await api<{ prints: PrintResult[] }>(`/cash/sessions/${id}/print`, { method: "POST" });
-    const bad = r.prints?.filter((p) => !p.ok) ?? [];
+    const bad = r.prints?.filter(printFailed) ?? [];
     toast(bad.length ? `${bad[0].printer}: ${bad[0].error} (na fila)` : "Relatório impresso", bad.length ? "error" : "print");
   }
 

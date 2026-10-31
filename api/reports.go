@@ -53,7 +53,7 @@ func (s *Server) listActiveItems(w http.ResponseWriter, r *http.Request) {
 		q += filter
 		args = filterArgs
 	}
-	rows, err := s.db.Query(q+` ORDER BY i.created_at, i.id`, args...)
+	rows, err := s.rdb.Query(q+` ORDER BY i.created_at, i.id`, args...)
 	if err != nil {
 		serverErr(w, err)
 		return
@@ -117,7 +117,7 @@ func (s *Server) listClosedOrders(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "período inválido")
 		return
 	}
-	rows, err := s.db.Query(closedTotals+`
+	rows, err := s.rdb.Query(closedTotals+`
 		SELECT t.id, t.table_number, e.name, t.payment_method, t.opened_at, t.closed_at, t.total, t.tip, t.items
 		FROM t JOIN employees e ON e.id = t.waiter_id
 		ORDER BY t.closed_at DESC LIMIT 1000`, from, to)
@@ -151,7 +151,7 @@ func (s *Server) salesReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	buckets := func(query string) ([]Bucket, error) {
-		rows, err := s.db.Query(query, from, to)
+		rows, err := s.rdb.Query(query, from, to)
 		if err != nil {
 			return nil, err
 		}
@@ -179,7 +179,7 @@ func (s *Server) salesReport(w http.ResponseWriter, r *http.Request) {
 		Series     SeriesSet `json:"series"`
 	}
 	resp.From, resp.To = from, to
-	if err := s.db.QueryRow(closedTotals+`SELECT COALESCE(SUM(total), 0), COUNT(*), COALESCE(SUM(items), 0), COALESCE(SUM(tip), 0) FROM t`, from, to).
+	if err := s.rdb.QueryRow(closedTotals+`SELECT COALESCE(SUM(total), 0), COUNT(*), COALESCE(SUM(items), 0), COALESCE(SUM(tip), 0) FROM t`, from, to).
 		Scan(&resp.TotalCents, &resp.Orders, &resp.Items, &resp.TipsCents); err != nil {
 		serverErr(w, err)
 		return
@@ -232,8 +232,8 @@ func (s *Server) getGoals(w http.ResponseWriter, r *http.Request) {
 	today := now.Format("2006-01-02")
 	monthStart := now.Format("2006-01") + "-01"
 	var todayCents, monthCents int64
-	s.db.QueryRow(closedTotals+`SELECT COALESCE(SUM(total), 0) FROM t`, today, today).Scan(&todayCents)
-	s.db.QueryRow(closedTotals+`SELECT COALESCE(SUM(total), 0) FROM t`, monthStart, today).Scan(&monthCents)
+	s.rdb.QueryRow(closedTotals+`SELECT COALESCE(SUM(total), 0) FROM t`, today, today).Scan(&todayCents)
+	s.rdb.QueryRow(closedTotals+`SELECT COALESCE(SUM(total), 0) FROM t`, monthStart, today).Scan(&monthCents)
 	daysInMonth := time.Date(now.Year(), now.Month()+1, 0, 0, 0, 0, 0, now.Location()).Day()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"daily_goal_cents":   s.settingInt("goal_daily_cents", 0),

@@ -77,7 +77,7 @@ type Area struct {
 }
 
 func (s *Server) listAreas(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.db.Query(`SELECT a.id, a.name,
+	rows, err := s.rdb.Query(`SELECT a.id, a.name,
 		(SELECT COUNT(*) FROM product_areas l JOIN products p ON p.id = l.product_id WHERE l.area_id = a.id AND p.deleted = 0),
 		(SELECT COUNT(*) FROM employees e WHERE e.area_id = a.id AND e.deleted = 0)
 		FROM production_areas a ORDER BY a.position, a.id`)
@@ -258,7 +258,7 @@ func (s *Server) viewAreas(u User) []int64 {
 		return nil
 	}
 	out := []int64{}
-	rows, err := s.db.Query(`SELECT area_id FROM employee_areas WHERE employee_id = ?`, u.ID)
+	rows, err := s.rdb.Query(`SELECT area_id FROM employee_areas WHERE employee_id = ?`, u.ID)
 	if err != nil {
 		return out
 	}
@@ -299,7 +299,7 @@ func (s *Server) itemInMyArea(u User, itemID int64) bool {
 		return true
 	}
 	var n int
-	s.db.QueryRow(`SELECT COUNT(*) FROM item_areas WHERE item_id = ? AND area_id = ?`, itemID, u.AreaID).Scan(&n)
+	s.rdb.QueryRow(`SELECT COUNT(*) FROM item_areas WHERE item_id = ? AND area_id = ?`, itemID, u.AreaID).Scan(&n)
 	return n > 0
 }
 
@@ -324,7 +324,7 @@ type Waiter struct {
 
 // listWaiters: quem do salão a produção pode chamar (só nome e função).
 func (s *Server) listWaiters(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.db.Query(`SELECT id, name, role FROM employees WHERE active = 1 AND deleted = 0 AND role <> 'cozinha' AND id <> ?
+	rows, err := s.rdb.Query(`SELECT id, name, role FROM employees WHERE active = 1 AND deleted = 0 AND role <> 'cozinha' AND id <> ?
 		ORDER BY role = 'garcom' DESC, name`, userFrom(r).ID)
 	if err != nil {
 		serverErr(w, err)

@@ -45,7 +45,7 @@ type Transfer struct {
 const transferSelect = `SELECT t.id, t.from_table, t.to_table, t.whole, t.items, e.name, t.created_at FROM transfers t JOIN employees e ON e.id = t.created_by `
 
 func (s *Server) queryTransfers(where string, args ...any) ([]Transfer, error) {
-	rows, err := s.db.Query(transferSelect+where, args...)
+	rows, err := s.rdb.Query(transferSelect+where, args...)
 	if err != nil {
 		return nil, err
 	}

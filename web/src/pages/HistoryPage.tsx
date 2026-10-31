@@ -3,7 +3,7 @@ import { printerQuery, useBillPrinters } from "../components/BillPrinter";
 import { useEffect, useState } from "react";
 import { PRESETS, PeriodPicker, rangeQuery, shortDate, type Range } from "../components/Period";
 import { Alert, Button, Empty, Loading, PageHeader, Tag, cx, menuFrom, useToast } from "../components/ui";
-import { api, paymentLabel, clock, isoDay, money, normalize, pad, parseDate, type ClosedOrder, type Order, type PrintResult } from "../lib/api";
+import { api, paymentLabel, clock, isoDay, money, normalize, pad, parseDate, type ClosedOrder, type Order, type PrintResult, printFailed } from "../lib/api";
 
 export function HistoryPage() {
   const [range, setRange] = useState<Range>(PRESETS[0].range());
@@ -19,7 +19,7 @@ export function HistoryPage() {
   async function reprint(o: ClosedOrder, printer?: number) {
     try {
       const r = await api<{ prints: PrintResult[] }>(`/orders/${o.id}/print-bill${printerQuery(printer)}`, { method: "POST" });
-      const bad = r.prints.filter((p) => !p.ok);
+      const bad = r.prints.filter(printFailed);
       if (bad.length) toast(`${bad[0].printer}: na fila, ${bad[0].error ?? "aguardando"}`, "error");
       else toast(`2ª via da mesa ${pad(o.table_number)} impressa`, "print");
     } catch (e) {

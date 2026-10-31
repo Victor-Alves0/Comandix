@@ -9,7 +9,7 @@ import (
 // openOrderOrFail confere que a comanda existe e está aberta.
 func (s *Server) openOrderOrFail(w http.ResponseWriter, id int64) bool {
 	var status string
-	if err := s.db.QueryRow(`SELECT status FROM orders WHERE id = ?`, id).Scan(&status); err != nil {
+	if err := s.rdb.QueryRow(`SELECT status FROM orders WHERE id = ?`, id).Scan(&status); err != nil {
 		writeErr(w, http.StatusNotFound, "comanda não encontrada")
 		return false
 	}
@@ -60,11 +60,22 @@ func (s *Server) cancelItem(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
+	// Lê e grava na mesma transação: dois cancelamentos juntos não passam da quantidade.
+	tx, err := s.db.Begin()
+	if err != nil {
+		serverErr(w, err)
+		return
+	}
+	defer tx.Rollback()
 	var qty, canceled int
-	var status string
-	err := s.db.QueryRow(`SELECT quantity, canceled_qty, status FROM order_items WHERE id = ? AND order_id = ?`, itemID, id).Scan(&qty, &canceled, &status)
+	var status, orderStatus string
+	err = tx.QueryRow(`SELECT i.quantity, i.canceled_qty, i.status, o.status FROM order_items i JOIN orders o ON o.id = i.order_id WHERE i.id = ? AND i.order_id = ?`, itemID, id).Scan(&qty, &canceled, &status, &orderStatus)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, "item não encontrado")
+		return
+	}
+	if orderStatus != "open" {
+		writeErr(w, http.StatusConflict, "comanda já está fechada")
 		return
 	}
 	left := qty - canceled
@@ -77,10 +88,14 @@ func (s *Server) cancelItem(w http.ResponseWriter, r *http.Request) {
 		newStatus = "cancelado"
 	}
 	reason := cleanText(in.Reason, maxShort)
-	_, err = s.db.Exec(`UPDATE order_items SET canceled_qty = canceled_qty + ?, status = ?, canceled_by = ?, canceled_at = CURRENT_TIMESTAMP,
+	_, err = tx.Exec(`UPDATE order_items SET canceled_qty = canceled_qty + ?, status = ?, canceled_by = ?, canceled_at = CURRENT_TIMESTAMP,
 		cancel_reason = CASE WHEN ? = '' THEN cancel_reason WHEN cancel_reason = '' THEN ? ELSE cancel_reason || '; ' || ? END
 		WHERE id = ?`, in.Quantity, newStatus, userFrom(r).ID, reason, reason, reason, itemID)
 	if err != nil {
+		serverErr(w, err)
+		return
+	}
+	if err := tx.Commit(); err != nil {
 		serverErr(w, err)
 		return
 	}
@@ -296,7 +311,7 @@ func (s *Server) listPaymentMethods(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("all") != "1" {
 		q += ` AND active = 1`
 	}
-	rows, err := s.db.Query(q + ` ORDER BY position, id`)
+	rows, err := s.rdb.Query(q + ` ORDER BY position, id`)
 	if err != nil {
 		serverErr(w, err)
 		return

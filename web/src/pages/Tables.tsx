@@ -2,7 +2,7 @@ import { ArrowRight, ArrowRightLeft, BellRing, Coffee, DoorOpen, Plus, Printer, 
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { Empty, Loading, SectionTitle, cx, stagger, useHotkeys, useMenu, useToast, type MenuItem } from "../components/ui";
-import { STATE_LABEL, api, can, isFinancial, money, pad, since, tableState, type Floor, type OpenTable, type PrintResult, type TableState } from "../lib/api";
+import { STATE_LABEL, api, can, isFinancial, money, pad, since, tableState, type Floor, type OpenTable, type PrintResult, type TableState, printFailed } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { usePolling } from "../lib/usePolling";
 
@@ -31,7 +31,7 @@ export function Tables() {
   const toast = useToast();
 
   const printed = (prints: PrintResult[] | null, what: string) => {
-    const bad = (prints ?? []).filter((p) => !p.ok);
+    const bad = (prints ?? []).filter(printFailed);
     if (bad.length) toast(`${bad[0].printer}: ${bad[0].error} (na fila)`, "error");
     else toast(what, "print");
   };

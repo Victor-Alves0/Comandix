@@ -64,7 +64,7 @@ var errNoCash = errors.New("o caixa está fechado: abra o caixa para receber con
 // openSession devolve o turno aberto (só existe um por vez).
 func (s *Server) openSession() (int64, error) {
 	var id int64
-	err := s.db.QueryRow(`SELECT id FROM cash_sessions WHERE closed_at IS NULL ORDER BY id DESC LIMIT 1`).Scan(&id)
+	err := s.rdb.QueryRow(`SELECT id FROM cash_sessions WHERE closed_at IS NULL ORDER BY id DESC LIMIT 1`).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, errNoCash
 	}
@@ -159,7 +159,7 @@ func (s *Server) currentCash(w http.ResponseWriter, r *http.Request) {
 		resp["open"] = c
 	} else {
 		var last int64
-		if s.db.QueryRow(`SELECT id FROM cash_sessions ORDER BY id DESC LIMIT 1`).Scan(&last) == nil {
+		if s.rdb.QueryRow(`SELECT id FROM cash_sessions ORDER BY id DESC LIMIT 1`).Scan(&last) == nil {
 			resp["last"], _ = s.cashSummary(last)
 		}
 	}
@@ -311,7 +311,7 @@ func (s *Server) printCashReport(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) listCashSessions(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.db.Query(`SELECT id FROM cash_sessions ORDER BY id DESC LIMIT 60`)
+	rows, err := s.rdb.Query(`SELECT id FROM cash_sessions ORDER BY id DESC LIMIT 60`)
 	if err != nil {
 		serverErr(w, err)
 		return

@@ -70,7 +70,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 
 	list := func(query string, args ...any) []Bucket {
 		out := []Bucket{}
-		rows, err := s.db.Query(query, args...)
+		rows, err := s.rdb.Query(query, args...)
 		if err != nil {
 			return out
 		}
@@ -83,16 +83,16 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 		return out
 	}
 
-	s.db.QueryRow(closedTotals+`SELECT COALESCE(SUM(total), 0), COUNT(*), COALESCE(SUM(items), 0),
+	s.rdb.QueryRow(closedTotals+`SELECT COALESCE(SUM(total), 0), COUNT(*), COALESCE(SUM(items), 0),
 		CAST(COALESCE(AVG((julianday(closed_at) - julianday(opened_at)) * 1440), 0) AS INTEGER) FROM t`, today, today).
 		Scan(&d.Today.RevenueCents, &d.Today.Orders, &d.Today.Items, &d.Today.AvgStayMin)
-	s.db.QueryRow(closedTotals+`SELECT COALESCE(SUM(total), 0), COUNT(*) FROM t WHERE closed_at <= ?`,
+	s.rdb.QueryRow(closedTotals+`SELECT COALESCE(SUM(total), 0), COUNT(*) FROM t WHERE closed_at <= ?`,
 		weekAgo.Format("2006-01-02"), weekAgo.Format("2006-01-02"), weekAgo.UTC().Format("2006-01-02 15:04:05")).
 		Scan(&d.LastWeek.RevenueCents, &d.LastWeek.Orders)
 
 	idle := s.settingInt("idle_minutes", 40)
 	d.Open.TableCount = s.tableCount()
-	s.db.QueryRow(`
+	s.rdb.QueryRow(`
 		SELECT COUNT(*), COALESCE(SUM(total), 0), COALESCE(SUM(bill), 0), COALESCE(SUM(idle), 0) FROM (
 			SELECT COALESCE(SUM((i.quantity - i.canceled_qty) * i.unit_price_cents), 0) AS total,
 			       o.bill_requested_at IS NOT NULL AS bill,
@@ -112,7 +112,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 		SELECT p.method_name, SUM(p.amount_cents), COUNT(DISTINCT p.order_id) FROM order_payments p JOIN orders o ON o.id = p.order_id
 		WHERE p.canceled_at IS NULL AND o.closed_at >= datetime(?, 'utc') AND o.closed_at < datetime(?, '+1 day', 'utc') GROUP BY p.method_name ORDER BY 2 DESC`, today, today)
 
-	s.db.QueryRow(`
+	s.rdb.QueryRow(`
 		SELECT COALESCE(SUM(i.status = 'pendente'), 0), COALESCE(SUM(i.status = 'preparando'), 0), COALESCE(SUM(i.status = 'pronto'), 0),
 		       CAST(COALESCE(AVG(CASE WHEN i.status != 'pronto' THEN (julianday('now') - julianday(i.created_at)) * 1440 END), 0) AS INTEGER),
 		       CAST(COALESCE(MAX(CASE WHEN i.status != 'pronto' THEN (julianday('now') - julianday(i.created_at)) * 1440 END), 0) AS INTEGER)
@@ -120,10 +120,10 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 		WHERE i.status IN ('pendente', 'preparando', 'pronto') AND i.quantity > i.canceled_qty`).
 		Scan(&d.Kitchen.Pending, &d.Kitchen.Preparing, &d.Kitchen.Ready, &d.Kitchen.AvgWaitMin, &d.Kitchen.OldestMin)
 
-	s.db.QueryRow(`SELECT COALESCE(SUM(i.quantity - i.canceled_qty), 0) FROM order_items i JOIN products p ON p.id = i.product_id AND p.kitchen = 1
+	s.rdb.QueryRow(`SELECT COALESCE(SUM(i.quantity - i.canceled_qty), 0) FROM order_items i JOIN products p ON p.id = i.product_id AND p.kitchen = 1
 		WHERE i.status = 'entregue' AND i.created_at >= datetime(?, 'utc') AND i.created_at < datetime(?, '+1 day', 'utc')`, today, today).Scan(&d.Kitchen.Done)
 	d.Kitchen.ToDeliver = []Delivery{}
-	if rows, err := s.db.Query(`
+	if rows, err := s.rdb.Query(`
 		SELECT o.table_number, i.product_name, i.quantity - i.canceled_qty, e.name, COALESCE(i.ready_at, i.created_at),
 		       lower(i.notes) LIKE '%viagem%'
 		FROM order_items i JOIN orders o ON o.id = i.order_id AND o.status = 'open' JOIN employees e ON e.id = o.waiter_id
@@ -137,12 +137,12 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 		rows.Close()
 	}
 
-	s.db.QueryRow(`SELECT COALESCE(SUM(canceled_qty), 0), COALESCE(SUM(canceled_qty * unit_price_cents), 0) FROM order_items
+	s.rdb.QueryRow(`SELECT COALESCE(SUM(canceled_qty), 0), COALESCE(SUM(canceled_qty * unit_price_cents), 0) FROM order_items
 		WHERE canceled_qty > 0 AND canceled_at >= datetime(?, 'utc') AND canceled_at < datetime(?, '+1 day', 'utc')`, today, today).Scan(&d.Canceled.Units, &d.Canceled.Cents)
 
 	d.Goals.DailyCents = int64(s.settingInt("goal_daily_cents", 0))
 	d.Goals.MonthlyCents = int64(s.settingInt("goal_monthly_cents", 0))
-	s.db.QueryRow(closedTotals+`SELECT COALESCE(SUM(total), 0) FROM t`, now.Format("2006-01")+"-01", today).Scan(&d.Goals.MonthCents)
+	s.rdb.QueryRow(closedTotals+`SELECT COALESCE(SUM(total), 0) FROM t`, now.Format("2006-01")+"-01", today).Scan(&d.Goals.MonthCents)
 
 	if id, err := s.openSession(); err == nil {
 		d.CashSession = &id

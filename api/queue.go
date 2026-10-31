@@ -140,7 +140,7 @@ func (sp *spooler) worker(printerID int64, wake chan struct{}) {
 		var id int64
 		var name, address string
 		var payload []byte
-		err := sp.s.db.QueryRow(`SELECT j.id, j.payload, p.name, p.address FROM print_jobs j JOIN printers p ON p.id = j.printer_id
+		err := sp.s.rdb.QueryRow(`SELECT j.id, j.payload, p.name, p.address FROM print_jobs j JOIN printers p ON p.id = j.printer_id
 			WHERE j.printer_id = ? AND j.status = 'fila' ORDER BY j.id LIMIT 1`, printerID).Scan(&id, &payload, &name, &address)
 		if err != nil {
 			backoff = 0
@@ -267,8 +267,29 @@ func queryStatus(conn net.Conn) (problem, warning string, answered bool) {
 func (s *Server) dispatch(jobs []job, userID int64) []PrintResult {
 	results := make([]PrintResult, len(jobs))
 	waits := make([]chan PrintResult, len(jobs))
+	if len(jobs) == 0 {
+		return results
+	}
+	// Os cupons do envio entram juntos, numa gravação só; a impressora só é avisada depois de salvos.
+	tx, err := s.db.Begin()
+	if err != nil {
+		for i, j := range jobs {
+			results[i] = PrintResult{Printer: j.printer.Name, Error: "não entrou na fila: " + err.Error()}
+		}
+		return results
+	}
+	defer tx.Rollback()
+	// Com cupons na frente, esperar não adianta nada: o pedido já está salvo e a fila anda sozinha.
+	busy := map[int64]bool{}
+	for _, j := range jobs {
+		if _, seen := busy[j.printer.ID]; !seen {
+			var ahead bool
+			tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM print_jobs WHERE status = 'fila' AND printer_id = ?)`, j.printer.ID).Scan(&ahead)
+			busy[j.printer.ID] = ahead
+		}
+	}
 	for i, j := range jobs {
-		res, err := s.db.Exec(`INSERT INTO print_jobs (printer_id, kind, order_id, table_number, summary, payload, status, created_by)
+		res, err := tx.Exec(`INSERT INTO print_jobs (printer_id, kind, order_id, table_number, summary, payload, status, created_by)
 			VALUES (?, ?, ?, ?, ?, ?, 'fila', ?)`, j.printer.ID, j.kind, j.orderID, j.table, j.summary, j.payload, userID)
 		if err != nil {
 			results[i] = PrintResult{Printer: j.printer.Name, Error: "não entrou na fila: " + err.Error()}
@@ -276,7 +297,19 @@ func (s *Server) dispatch(jobs []job, userID int64) []PrintResult {
 		}
 		id, _ := res.LastInsertId()
 		results[i] = PrintResult{JobID: id, Printer: j.printer.Name, Queued: true}
+		if busy[j.printer.ID] {
+			results[i].Error = s.spool.problem(j.printer.ID)
+			continue
+		}
 		waits[i] = s.spool.wait(id)
+	}
+	if err := tx.Commit(); err != nil {
+		for i, j := range jobs {
+			results[i], waits[i] = PrintResult{Printer: j.printer.Name, Error: "não entrou na fila: " + err.Error()}, nil
+		}
+		return results
+	}
+	for _, j := range jobs {
 		s.spool.poke(j.printer.ID)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), waitResult)
@@ -293,6 +326,16 @@ func (s *Server) dispatch(jobs []job, userID int64) []PrintResult {
 		}
 	}
 	return results
+}
+
+// problem diz o que há de errado com a impressora ("" se ela só está imprimindo os da frente).
+func (sp *spooler) problem(printerID int64) string {
+	sp.mu.Lock()
+	defer sp.mu.Unlock()
+	if h := sp.health[printerID]; h != nil && h.State == "erro" {
+		return h.Message
+	}
+	return ""
 }
 
 // pending explica por que um cupom ainda não saiu.
@@ -320,7 +363,7 @@ type QueueStatus struct {
 
 // queueStatus alimenta o aviso do topo: impressoras com problema ou com cupons esperando.
 func (s *Server) queueStatus(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.db.Query(`SELECT p.id, p.name, COUNT(j.id), MIN(j.created_at), MIN(j.id) FROM printers p
+	rows, err := s.rdb.Query(`SELECT p.id, p.name, COUNT(j.id), MIN(j.created_at), MIN(j.id) FROM printers p
 		LEFT JOIN print_jobs j ON j.printer_id = p.id AND j.status = 'fila'
 		WHERE p.active = 1 OR j.id IS NOT NULL GROUP BY p.id ORDER BY p.name`)
 	if err != nil {
@@ -370,7 +413,7 @@ func (s *Server) listPrintJobs(w http.ResponseWriter, r *http.Request) {
 		q += map[bool]string{true: ` AND`, false: ` WHERE`}[len(args) > 0] + ` j.order_id = ?`
 		args = append(args, o)
 	}
-	rows, err := s.db.Query(q+` ORDER BY j.id DESC LIMIT 80`, args...)
+	rows, err := s.rdb.Query(q+` ORDER BY j.id DESC LIMIT 80`, args...)
 	if err != nil {
 		serverErr(w, err)
 		return

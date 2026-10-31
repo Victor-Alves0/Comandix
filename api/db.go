@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"time"
 
 	"golang.org/x/crypto/bcrypt"
 	_ "modernc.org/sqlite"
@@ -156,7 +157,7 @@ CREATE TABLE IF NOT EXISTS order_payments (
 `
 
 func openDB(path string) *sql.DB {
-	db, err := sql.Open("sqlite", path+"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=busy_timeout(5000)")
+	db, err := sql.Open("sqlite", path+"?_txlock=immediate&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=busy_timeout(5000)"+dbTuning)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -167,7 +168,31 @@ func openDB(path string) *sql.DB {
 	if err := prepare(db); err != nil {
 		log.Fatal("schema: ", err)
 	}
+	db.Exec(`PRAGMA optimize=0x10002`) // estatísticas em dia desde o início: é com elas que o SQLite escolhe os índices
 	return db
+}
+
+// dbTuning: 8 MB de cache por conexão, ordenações em memória e WAL que encolhe depois de um pico.
+const dbTuning = "&_pragma=cache_size(-8000)&_pragma=temp_store(2)&_pragma=journal_size_limit(16777216)"
+
+// openReader abre as conexões só de leitura. No WAL, quem lê não espera quem grava (nem o disco):
+// olhar as mesas continua rápido enquanto os pedidos são gravados, um por vez, na conexão única.
+func openReader(path string) *sql.DB {
+	db, err := sql.Open("sqlite", path+"?_pragma=query_only(1)&_pragma=busy_timeout(5000)"+dbTuning)
+	if err != nil {
+		log.Fatal(err)
+	}
+	db.SetMaxOpenConns(4)
+	db.SetMaxIdleConns(4)
+	return db
+}
+
+// dbMaintenance mantém as estatísticas e tira os avisos antigos sem pesar em quem está pedindo.
+func (s *Server) dbMaintenance() {
+	for range time.Tick(time.Hour) {
+		s.db.Exec(`DELETE FROM notices WHERE created_at < datetime('now', '-7 days')`)
+		s.db.Exec(`PRAGMA optimize`)
+	}
 }
 
 // prepare deixa o banco na versão atual: tabelas novas, colunas e índices. Roda ao abrir e após restaurar um backup antigo.
@@ -370,7 +395,7 @@ func addColumn(db *sql.DB, table, column, def string) bool {
 func (s *Server) settingInt(key string, def int) int {
 	n := def
 	var v string
-	if s.db.QueryRow(`SELECT value FROM settings WHERE key = ?`, key).Scan(&v) == nil {
+	if s.rdb.QueryRow(`SELECT value FROM settings WHERE key = ?`, key).Scan(&v) == nil {
 		fmt.Sscan(v, &n)
 	}
 	return n

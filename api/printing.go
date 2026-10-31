@@ -714,7 +714,7 @@ func (s *Server) listPrinters(w http.ResponseWriter, r *http.Request) {
 	for i := range list {
 		idx[list[i].ID] = &list[i]
 	}
-	rows, _ := s.db.Query(`SELECT printer_id, product_id FROM product_printers ORDER BY product_id`)
+	rows, _ := s.rdb.Query(`SELECT printer_id, product_id FROM product_printers ORDER BY product_id`)
 	for rows.Next() {
 		var pr, pd int64
 		rows.Scan(&pr, &pd)
@@ -724,7 +724,7 @@ func (s *Server) listPrinters(w http.ResponseWriter, r *http.Request) {
 	}
 	rows.Close()
 	// Último cupom de cada impressora: mostra na tela se ela está respondendo.
-	rows, _ = s.db.Query(`SELECT printer_id, status, error, created_at FROM print_jobs WHERE id IN (SELECT MAX(id) FROM print_jobs GROUP BY printer_id)`)
+	rows, _ = s.rdb.Query(`SELECT printer_id, status, error, created_at FROM print_jobs WHERE id IN (SELECT MAX(id) FROM print_jobs GROUP BY printer_id)`)
 	for rows.Next() {
 		var id int64
 		var st, e, at string
@@ -827,7 +827,7 @@ func (s *Server) savePrinter(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) getPrinter(id int64) (Printer, error) {
 	var p Printer
-	err := s.db.QueryRow(`SELECT id, name, address, paper, style, print_orders, print_bills, active FROM printers WHERE id = ?`, id).
+	err := s.rdb.QueryRow(`SELECT id, name, address, paper, style, print_orders, print_bills, active FROM printers WHERE id = ?`, id).
 		Scan(&p.ID, &p.Name, &p.Address, &p.Paper, &p.Style, &p.PrintOrders, &p.PrintBills, &p.Active)
 	return p, err
 }

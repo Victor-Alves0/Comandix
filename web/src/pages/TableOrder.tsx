@@ -21,8 +21,7 @@ import {
   type PaymentMethod,
   type PrintResult,
   type Product,
-  type Settings,
-} from "../lib/api";
+  type Settings, printFailed } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { printerQuery, useBillPrinters, type BillPrinter } from "../components/BillPrinter";
 import { usePolling } from "../lib/usePolling";
@@ -126,7 +125,7 @@ export function TableOrder() {
   function announcePrints(prints: PrintResult[] | null) {
     if (!prints?.length) return;
     const ok = prints.filter((p) => p.ok);
-    const bad = prints.filter((p) => !p.ok);
+    const bad = prints.filter(printFailed);
     if (ok.length) toast(`Impresso em ${ok.map((p) => p.printer).join(", ")}`, "print");
     for (const p of ok) if (p.warning) toast(`${p.printer}: ${p.warning}`, "error");
     if (bad.length) toast(`${bad.map((p) => p.printer).join(", ")}: na fila, ${bad[0].error ?? "aguardando"}`, "error");

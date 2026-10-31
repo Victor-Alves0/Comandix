@@ -35,7 +35,13 @@ type BackupFile struct {
 // snapshot grava uma cópia consistente do banco (VACUUM INTO não trava o uso normal por muito tempo).
 func (s *Server) snapshot(path string) error {
 	os.Remove(path)
-	_, err := s.db.Exec(`VACUUM INTO ?`, path)
+	// Conexão própria, sem ser a de gravação: copiar não segura quem está fazendo pedido.
+	db, err := sql.Open("sqlite", s.dbPath+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	_, err = db.Exec(`VACUUM INTO ?`, path)
 	return err
 }
 

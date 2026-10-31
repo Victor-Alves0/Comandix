@@ -82,7 +82,7 @@ type OpenTable struct {
 }
 
 func (s *Server) listTables(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.db.Query(`
+	rows, err := s.rdb.Query(`
 		SELECT o.table_number, o.id, o.waiter_id, e.name, o.opened_at, o.bill_requested_at,
 		       COALESCE(SUM((i.quantity - i.canceled_qty) * i.unit_price_cents), 0),
 		       COALESCE(SUM(i.quantity - i.canceled_qty), 0),
@@ -129,7 +129,7 @@ func (s *Server) getTable(w http.ResponseWriter, r *http.Request) {
 	}
 	resp := map[string]any{"number": n, "order": nil}
 	var id int64
-	if err := s.db.QueryRow(`SELECT id FROM orders WHERE table_number = ? AND status = 'open'`, n).Scan(&id); err == nil {
+	if err := s.rdb.QueryRow(`SELECT id FROM orders WHERE table_number = ? AND status = 'open'`, n).Scan(&id); err == nil {
 		o, err := s.loadOrder(id)
 		if err != nil {
 			serverErr(w, err)
@@ -259,7 +259,7 @@ func (s *Server) cashAllowsOrders(w http.ResponseWriter) bool {
 func (s *Server) loadOrder(id int64) (*Order, error) {
 	var subtotal, discount, service, tip int64
 	o := &Order{Items: []OrderItem{}, SubtotalCents: &subtotal, DiscountCents: &discount, ServiceCents: &service, TipCents: &tip}
-	err := s.db.QueryRow(`
+	err := s.rdb.QueryRow(`
 		SELECT o.id, o.table_number, e.name, o.status, o.opened_at, o.closed_at, c.name, o.payment_method,
 		       o.bill_requested_at, o.discount_cents, o.service_cents, o.tip_cents
 		FROM orders o JOIN employees e ON e.id = o.waiter_id LEFT JOIN employees c ON c.id = o.closed_by
@@ -268,7 +268,7 @@ func (s *Server) loadOrder(id int64) (*Order, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.Query(`
+	rows, err := s.rdb.Query(`
 		SELECT i.id, i.product_id, i.product_name, i.options, i.quantity, i.canceled_qty, i.unit_price_cents, i.notes, i.status,
 		       e.name, i.created_at, i.cancel_reason, c.name, i.canceled_at, i.launch, i.transferred_from, i.id IN (SELECT item_id FROM item_areas)
 		FROM order_items i JOIN employees e ON e.id = i.created_by LEFT JOIN employees c ON c.id = i.canceled_by
@@ -289,7 +289,7 @@ func (s *Server) loadOrder(id int64) (*Order, error) {
 	total := subtotal - discount + service
 	o.TotalCents = &total
 
-	pays, err := s.db.Query(`SELECT method_id, method_name, amount_cents, advance FROM order_payments WHERE order_id = ? AND canceled_at IS NULL ORDER BY id`, id)
+	pays, err := s.rdb.Query(`SELECT method_id, method_name, amount_cents, advance FROM order_payments WHERE order_id = ? AND canceled_at IS NULL ORDER BY id`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -459,9 +459,17 @@ func (s *Server) updateItemStatus(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, "sem permissão para alterar a produção")
 		return
 	}
+	// Área, item e aviso mudam juntos: nunca fica pela metade, e é uma gravação só no disco.
+	skipDelivery := s.settingInt("skip_delivery", 0) == 1
+	tx, err := s.db.Begin()
+	if err != nil {
+		serverErr(w, err)
+		return
+	}
+	defer tx.Rollback()
 	if in.AreaID > 0 && (status == "pendente" || status == "preparando" || status == "pronto") {
 		// Cada área cuida da sua parte; o item só fica pronto quando todas terminam.
-		res, err := s.db.Exec(`UPDATE item_areas SET status = ?1, ready_at = CASE WHEN ?1 = 'pronto' THEN CURRENT_TIMESTAMP END WHERE item_id = ? AND area_id = ?
+		res, err := tx.Exec(`UPDATE item_areas SET status = ?1, ready_at = CASE WHEN ?1 = 'pronto' THEN CURRENT_TIMESTAMP END WHERE item_id = ? AND area_id = ?
 			AND item_id IN (SELECT i.id FROM order_items i JOIN orders o ON o.id = i.order_id WHERE i.order_id = ? AND i.status NOT IN ('cancelado', 'entregue') AND o.status = 'open')`,
 			status, itemID, in.AreaID, id)
 		if err != nil {
@@ -473,7 +481,7 @@ func (s *Server) updateItemStatus(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var total, done, started int
-		s.db.QueryRow(`SELECT COUNT(*), SUM(status = 'pronto'), SUM(status <> 'pendente') FROM item_areas WHERE item_id = ?`, itemID).Scan(&total, &done, &started)
+		tx.QueryRow(`SELECT COUNT(*), SUM(status = 'pronto'), SUM(status <> 'pendente') FROM item_areas WHERE item_id = ?`, itemID).Scan(&total, &done, &started)
 		switch {
 		case done == total:
 			status = "pronto"
@@ -483,7 +491,7 @@ func (s *Server) updateItemStatus(w http.ResponseWriter, r *http.Request) {
 			status = "pendente"
 		}
 	}
-	res, err := s.db.Exec(`
+	res, err := tx.Exec(`
 		UPDATE order_items SET status = ?1,
 		       ready_at = CASE WHEN ?1 = 'pronto' THEN CURRENT_TIMESTAMP WHEN ?1 IN ('pendente', 'preparando') THEN NULL ELSE ready_at END,
 		       delivered_at = CASE WHEN ?1 = 'entregue' THEN CURRENT_TIMESTAMP ELSE NULL END
@@ -498,14 +506,18 @@ func (s *Server) updateItemStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.AreaID == 0 { // mudou o item inteiro (ex.: garçom marcou entregue): todas as áreas acompanham
-		s.db.Exec(`UPDATE item_areas SET status = CASE WHEN ?1 = 'entregue' THEN 'pronto' ELSE ?1 END,
+		tx.Exec(`UPDATE item_areas SET status = CASE WHEN ?1 = 'entregue' THEN 'pronto' ELSE ?1 END,
 			ready_at = CASE WHEN ?1 IN ('pronto', 'entregue') THEN COALESCE(ready_at, CURRENT_TIMESTAMP) END WHERE item_id = ?`, status, itemID)
 	}
 	if status == "pronto" {
-		s.noticeReady(id, itemID, u.Name)
-		if s.settingInt("skip_delivery", 0) == 1 {
-			s.db.Exec(`UPDATE order_items SET status = 'entregue', delivered_at = CURRENT_TIMESTAMP WHERE id = ?`, itemID)
+		noticeReady(tx, id, itemID, u.Name)
+		if skipDelivery {
+			tx.Exec(`UPDATE order_items SET status = 'entregue', delivered_at = CURRENT_TIMESTAMP WHERE id = ?`, itemID)
 		}
+	}
+	if err := tx.Commit(); err != nil {
+		serverErr(w, err)
+		return
 	}
 	s.sendOrder(w, r, http.StatusOK, id)
 }

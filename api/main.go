@@ -16,7 +16,8 @@ import (
 )
 
 type Server struct {
-	db      *sql.DB
+	db      *sql.DB // conexão única: toda gravação passa por aqui
+	rdb     *sql.DB // só leitura, várias ao mesmo tempo
 	dbPath  string
 	secret  atomic.Pointer[[]byte] // trocado ao restaurar um backup (todo mundo entra de novo)
 	spool   *spooler
@@ -34,13 +35,14 @@ func main() {
 	addr := env("COMANDIX_ADDR", ":8080")
 
 	db := openDB(dbPath)
-	s := &Server{db: db, dbPath: dbPath, backups: filepath.Join(filepath.Dir(dbPath), "backups"), quit: make(chan struct{})}
+	s := &Server{db: db, rdb: openReader(dbPath), dbPath: dbPath, backups: filepath.Join(filepath.Dir(dbPath), "backups"), quit: make(chan struct{})}
 	secret := loadSecret(db)
 	s.secret.Store(&secret)
 	s.debug = newDebugLog(dbPath)
 	s.spool = newSpooler(s)
 	s.guard = newLoginGuard()
 	go s.autoBackup()
+	go s.dbMaintenance()
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/auth/login", s.login)
@@ -171,7 +173,8 @@ func main() {
 	if err := srv.Shutdown(ctx); err != nil {
 		srv.Close() // aparelhos presos em conexão aberta não seguram o desligamento
 	}
-	db.Close()
+	s.rdb.Close()
+	db.Close() // a última conexão a fechar limpa o WAL
 	log.Print("Comandix desligado")
 }
 

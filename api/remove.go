@@ -103,7 +103,7 @@ func (s *Server) ensureCategory(name string) {
 }
 
 func (s *Server) listCategories(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.db.Query(`SELECT c.id, c.name, c.position, (SELECT COUNT(*) FROM products p WHERE p.category = c.name AND p.deleted = 0)
+	rows, err := s.rdb.Query(`SELECT c.id, c.name, c.position, (SELECT COUNT(*) FROM products p WHERE p.category = c.name AND p.deleted = 0)
 		FROM categories c ORDER BY c.position, c.name`)
 	if err != nil {
 		serverErr(w, err)
