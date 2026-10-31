@@ -218,6 +218,24 @@ func (s *Server) closeOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
+	// A conta foi calculada antes da transação: se chegou item, transferência ou adiantamento
+	// nesse meio-tempo, receber agora deixaria parte dela sem pagar.
+	var nowSubtotal, nowAdvances, advanced int64
+	for _, l := range lines {
+		if l.advance > 0 {
+			advanced += l.original
+		}
+	}
+	err = tx.QueryRow(`SELECT COALESCE((SELECT SUM((quantity - canceled_qty) * unit_price_cents) FROM order_items WHERE order_id = ?1), 0),
+		COALESCE((SELECT SUM(amount_cents) FROM order_payments WHERE order_id = ?1 AND advance = 1 AND canceled_at IS NULL), 0)`, id).Scan(&nowSubtotal, &nowAdvances)
+	if err != nil {
+		serverErr(w, err)
+		return
+	}
+	if nowSubtotal != subtotal || nowAdvances != advanced {
+		writeErr(w, http.StatusConflict, "a conta mudou agora há pouco: confira o valor e receba de novo")
+		return
+	}
 	var names []string
 	for _, l := range lines {
 		var err error

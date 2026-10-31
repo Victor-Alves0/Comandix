@@ -232,6 +232,11 @@ func (s *Server) openOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := s.db.Exec(`INSERT INTO orders (table_number, waiter_id) VALUES (?, ?)`, n, userFrom(r).ID)
 	if err != nil {
+		// Outro garçom abriu a mesma mesa nesse instante: vale a comanda dele.
+		if s.db.QueryRow(`SELECT id FROM orders WHERE table_number = ? AND status = 'open'`, n).Scan(&existing) == nil {
+			s.sendOrder(w, r, http.StatusOK, existing)
+			return
+		}
 		serverErr(w, err)
 		return
 	}

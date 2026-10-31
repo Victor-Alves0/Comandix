@@ -75,9 +75,10 @@ export function ModuleHub() {
   const mod = user ? modulesFor(user).find((m) => m.key === key) : undefined;
   const [stats, setStats] = useState<Stats>({});
   const { area } = useProductionArea();
+  const allowed = !!mod; // modulesFor cria objetos novos a cada render: depender de "mod" buscaria sem parar
 
   useEffect(() => {
-    if (!user || !mod) return;
+    if (!user || !allowed) return;
     let alive = true;
     const run = () => load(key, user.role, area).then((s) => alive && setStats(s));
     run();
@@ -86,7 +87,7 @@ export function ModuleHub() {
       alive = false;
       clearInterval(t);
     };
-  }, [key, user, mod, area]);
+  }, [key, user, allowed, area]);
 
   if (!user) return null;
   if (!mod || mod.to) return <Navigate to="/" replace />;

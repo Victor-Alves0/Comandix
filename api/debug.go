@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -54,11 +55,18 @@ type debugLog struct {
 	events  chan debugEvent
 	timings chan clientTiming
 	dropped atomic.Int64
+	cacheMu sync.Mutex
+	cache   map[int]cachedSummary // por período
+}
+
+type cachedSummary struct {
+	body  map[string]any
+	until time.Time
 }
 
 func newDebugLog(dbPath string) *debugLog {
 	path := strings.TrimSuffix(dbPath, ".db") + "-debug.db"
-	d := &debugLog{path: path, started: time.Now(), events: make(chan debugEvent, debugQueue), timings: make(chan clientTiming, debugQueue)}
+	d := &debugLog{path: path, started: time.Now(), cache: map[int]cachedSummary{}, events: make(chan debugEvent, debugQueue), timings: make(chan clientTiming, debugQueue)}
 	db, err := sql.Open("sqlite", path+"?_pragma=journal_mode(WAL)&_pragma=synchronous(OFF)&_pragma=busy_timeout(5000)")
 	if err == nil {
 		_, err = db.Exec(`CREATE TABLE IF NOT EXISTS debug_events (
@@ -289,6 +297,8 @@ func fileSize(path string) int64 {
 	return total
 }
 
+// debugSummary guarda o resumo por 30 vezes o tempo que ele levou para sair: com muitos eventos
+// o cálculo custa segundos, e a tela de Debug aberta não pode pesar para quem está trabalhando.
 func (s *Server) debugSummary(w http.ResponseWriter, r *http.Request) {
 	if s.debug.db == nil {
 		writeErr(w, http.StatusServiceUnavailable, "o debug não conseguiu abrir o arquivo dele")
@@ -298,12 +308,28 @@ func (s *Server) debugSummary(w http.ResponseWriter, r *http.Request) {
 	if hours < 1 || hours > 24*30 {
 		hours = 24
 	}
+	s.debug.cacheMu.Lock()
+	defer s.debug.cacheMu.Unlock() // só um cálculo por vez
+	if c, ok := s.debug.cache[hours]; ok && time.Now().Before(c.until) {
+		writeJSON(w, http.StatusOK, c.body)
+		return
+	}
+	start := time.Now()
+	body, err := s.buildSummary(hours)
+	if err != nil {
+		serverErr(w, err)
+		return
+	}
+	s.debug.cache[hours] = cachedSummary{body: body, until: time.Now().Add(30 * time.Since(start))}
+	writeJSON(w, http.StatusOK, body)
+}
+
+func (s *Server) buildSummary(hours int) (map[string]any, error) {
 	since := time.Now().Add(-time.Duration(hours) * time.Hour).UnixMilli()
 	rows, err := s.debug.db.Query(`SELECT CASE WHEN method != '' THEN method || ' ' || name ELSE name END, kind, status, ms, client_ms, at
 		FROM debug_events WHERE at >= ? AND kind IN ('api', 'panic', 'print', 'action', 'page', 'load')`, since)
 	if err != nil {
-		serverErr(w, err)
-		return
+		return nil, err
 	}
 	defer rows.Close()
 	type bucket struct {
@@ -378,7 +404,7 @@ func (s *Server) debugSummary(w http.ResponseWriter, r *http.Request) {
 	s.debug.db.QueryRow(`SELECT COUNT(*) FROM debug_events WHERE at >= ? AND (status >= 500 OR kind IN ('panic', 'js', 'net'))`, since).Scan(&problems)
 	var listed int // o mesmo critério da aba Erros
 	s.debug.db.QueryRow(`SELECT COUNT(*) FROM debug_events WHERE at >= ? AND (status >= 400 OR kind IN ('panic', 'js', 'net'))`, since).Scan(&listed)
-	writeJSON(w, http.StatusOK, map[string]any{
+	return map[string]any{
 		"hours":     hours,
 		"endpoints": list,
 		"total": map[string]any{"count": total.Count, "refused": total.Refused, "failed": total.Failed, "slow": slow, "problems": problems, "listed": listed,
@@ -390,7 +416,7 @@ func (s *Server) debugSummary(w http.ResponseWriter, r *http.Request) {
 			"db_wait_count": stats.WaitCount, "db_wait_ms": stats.WaitDuration.Milliseconds(),
 			"stored": stored, "keep": debugKeep, "dropped": s.debug.dropped.Load(),
 		},
-	})
+	}, nil
 }
 
 func b2i(v bool) int {
@@ -455,6 +481,9 @@ func (s *Server) debugClear(w http.ResponseWriter, r *http.Request) {
 			serverErr(w, err)
 			return
 		}
+		s.debug.cacheMu.Lock()
+		clear(s.debug.cache)
+		s.debug.cacheMu.Unlock()
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
