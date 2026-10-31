@@ -143,12 +143,19 @@ export function Tables() {
   return (
     <div className="grid gap-x-10 gap-y-12 lg:grid-cols-[minmax(0,1fr)_22rem]">
       <div className="min-w-0">
-        <header className="entra mb-8">
-          <p className="label text-fg-faint">{showMoney ? "Mesas" : `${greeting()},`}</p>
-          <h1 className="display mt-2 text-[2.75rem] sm:text-6xl">
-            {showMoney ? "Salão" : user?.name.split(" ")[0]}
-            <span className="text-accent">.</span>
-          </h1>
+        <header className="entra mb-8 flex flex-wrap items-end justify-between gap-x-4 gap-y-4">
+          <div className="min-w-0">
+            <p className="label text-fg-faint">{showMoney ? "Mesas" : `${greeting()},`}</p>
+            <h1 className="display mt-2 truncate text-4xl sm:text-6xl">
+              {showMoney ? "Salão" : user?.name.split(" ")[0]}
+              <span className="text-accent">.</span>
+            </h1>
+          </div>
+          <div className="flex border border-line bg-surface-0/60">
+            <Stat label="Ocupadas" value={`${all.length}/${count}`} />
+            {showMoney ? <Stat label="Em aberto" value={money(total)} /> : <Stat label="Livres" value={`${count - all.length}`} />}
+            <Stat label="Prontos" value={`${ready}`} accent={ready > 0} />
+          </div>
         </header>
 
         {/* Atalho principal: digitar o número da mesa e ir. */}
@@ -184,12 +191,6 @@ export function Tables() {
         ) : (
           <div className="mb-8" />
         )}
-
-        <div className="entra mb-12 grid grid-cols-3 border border-line bg-surface-0/60" style={stagger(2)}>
-          <Stat label="Ocupadas" value={`${all.length}`} detail={`de ${count}`} />
-          {showMoney ? <Stat label="Em aberto" value={money(total)} detail="nas contas abertas" /> : <Stat label="Livres" value={`${count - all.length}`} detail="mesas" />}
-          <Stat label="Prontos" value={`${ready}`} detail="para servir" accent={ready > 0} />
-        </div>
 
         {/* No celular, as mesas em atendimento vêm antes do mapa: é o que o garçom mais consulta. */}
         <div className="mb-12 lg:hidden">
@@ -335,12 +336,11 @@ function OpenRow({ t, i, state, onMenu }: { t: OpenTable; i: number; state: Tabl
   );
 }
 
-function Stat({ label, value, detail, accent }: { label: string; value: string; detail?: string; accent?: boolean }) {
+function Stat({ label, value, accent }: { label: string; value: string; accent?: boolean }) {
   return (
-    <div className="border-r border-line p-4 last:border-r-0 sm:p-6">
-      <p className="label text-[0.58rem] text-fg-faint">{label}</p>
-      <p className={cx("mt-2 font-display text-xl font-light tabular-nums sm:text-4xl", accent ? "text-accent" : "text-fg")}>{value}</p>
-      {detail && <p className="mt-1 text-[0.7rem] text-fg-faint">{detail}</p>}
+    <div className="border-r border-line px-2 py-2 last:border-r-0 sm:px-4 sm:py-3">
+      <p className="label text-[0.5rem] whitespace-nowrap text-fg-faint sm:text-[0.56rem]">{label}</p>
+      <p className={cx("mt-1 font-display text-sm font-light whitespace-nowrap tabular-nums sm:text-xl", accent ? "text-accent" : "text-fg")}>{value}</p>
     </div>
   );
 }
