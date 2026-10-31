@@ -736,7 +736,7 @@ function ItemSheet({
             placeholder="Ou escreva o motivo"
             className="mt-3 h-11 w-full border-b border-line bg-transparent px-1 text-sm outline-none placeholder:text-fg-faint focus:border-accent"
           />
-          {(item.status === "pendente" || item.status === "preparando") && <p className="mt-4 text-xs text-fg-faint">A cozinha recebe o aviso impresso.</p>}
+          {(item.status === "pendente" || item.status === "preparando") && <p className="mt-4 text-xs text-fg-faint">A produção recebe o aviso impresso.</p>}
         </div>
       )}
     </Sheet>
@@ -1318,7 +1318,7 @@ function CancelTableSheet({ order, showMoney, onAdvances, onClose, onDone }: { o
         <>
           <p className="text-sm text-fg-muted">
             {units} {units === 1 ? "item será cancelado" : "itens serão cancelados"}
-            {showMoney && order.total_cents !== undefined && ` · ${money(order.total_cents)}`}. A cozinha recebe o aviso do que ainda não saiu.
+            {showMoney && order.total_cents !== undefined && ` · ${money(order.total_cents)}`}. A produção recebe o aviso do que ainda não saiu.
           </p>
           <p className="label mt-6 mb-3 text-fg-faint">Motivo</p>
           <div className="flex flex-wrap gap-1.5">
@@ -1887,7 +1887,7 @@ function NoteInput({ line, product, onChange }: { line: Line; product: Product; 
       <input
         value={line.notes}
         onChange={(e) => onChange(e.target.value)}
-        placeholder={product.kitchen ? "Observação para a cozinha" : "Observação"}
+        placeholder={product.kitchen ? "Observação para a produção" : "Observação"}
         aria-label={`Observação de ${product.name}`}
         className="h-9 w-full border-b border-line bg-transparent px-1 text-sm text-orange outline-none placeholder:text-fg-faint focus:border-orange"
       />

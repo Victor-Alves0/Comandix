@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"net/http"
 	"regexp"
 	"time"
@@ -20,6 +21,8 @@ type ActiveItem struct {
 	Kitchen         bool   `json:"kitchen"`
 	CreatedBy       string `json:"created_by"`
 	CreatedAt       string `json:"created_at"`
+	AreaID          int64  `json:"area_id"`
+	AreaName        string `json:"area_name"`
 	TransferredFrom int    `json:"transferred_from,omitempty"`
 }
 
@@ -27,7 +30,7 @@ type ActiveItem struct {
 // Com ?kitchen=1, só o que é preparado na cozinha (a tela da cozinha não mostra chopp e refrigerante).
 func (s *Server) listActiveItems(w http.ResponseWriter, r *http.Request) {
 	q := `
-		SELECT i.id, i.order_id, o.table_number, i.product_name, i.options, i.quantity - i.canceled_qty, i.notes, i.status, p.kitchen, e.name, i.created_at, i.transferred_from
+		SELECT i.id, i.order_id, o.table_number, i.product_name, i.options, i.quantity - i.canceled_qty, i.notes, i.status, p.kitchen, e.name, i.created_at, i.transferred_from, p.area_id, COALESCE((SELECT a.name FROM production_areas a WHERE a.id = p.area_id), '')
 		FROM order_items i
 		JOIN orders o ON o.id = i.order_id AND o.status = 'open'
 		JOIN products p ON p.id = i.product_id
@@ -35,6 +38,9 @@ func (s *Server) listActiveItems(w http.ResponseWriter, r *http.Request) {
 		WHERE i.status IN ('pendente', 'preparando', 'pronto') AND i.quantity > i.canceled_qty`
 	if r.URL.Query().Get("kitchen") == "1" {
 		q += ` AND p.kitchen = 1`
+		if u := userFrom(r); u.AreaID > 0 {
+			q += fmt.Sprintf(` AND p.area_id = %d`, u.AreaID) // quem é de uma área só vê a dela
+		}
 	}
 	rows, err := s.db.Query(q + ` ORDER BY i.created_at, i.id`)
 	if err != nil {
@@ -45,7 +51,7 @@ func (s *Server) listActiveItems(w http.ResponseWriter, r *http.Request) {
 	list := []ActiveItem{}
 	for rows.Next() {
 		var it ActiveItem
-		rows.Scan(&it.ID, &it.OrderID, &it.TableNumber, &it.ProductName, &it.Options, &it.Quantity, &it.Notes, &it.Status, &it.Kitchen, &it.CreatedBy, &it.CreatedAt, &it.TransferredFrom)
+		rows.Scan(&it.ID, &it.OrderID, &it.TableNumber, &it.ProductName, &it.Options, &it.Quantity, &it.Notes, &it.Status, &it.Kitchen, &it.CreatedBy, &it.CreatedAt, &it.TransferredFrom, &it.AreaID, &it.AreaName)
 		list = append(list, it)
 	}
 	writeJSON(w, http.StatusOK, list)

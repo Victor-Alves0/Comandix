@@ -178,6 +178,7 @@ func prepare(db *sql.DB) error {
 	}
 	upgrade(db)
 	seed(db)
+	ensureAreas(db)
 	return nil
 }
 

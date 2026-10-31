@@ -6,7 +6,7 @@ import (
 	"strconv"
 )
 
-// Avisos entre a cozinha e o salão: item recusado e chamado da cozinha (todos do salão veem) e item pronto (só o garçom da mesa).
+// Avisos entre a cozinha e o salão: item recusado (todos do salão veem), chamado (todos ou só o escolhido) e item pronto (só o garçom da mesa).
 // Os aparelhos perguntam de tempos em tempos o que chegou depois do último aviso que viram.
 
 const noticesSchema = `CREATE TABLE IF NOT EXISTS notices (
@@ -24,6 +24,7 @@ type Notice struct {
 	Kind        string `json:"kind"`
 	TableNumber int    `json:"table_number"`
 	Text        string `json:"text"`
+	Source      string `json:"source"` // área de produção que avisou
 	CreatedBy   string `json:"created_by"`
 	CreatedAt   string `json:"created_at"`
 }
@@ -36,8 +37,8 @@ func (s *Server) listNotices(w http.ResponseWriter, r *http.Request) {
 	out := []Notice{}
 	after, err := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
 	if err == nil && u.Role != "cozinha" {
-		rows, err := s.db.Query(`SELECT id, kind, table_number, text, created_by, created_at FROM notices
-			WHERE id > ? AND created_at >= datetime('now', '-12 hours') AND (kind <> 'pronto' OR waiter_id = ?) ORDER BY id LIMIT 50`, after, u.ID)
+		rows, err := s.db.Query(`SELECT id, kind, table_number, text, source, created_by, created_at FROM notices
+			WHERE id > ? AND created_at >= datetime('now', '-12 hours') AND (kind = 'recusado' OR (kind = 'chamado' AND waiter_id IS NULL) OR waiter_id = ?) ORDER BY id LIMIT 50`, after, u.ID)
 		if err != nil {
 			serverErr(w, err)
 			return
@@ -45,14 +46,14 @@ func (s *Server) listNotices(w http.ResponseWriter, r *http.Request) {
 		defer rows.Close()
 		for rows.Next() {
 			var n Notice
-			rows.Scan(&n.ID, &n.Kind, &n.TableNumber, &n.Text, &n.CreatedBy, &n.CreatedAt)
+			rows.Scan(&n.ID, &n.Kind, &n.TableNumber, &n.Text, &n.Source, &n.CreatedBy, &n.CreatedAt)
 			out = append(out, n)
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"last": last, "notices": out})
 }
 
-// refuseItem: a cozinha não tem como fazer o item (acabou, por exemplo). Sai da comanda com o motivo e o salão é avisado.
+// refuseItem: a produção não tem como fazer o item (acabou, por exemplo). Sai da comanda com o motivo e o salão é avisado.
 func (s *Server) refuseItem(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r, "id")
 	if !ok {
@@ -75,18 +76,23 @@ func (s *Server) refuseItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var qty, canceled, table int
-	var status, name, options string
+	var status, name, options, source string
 	var waiter int64
-	err := s.db.QueryRow(`SELECT i.quantity, i.canceled_qty, i.status, i.product_name, i.options, o.table_number, o.waiter_id
+	err := s.db.QueryRow(`SELECT i.quantity, i.canceled_qty, i.status, i.product_name, i.options, o.table_number, o.waiter_id,
+		COALESCE((SELECT a.name FROM products p JOIN production_areas a ON a.id = p.area_id WHERE p.id = i.product_id), '')
 		FROM order_items i JOIN orders o ON o.id = i.order_id WHERE i.id = ? AND i.order_id = ?`, itemID, id).
-		Scan(&qty, &canceled, &status, &name, &options, &table, &waiter)
+		Scan(&qty, &canceled, &status, &name, &options, &table, &waiter, &source)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, "item não encontrado")
 		return
 	}
+	if !s.itemInMyArea(userFrom(r), itemID) {
+		writeErr(w, http.StatusForbidden, "esse item é de outra área de produção")
+		return
+	}
 	left := qty - canceled
 	if status != "pendente" && status != "preparando" {
-		writeErr(w, http.StatusConflict, "esse item já saiu da cozinha")
+		writeErr(w, http.StatusConflict, "esse item já saiu da produção")
 		return
 	}
 	if in.Quantity < 1 || in.Quantity > left {
@@ -98,7 +104,7 @@ func (s *Server) refuseItem(w http.ResponseWriter, r *http.Request) {
 		newStatus = "cancelado"
 	}
 	u := userFrom(r)
-	note := "Recusado pela cozinha: " + reason
+	note := "Recusado na produção: " + reason
 	tx, err := s.db.Begin()
 	if err != nil {
 		serverErr(w, err)
@@ -112,7 +118,7 @@ func (s *Server) refuseItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	text := fmt.Sprintf("%d× %s recusado: %s", in.Quantity, itemLabel(name, options), reason)
-	if _, err := tx.Exec(`INSERT INTO notices (kind, table_number, waiter_id, text, created_by) VALUES ('recusado', ?, ?, ?, ?)`, table, waiter, text, u.Name); err != nil {
+	if _, err := tx.Exec(`INSERT INTO notices (kind, table_number, waiter_id, text, source, created_by) VALUES ('recusado', ?, ?, ?, ?, ?)`, table, waiter, text, source, u.Name); err != nil {
 		serverErr(w, err)
 		return
 	}
@@ -124,11 +130,13 @@ func (s *Server) refuseItem(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// callWaiter: a cozinha chama um garçom, com ou sem mesa.
+// callWaiter: a produção chama o salão inteiro ou uma pessoa, com ou sem mesa. O aviso diz de qual área veio.
 func (s *Server) callWaiter(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		TableNumber int    `json:"table_number"`
 		Text        string `json:"text"`
+		WaiterID    int64  `json:"waiter_id"` // 0 é todos
+		AreaID      int64  `json:"area_id"`
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -137,11 +145,30 @@ func (s *Server) callWaiter(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "mesa inválida")
 		return
 	}
-	text := cleanText(in.Text, maxShort)
-	if text == "" {
-		text = "A cozinha está chamando"
+	var target any
+	if in.WaiterID != 0 {
+		var n int
+		s.db.QueryRow(`SELECT COUNT(*) FROM employees WHERE id = ? AND active = 1 AND deleted = 0 AND role <> 'cozinha'`, in.WaiterID).Scan(&n)
+		if n == 0 {
+			writeErr(w, http.StatusBadRequest, "essa pessoa não está disponível")
+			return
+		}
+		target = in.WaiterID
 	}
-	if _, err := s.db.Exec(`INSERT INTO notices (kind, table_number, text, created_by) VALUES ('chamado', ?, ?, ?)`, in.TableNumber, text, userFrom(r).Name); err != nil {
+	u := userFrom(r)
+	if u.AreaID > 0 {
+		in.AreaID = u.AreaID
+	} else if in.AreaID == 0 {
+		in.AreaID = s.firstArea()
+	}
+	var source string
+	s.db.QueryRow(`SELECT name FROM production_areas WHERE id = ?`, in.AreaID).Scan(&source)
+	if source == "" {
+		writeErr(w, http.StatusBadRequest, "área de produção inválida")
+		return
+	}
+	if _, err := s.db.Exec(`INSERT INTO notices (kind, table_number, waiter_id, text, source, created_by) VALUES ('chamado', ?, ?, ?, ?, ?)`,
+		in.TableNumber, target, cleanText(in.Text, maxShort), source, u.Name); err != nil {
 		serverErr(w, err)
 		return
 	}
@@ -172,9 +199,11 @@ type KitchenRecord struct {
 	CanceledBy   *string `json:"canceled_by"`
 	CanceledAt   *string `json:"canceled_at"`
 	CancelReason string  `json:"cancel_reason"`
+	AreaID       int64   `json:"area_id"`
+	AreaName     string  `json:"area_name"`
 }
 
-// kitchenHistory: tudo o que passou pela cozinha no período, sem valores (a cozinha não vê dinheiro).
+// kitchenHistory: tudo o que passou pela produção no período, sem valores (a produção não vê dinheiro).
 func (s *Server) kitchenHistory(w http.ResponseWriter, r *http.Request) {
 	from, to, ok := period(r)
 	if !ok {
@@ -183,12 +212,13 @@ func (s *Server) kitchenHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := s.db.Query(`
 		SELECT i.id, o.table_number, i.product_name, i.options, i.quantity, i.canceled_qty, i.notes, i.status, e.name,
-		       i.created_at, i.ready_at, i.delivered_at, c.name, i.canceled_at, i.cancel_reason
+		       i.created_at, i.ready_at, i.delivered_at, c.name, i.canceled_at, i.cancel_reason, p.area_id, COALESCE((SELECT a.name FROM production_areas a WHERE a.id = p.area_id), '')
 		FROM order_items i JOIN orders o ON o.id = i.order_id JOIN products p ON p.id = i.product_id AND p.kitchen = 1
 		JOIN employees e ON e.id = i.created_by LEFT JOIN employees c ON c.id = i.canceled_by
 		WHERE (i.status IN ('pronto', 'entregue') OR i.canceled_qty > 0)
 		  AND i.created_at >= datetime(?, 'utc') AND i.created_at < datetime(?, '+1 day', 'utc')
-		ORDER BY i.id DESC LIMIT 2000`, from, to)
+		  AND (?3 = 0 OR p.area_id = ?3)
+		ORDER BY i.id DESC LIMIT 2000`, from, to, userFrom(r).AreaID)
 	if err != nil {
 		serverErr(w, err)
 		return
@@ -198,7 +228,7 @@ func (s *Server) kitchenHistory(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var k KitchenRecord
 		rows.Scan(&k.ID, &k.TableNumber, &k.ProductName, &k.Options, &k.Quantity, &k.CanceledQty, &k.Notes, &k.Status, &k.CreatedBy,
-			&k.CreatedAt, &k.ReadyAt, &k.DeliveredAt, &k.CanceledBy, &k.CanceledAt, &k.CancelReason)
+			&k.CreatedAt, &k.ReadyAt, &k.DeliveredAt, &k.CanceledBy, &k.CanceledAt, &k.CancelReason, &k.AreaID, &k.AreaName)
 		list = append(list, k)
 	}
 	writeJSON(w, http.StatusOK, list)

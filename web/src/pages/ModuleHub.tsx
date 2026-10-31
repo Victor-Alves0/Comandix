@@ -2,6 +2,7 @@ import { ArrowUpRight } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, Navigate, useParams } from "react-router";
 import { modulesFor } from "../components/AppLayout";
+import { AreaSelector, useProductionArea } from "../components/Areas";
 import { PageHeader, cx, stagger } from "../components/ui";
 import { api, isFinancial, money, since, type ActiveItem, type Dashboard, type Employee, type Floor, type PaymentMethod, type Printer, type Product, type Role, type Settings } from "../lib/api";
 import { useAuth } from "../lib/auth";
@@ -11,14 +12,14 @@ type Stats = Record<string, { text: string; alert?: boolean }>;
 const n = (v: number, one: string, many: string) => `${v} ${v === 1 ? one : many}`;
 
 /** Número ao vivo de cada card: o que interessa saber antes de entrar na tela. */
-async function load(key: string, role: Role): Promise<Stats> {
+async function load(key: string, role: Role, area = 0): Promise<Stats> {
   const safe = <T,>(p: Promise<T>) => p.catch(() => null);
   const out: Stats = {};
   if (key === "mesas") {
     const [floor, items, cash] = await Promise.all([
       safe(api<Floor>("/tables")),
       safe(api<ActiveItem[]>("/items")),
-      isFinancial({ id: 0, name: "", role, perms: [] }) ? safe(api<{ open: { session: { id: number } } | null }>("/cash")) : null,
+      isFinancial({ id: 0, name: "", role, perms: [], area_id: 0, area_name: "" }) ? safe(api<{ open: { session: { id: number } } | null }>("/cash")) : null,
     ]);
     if (floor) {
       const bill = floor.open.filter((t) => t.bill_requested_at).length;
@@ -64,7 +65,7 @@ async function load(key: string, role: Role): Promise<Stats> {
   if (key === "cozinha") {
     const items = await safe(api<ActiveItem[]>("/items?kitchen=1"));
     if (items) {
-      const count = (s: string) => items.filter((i) => i.status === s).length;
+      const count = (s: string) => items.filter((i) => i.status === s && (!area || i.area_id === area)).length;
       out["/cozinha/pedidos"] = { text: `${n(count("pendente"), "pendente", "pendentes")}` };
       out["/cozinha/ordem"] = { text: `${count("preparando")} no fogo` };
       out["/cozinha/entrega"] = { text: `${n(count("pronto"), "pronto", "prontos")} para sair`, alert: count("pronto") > 0 };
@@ -79,18 +80,19 @@ export function ModuleHub() {
   const { user } = useAuth();
   const mod = user ? modulesFor(user.role).find((m) => m.key === key) : undefined;
   const [stats, setStats] = useState<Stats>({});
+  const { area } = useProductionArea();
 
   useEffect(() => {
     if (!user || !mod) return;
     let alive = true;
-    const run = () => load(key, user.role).then((s) => alive && setStats(s));
+    const run = () => load(key, user.role, area).then((s) => alive && setStats(s));
     run();
     const t = setInterval(run, 15000);
     return () => {
       alive = false;
       clearInterval(t);
     };
-  }, [key, user, mod]);
+  }, [key, user, mod, area]);
 
   if (!user) return null;
   if (!mod || mod.to) return <Navigate to="/" replace />;
@@ -98,7 +100,7 @@ export function ModuleHub() {
 
   return (
     <>
-      <PageHeader kicker="Módulo" title={mod.title}>
+      <PageHeader kicker="Módulo" title={mod.title} action={key === "cozinha" ? <AreaSelector /> : undefined}>
         <p className="mt-6 max-w-xl text-sm text-fg-muted">{mod.desc}.</p>
       </PageHeader>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">

@@ -50,7 +50,7 @@ export function Orders() {
           onChange={setView}
           options={[
             { value: "prontos", label: "Prontos p/ servir", count: counts("prontos") },
-            { value: "cozinha", label: "Na cozinha", count: counts("cozinha") },
+            { value: "cozinha", label: "Na produção", count: counts("cozinha") },
             { value: "bar", label: "Do bar", count: counts("bar") },
             { value: "todos", label: "Todos", count: items.length },
           ]}
@@ -59,7 +59,7 @@ export function Orders() {
 
       {shown.length === 0 ? (
         <Empty icon={<ClipboardList size={28} strokeWidth={1.2} />} title="Nada por aqui">
-          {view === "prontos" ? "Quando a cozinha marcar um prato como pronto, ele aparece aqui." : "Nenhum item nesta etapa."}
+          {view === "prontos" ? "Quando a produção marcar um prato como pronto, ele aparece aqui." : "Nenhum item nesta etapa."}
         </Empty>
       ) : (
         <ul className="border-t border-line">
@@ -77,7 +77,7 @@ export function Orders() {
                 {it.notes && <p className="mt-0.5 border-l border-orange pl-2 text-sm text-orange">{it.notes}</p>}
                 <div className="mt-1.5 flex flex-wrap items-center gap-2">
                   <Tag tone={STATUS[it.status].tone}>{STATUS[it.status].label}</Tag>
-                  {!it.kitchen && <Tag>Bar</Tag>}
+                  <Tag>{it.kitchen ? it.area_name || "Produção" : "Bar"}</Tag>
                   <span className="text-xs text-fg-faint">
                     {it.created_by.split(" ")[0]} · {since(it.created_at)}
                   </span>

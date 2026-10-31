@@ -5,6 +5,7 @@ import { api, clock, pad, type ActiveItem, type Notice } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { playSound, setSoundOn, soundLocked, soundOn, subscribeSound } from "../lib/sounds";
 import { usePolling } from "../lib/usePolling";
+import { useProductionArea } from "./Areas";
 import { cx, useToast } from "./ui";
 
 type Saved = { last: number | null; pending: Notice[] };
@@ -28,7 +29,7 @@ export function SoundToggle() {
   );
 }
 
-/** Avisos do salão e som dos pedidos novos na cozinha, em qualquer tela. */
+/** Avisos do salão e som dos pedidos novos na produção, em qualquer tela. */
 export function Notices() {
   const { user } = useAuth();
   const path = useLocation().pathname;
@@ -42,15 +43,16 @@ export function Notices() {
   );
 }
 
-/** Toca quando aparece pedido novo na cozinha. A primeira leitura só anota o que já estava lá. */
+/** Toca quando aparece pedido novo na produção. A primeira leitura só anota o que já estava lá. */
 function KitchenBell() {
   const toast = useToast();
+  const { area } = useProductionArea();
   const seen = useRef<Set<number> | null>(null);
   const locked = useSyncExternalStore(subscribeSound, soundLocked);
   const { data } = usePolling(() => api<ActiveItem[]>("/items?kitchen=1"), 5000);
   useEffect(() => {
     if (!data) return;
-    const pending = data.filter((i) => i.status === "pendente");
+    const pending = data.filter((i) => i.status === "pendente" && (!area || i.area_id === area));
     // Item transferido pode virar uma linha nova, mas não é pedido novo.
     const fresh = seen.current ? pending.filter((i) => !seen.current!.has(i.id) && !i.transferred_from) : [];
     seen.current = new Set(pending.map((i) => i.id));
@@ -59,12 +61,12 @@ function KitchenBell() {
       const tables = [...new Set(fresh.map((i) => pad(i.table_number)))].join(", ");
       toast(`Pedido novo · mesa ${tables}`);
     }
-  }, [data, toast]);
+  }, [data, area, toast]);
   if (!locked) return null;
   return <p className="border-b border-line bg-warning/10 px-5 py-2.5 text-center text-sm text-warning sm:px-8 lg:px-10">Toque na tela para ativar o som dos pedidos.</p>;
 }
 
-/** Recusado e chamado da cozinha ficam na tela até alguém marcar como visto; pronto é só um toque e um aviso rápido. */
+/** Recusado e chamado da produção ficam na tela até alguém marcar como visto; pronto é só um toque e um aviso rápido. */
 function HallNotices({ userId }: { userId: number }) {
   const toast = useToast();
   const key = `comandix.avisos.${userId}`;
@@ -99,11 +101,18 @@ function HallNotices({ userId }: { userId: number }) {
         <div key={n.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 bg-accent/12 px-5 py-2.5 text-sm sm:px-8 lg:px-10">
           {n.kind === "chamado" ? <BellRing size={16} className="shrink-0 text-accent" style={{ animation: "pulso 2s infinite" }} /> : <Ban size={16} className="shrink-0 text-accent" style={{ animation: "pulso 2s infinite" }} />}
           <p className="min-w-0 flex-1">
-            <strong className="font-medium">{n.kind === "chamado" ? "Cozinha chamando" : `Mesa ${pad(n.table_number)}`}</strong>
-            {n.kind === "chamado" && n.table_number > 0 && ` · mesa ${pad(n.table_number)}`} · <span className="text-accent">{n.text}</span>
+            <strong className="font-medium">{n.kind === "chamado" ? `${n.source || "Produção"} chamando` : `Mesa ${pad(n.table_number)}`}</strong>
+            {n.kind === "chamado" && n.table_number > 0 && ` · mesa ${pad(n.table_number)}`}
+            {n.text && (
+              <>
+                {" "}
+                · <span className="text-accent">{n.text}</span>
+              </>
+            )}
             <span className="text-fg-muted">
               {" "}
-              · {n.created_by.split(" ")[0]}, {clock(n.created_at)}
+              · {n.kind === "recusado" && n.source ? `${n.source}, ` : ""}
+              {n.created_by.split(" ")[0]}, {clock(n.created_at)}
             </span>
           </p>
           {n.table_number > 0 && (

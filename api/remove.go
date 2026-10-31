@@ -225,7 +225,7 @@ func (s *Server) orderCategories(w http.ResponseWriter, r *http.Request) {
 }
 
 // applyCategory muda de uma vez todos os produtos da categoria (só o que vier preenchido):
-// ativar/desativar no cardápio, cozinha ou bar e em quais impressoras saem.
+// ativar/desativar no cardápio, área de produção ou bar e em quais impressoras saem.
 func (s *Server) applyCategory(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r, "id")
 	if !ok {
@@ -233,7 +233,7 @@ func (s *Server) applyCategory(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		Active     *bool    `json:"active"`
-		Kitchen    *bool    `json:"kitchen"`
+		AreaID     *int64   `json:"area_id"` // 0 sai direto do bar
 		PrinterIDs *[]int64 `json:"printer_ids"`
 	}
 	if !readJSON(w, r, &in) {
@@ -254,8 +254,15 @@ func (s *Server) applyCategory(w http.ResponseWriter, r *http.Request) {
 	if in.Active != nil {
 		tx.Exec(`UPDATE products SET active = ? WHERE category = ? AND deleted = 0`, *in.Active, name)
 	}
-	if in.Kitchen != nil {
-		tx.Exec(`UPDATE products SET kitchen = ? WHERE category = ? AND deleted = 0`, *in.Kitchen, name)
+	if in.AreaID != nil {
+		if *in.AreaID != 0 {
+			var n int
+			if tx.QueryRow(`SELECT COUNT(*) FROM production_areas WHERE id = ?`, *in.AreaID).Scan(&n); n == 0 {
+				writeErr(w, http.StatusBadRequest, "área de produção inválida")
+				return
+			}
+		}
+		tx.Exec(`UPDATE products SET kitchen = ?, area_id = ? WHERE category = ? AND deleted = 0`, *in.AreaID != 0, *in.AreaID, name)
 	}
 	if in.PrinterIDs != nil {
 		tx.Exec(`DELETE FROM product_printers WHERE product_id IN (`+mine+`)`, name)

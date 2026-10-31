@@ -61,7 +61,7 @@ export const MODULES: Module[] = [
     desc: "Cadastros e configurações",
     items: [
       { to: "/gestao/produtos", label: "Produtos", icon: Package, roles: ["admin"], desc: "Cardápio, preços, categorias e onde cada item imprime" },
-      { to: "/gestao/funcionarios", label: "Funcionários", icon: UsersRound, roles: ["admin"], desc: "Garçons, caixa e cozinha, com login e função" },
+      { to: "/gestao/funcionarios", label: "Funcionários", icon: UsersRound, roles: ["admin"], desc: "Garçons, caixa e produção, com login e função" },
       { to: "/gestao/impressoras", label: "Impressoras", icon: Printer, roles: ["admin"], desc: "Impressoras de rede e a fila de impressão" },
       { to: "/gestao/pagamentos", label: "Pagamentos", icon: CreditCard, roles: ["admin"], desc: "Formas de pagamento aceitas no caixa" },
       { to: "/gestao/geral", label: "Geral", icon: Settings2, roles: ["admin"], desc: "Mesas, conta, caixa, comprovantes, impressoras e debug" },
@@ -83,7 +83,7 @@ export const MODULES: Module[] = [
   },
   {
     key: "cozinha",
-    title: "Cozinha",
+    title: "Produção",
     icon: ChefHat,
     desc: "Fila de produção e entrega",
     items: [
@@ -105,7 +105,7 @@ export const modulesFor = (role: Role) =>
 const moduleOf = (mods: Module[], path: string) =>
   mods.find((m) => (m.to ? path === m.to : path === hubPath(m) || m.items.some((i) => path.startsWith(i.to)) || (m.key === "mesas" && path.startsWith("/mesa/"))));
 
-/** Primeira tela de cada função: a cozinha cai direto na fila de pedidos. */
+/** Primeira tela de cada função: a produção cai direto na fila de pedidos. */
 export const homeFor = (u: User) => (u.role === "cozinha" ? "/cozinha/pedidos" : u.role === "garcom" ? "/mesas" : "/");
 
 export function Logo({ className }: { className?: string }) {
@@ -251,7 +251,7 @@ export function AppLayout() {
             <SoundToggle />
             <div className="text-right leading-tight">
               <p className="text-sm">{user.name.split(" ")[0]}</p>
-              <p className="label mt-0.5 text-[0.55rem] text-accent">{ROLE_LABEL[user.role]}</p>
+              <p className="label mt-0.5 text-[0.55rem] text-accent">{user.area_name || ROLE_LABEL[user.role]}</p>
             </div>
             <span className="grid size-9 place-items-center rounded-full border border-line-strong font-display text-xs font-medium">{initials(user.name)}</span>
           </div>
@@ -293,7 +293,7 @@ export function AppLayout() {
             <span className="grid size-12 place-items-center rounded-full border border-line-strong font-display text-sm">{initials(user.name)}</span>
             <div>
               <p className="font-display text-lg">{user.name}</p>
-              <p className="label text-[0.58rem] text-accent">{ROLE_LABEL[user.role]}</p>
+              <p className="label text-[0.58rem] text-accent">{user.area_name || ROLE_LABEL[user.role]}</p>
             </div>
           </div>
           <div className="border-b border-line py-3">

@@ -2,7 +2,8 @@ import { measure, startTelemetry } from "./telemetry";
 
 export type Role = "admin" | "garcom" | "cozinha" | "caixa";
 
-export type User = { id: number; name: string; role: Role; perms: Perm[] };
+export type User = { id: number; name: string; role: Role; perms: Perm[]; area_id: number; area_name: string };
+export type Area = { id: number; name: string; products: number; employees: number };
 
 // Permissões de mesa (gerente e caixa têm todas; cada garçom tem as suas).
 export type Perm = "lancar" | "transferir" | "cancelar" | "reimprimir" | "conta" | "ver_total";
@@ -10,7 +11,7 @@ export const PERMS: { key: Perm; label: string; hint: string }[] = [
   { key: "lancar", label: "Lançar itens", hint: "Fazer pedidos na mesa" },
   { key: "transferir", label: "Transferir itens", hint: "Passar itens ou a mesa inteira para outra" },
   { key: "cancelar", label: "Cancelar itens", hint: "Tirar itens da conta, com motivo" },
-  { key: "reimprimir", label: "Reimprimir itens", hint: "Mandar de novo para a cozinha ou o bar" },
+  { key: "reimprimir", label: "Reimprimir itens", hint: "Mandar de novo para a produção ou o bar" },
   { key: "conta", label: "Tirar a conta", hint: "Imprimir a conta para o cliente conferir" },
   { key: "ver_total", label: "Ver o valor da conta", hint: "Mostrar o total da mesa no celular" },
 ];
@@ -25,6 +26,8 @@ export type Product = {
   category: string;
   price_cents: number;
   kitchen: boolean;
+  area_id: number; // área de produção; 0 sai do bar
+  area_name: string;
   active: boolean;
   printer_ids: number[];
   groups: OptionGroup[]; // complementos (ex.: Sabor)
@@ -128,9 +131,11 @@ export type Transfer = {
   created_at: string;
 };
 
-export type Notice = { id: number; kind: "recusado" | "pronto" | "chamado"; table_number: number; text: string; created_by: string; created_at: string };
+export type Notice = { id: number; kind: "recusado" | "pronto" | "chamado"; table_number: number; text: string; source: string; created_by: string; created_at: string };
 
 export type KitchenRecord = {
+  area_id: number;
+  area_name: string;
   id: number;
   table_number: number;
   product_name: string;
@@ -149,6 +154,8 @@ export type KitchenRecord = {
 };
 
 export type ActiveItem = {
+  area_id: number;
+  area_name: string;
   transferred_from?: number;
   id: number;
   order_id: number;
@@ -275,13 +282,13 @@ export type PrintJob = {
   created_at: string;
 };
 
-/** Gerente e caixa lidam com dinheiro; garçom e cozinha não veem valores. */
+/** Gerente e caixa lidam com dinheiro; garçom e produção não veem valores. */
 export const isFinancial = (u: User | null) => u?.role === "admin" || u?.role === "caixa";
 
 export const ROLE_LABEL: Record<Role, string> = {
   admin: "Gerente",
   garcom: "Garçom",
-  cozinha: "Cozinha",
+  cozinha: "Produção",
   caixa: "Caixa",
 };
 

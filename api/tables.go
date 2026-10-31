@@ -423,6 +423,10 @@ func (s *Server) updateItemStatus(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "status inválido")
 		return
 	}
+	if !s.itemInMyArea(userFrom(r), itemID) {
+		writeErr(w, http.StatusForbidden, "esse item é de outra área de produção")
+		return
+	}
 	res, err := s.db.Exec(`
 		UPDATE order_items SET status = ?1,
 		       ready_at = CASE WHEN ?1 = 'pronto' THEN CURRENT_TIMESTAMP WHEN ?1 IN ('pendente', 'preparando') THEN NULL ELSE ready_at END,

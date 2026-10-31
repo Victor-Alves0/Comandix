@@ -1,5 +1,6 @@
 import { Ban, History, Search } from "lucide-react";
 import { useState } from "react";
+import { AreaSelector, useProductionArea } from "../components/Areas";
 import { PRESETS, PeriodPicker, rangeQuery, type Range } from "../components/Period";
 import { Alert, Empty, Loading, PageHeader, Tabs, Tag, cx } from "../components/ui";
 import { api, clock, normalize, pad, parseDate, type KitchenRecord } from "../lib/api";
@@ -8,7 +9,7 @@ import { usePolling } from "../lib/usePolling";
 const minutes = (from: string, to?: string | null) => (to ? Math.max(0, Math.round((parseDate(to).getTime() - parseDate(from).getTime()) / 60000)) : null);
 const day = (s: string) => parseDate(s).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
 
-/** Tudo o que passou pela cozinha: o que saiu, com o tempo de preparo, e o que foi recusado ou cancelado. */
+/** Tudo o que passou pela produção: o que saiu, com o tempo de preparo, e o que foi recusado ou cancelado. */
 export function KitchenHistory() {
   const [range, setRange] = useState<Range>(PRESETS[0].range());
   const [tab, setTab] = useState<"saiu" | "recusado">("saiu");
@@ -19,8 +20,10 @@ export function KitchenHistory() {
     setTimeout(refresh);
   };
 
-  const out = data?.filter((i) => i.quantity > i.canceled_qty && (i.status === "pronto" || i.status === "entregue")) ?? [];
-  const off = data?.filter((i) => i.canceled_qty > 0) ?? [];
+  const { area } = useProductionArea();
+  const mine = data?.filter((i) => !area || i.area_id === area);
+  const out = mine?.filter((i) => i.quantity > i.canceled_qty && (i.status === "pronto" || i.status === "entregue")) ?? [];
+  const off = mine?.filter((i) => i.canceled_qty > 0) ?? [];
   const units = out.reduce((s, i) => s + i.quantity - i.canceled_qty, 0);
   const times = out.flatMap((i) => minutes(i.created_at, i.ready_at) ?? []);
   const average = times.length ? Math.round(times.reduce((a, b) => a + b, 0) / times.length) : null;
@@ -28,7 +31,7 @@ export function KitchenHistory() {
 
   return (
     <>
-      <PageHeader kicker="Cozinha" title="Histórico">
+      <PageHeader kicker="Produção" title="Histórico" action={<AreaSelector />}>
         <div className="mt-8">
           <PeriodPicker value={range} onChange={pick} />
         </div>
@@ -83,7 +86,7 @@ function Tile({ label, value }: { label: string; value: string }) {
 
 function Row({ item: i, canceled }: { item: KitchenRecord; canceled: boolean }) {
   const prep = minutes(i.created_at, i.ready_at);
-  const refused = i.cancel_reason.includes("Recusado pela cozinha");
+  const refused = /Recusado (pela cozinha|na produção)/.test(i.cancel_reason);
   return (
     <li className="grid grid-cols-[3.5rem_minmax(0,1fr)_auto] items-start gap-x-4 gap-y-1 py-3.5">
       <div>
@@ -99,6 +102,7 @@ function Row({ item: i, canceled }: { item: KitchenRecord; canceled: boolean }) 
         {i.notes && <p className="mt-1 border-l border-orange pl-2 text-sm text-orange">{i.notes}</p>}
         {canceled && i.cancel_reason && <p className="mt-1 text-sm text-accent">{i.cancel_reason}</p>}
         <p className="mt-1 text-xs text-fg-faint">
+          {i.area_name && `${i.area_name} · `}
           {i.created_by.split(" ")[0]} · {day(i.created_at)} {clock(i.created_at)}
           {!canceled && i.ready_at && ` · pronto ${clock(i.ready_at)}`}
           {!canceled && i.delivered_at && ` · entregue ${clock(i.delivered_at)}`}

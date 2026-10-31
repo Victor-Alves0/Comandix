@@ -18,10 +18,12 @@ import (
 const tokenTTL = 12 * time.Hour // um turno
 
 type User struct {
-	ID    int64    `json:"id"`
-	Name  string   `json:"name"`
-	Role  string   `json:"role"`
-	Perms []string `json:"perms"` // o que pode fazer na mesa; gerente e caixa podem tudo
+	ID       int64    `json:"id"`
+	Name     string   `json:"name"`
+	Role     string   `json:"role"`
+	Perms    []string `json:"perms"`   // o que pode fazer na mesa; gerente e caixa podem tudo
+	AreaID   int64    `json:"area_id"` // área de produção onde trabalha; 0 é todas
+	AreaName string   `json:"area_name"`
 }
 
 // Permissões de mesa. Gerente e caixa têm todas; cada garçom tem as suas (Gestão → Funcionários).
@@ -118,8 +120,8 @@ func (s *Server) auth(next http.HandlerFunc, roles ...string) http.HandlerFunc {
 		}
 		var u User
 		var perms string
-		err := s.db.QueryRow(`SELECT id, name, role, perms FROM employees WHERE id = ? AND active = 1 AND deleted = 0 AND session_gen = ?`, id, gen).
-			Scan(&u.ID, &u.Name, &u.Role, &perms)
+		err := s.db.QueryRow(`SELECT id, name, role, perms, area_id, COALESCE((SELECT a.name FROM production_areas a WHERE a.id = employees.area_id), '') FROM employees WHERE id = ? AND active = 1 AND deleted = 0 AND session_gen = ?`, id, gen).
+			Scan(&u.ID, &u.Name, &u.Role, &perms, &u.AreaID, &u.AreaName)
 		if err != nil {
 			writeErr(w, http.StatusUnauthorized, "sessão encerrada, entre novamente")
 			return
@@ -153,8 +155,8 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	var u User
 	var hash, perms string
 	var gen int64
-	err := s.db.QueryRow(`SELECT id, name, role, password_hash, perms, session_gen FROM employees WHERE username = ? AND active = 1 AND deleted = 0`,
-		username).Scan(&u.ID, &u.Name, &u.Role, &hash, &perms, &gen)
+	err := s.db.QueryRow(`SELECT id, name, role, password_hash, perms, session_gen, area_id, COALESCE((SELECT a.name FROM production_areas a WHERE a.id = employees.area_id), '') FROM employees WHERE username = ? AND active = 1 AND deleted = 0`,
+		username).Scan(&u.ID, &u.Name, &u.Role, &hash, &perms, &gen, &u.AreaID, &u.AreaName)
 	if err != nil {
 		hash = string(dummyHash)
 	}

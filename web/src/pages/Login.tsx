@@ -5,7 +5,7 @@ import { Logo } from "../components/AppLayout";
 import { Alert, Button, Field, Input } from "../components/ui";
 import { useAuth } from "../lib/auth";
 
-const BAND = ["Mesa", "Pedido", "Cozinha", "Caixa", "Autoatendimento"];
+const BAND = ["Mesa", "Pedido", "Produção", "Caixa", "Autoatendimento"];
 
 export function Login() {
   const { user, login } = useAuth();
@@ -54,7 +54,7 @@ export function Login() {
             <span className="text-accent">.</span>
           </h1>
           <p className="entra mt-8 max-w-md text-sm leading-relaxed font-light text-fg-muted uppercase" style={{ "--i": 5 } as React.CSSProperties}>
-            Salão, cozinha e caixa no mesmo sistema. Cada pedido registrado, cada venda conferida, cada fechamento sob controle.{" "}
+            Salão, produção e caixa no mesmo sistema. Cada pedido registrado, cada venda conferida, cada fechamento sob controle.{" "}
             <strong className="font-medium text-fg">A gestão do seu bar em um só lugar.</strong>
           </p>
         </div>

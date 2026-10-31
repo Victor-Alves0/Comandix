@@ -237,7 +237,7 @@ export function Printers() {
               <div className="flex items-center justify-between px-4 py-3">
                 <div>
                   <p className="text-sm">Imprime pedidos</p>
-                  <p className="text-xs text-fg-faint">Via da cozinha ou do bar.</p>
+                  <p className="text-xs text-fg-faint">Via da produção ou do bar.</p>
                 </div>
                 <Switch checked={form.print_orders} onChange={(v) => setForm({ ...form, print_orders: v })} label="Imprime pedidos" />
               </div>

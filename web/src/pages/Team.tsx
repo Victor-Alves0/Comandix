@@ -2,6 +2,7 @@ import { Plus, Search, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Combobox } from "../components/Combobox";
 import { Alert, Button, DeleteButton, Field, Loading, PageHeader, Sheet, Switch, Tag, TextField, cx, stagger, useToast } from "../components/ui";
+import { useAreas } from "../components/Areas";
 import { PERMS, ROLE_LABEL, api, normalize, type Employee, type Perm, type Role } from "../lib/api";
 
 const ROLE_TONE: Record<Role, "accent" | "info" | "orange" | "success"> = {
@@ -14,17 +15,18 @@ const ROLE_TONE: Record<Role, "accent" | "info" | "orange" | "success"> = {
 const ROLE_OPTIONS: { value: Role; label: string; detail: string }[] = [
   { value: "garcom", label: "Garçom", detail: "Abre mesas, lança pedidos e fecha contas" },
   { value: "caixa", label: "Caixa", detail: "Mesmo acesso do garçom, focado em fechar contas" },
-  { value: "cozinha", label: "Cozinha", detail: "Vê os pedidos e muda o status do preparo" },
+  { value: "cozinha", label: "Produção", detail: "Vê os pedidos e muda o status do preparo" },
   { value: "admin", label: "Gerente", detail: "Acesso total: equipe, cardápio e salão" },
 ];
 
-type Form = { id: number; name: string; username: string; password: string; role: Role; active: boolean; perms: Perm[] };
+type Form = { id: number; name: string; username: string; password: string; role: Role; active: boolean; perms: Perm[]; area_id: number };
 // Garçom novo já lança, transfere, reimprime e tira conta; cancelar e ver o valor ficam a critério do gerente.
 const DEFAULT_PERMS: Perm[] = ["lancar", "transferir", "reimprimir", "conta"];
-const blank: Form = { id: 0, name: "", username: "", password: "", role: "garcom", active: true, perms: DEFAULT_PERMS };
+const blank: Form = { id: 0, name: "", username: "", password: "", role: "garcom", active: true, perms: DEFAULT_PERMS, area_id: 0 };
 
 export function Team() {
   const toast = useToast();
+  const { areas } = useAreas();
   const [team, setTeam] = useState<Employee[] | null>(null);
   const [query, setQuery] = useState("");
   const [form, setForm] = useState<Form | null>(null);
@@ -67,7 +69,7 @@ export function Team() {
 
   const edit = (emp?: Employee) => {
     setError("");
-    setForm(emp ? { id: emp.id, name: emp.name, username: emp.username, password: "", role: emp.role, active: emp.active, perms: emp.role === "garcom" ? emp.perms : DEFAULT_PERMS } : { ...blank });
+    setForm(emp ? { id: emp.id, name: emp.name, username: emp.username, password: "", role: emp.role, active: emp.active, perms: emp.role === "garcom" ? emp.perms : DEFAULT_PERMS, area_id: emp.area_id } : { ...blank });
   };
 
   if (!team) return <Loading />;
@@ -110,7 +112,7 @@ export function Team() {
               <p className="truncate">{emp.name}</p>
               <p className="text-sm text-fg-faint">@{emp.username}</p>
               <div className="mt-2.5 flex flex-wrap gap-2">
-                <Tag tone={ROLE_TONE[emp.role]}>{ROLE_LABEL[emp.role]}</Tag>
+                <Tag tone={ROLE_TONE[emp.role]}>{emp.area_name || ROLE_LABEL[emp.role]}</Tag>
                 {!emp.active && <Tag>Inativo</Tag>}
                 {emp.role === "garcom" && emp.active && <Tag>{emp.perms.length} de {PERMS.length} permissões</Tag>}
               </div>
@@ -137,6 +139,11 @@ export function Team() {
             <Field label="Função" htmlFor="role">
               <Combobox id="role" options={ROLE_OPTIONS} value={form.role} onChange={(role) => setForm({ ...form, role })} placeholder="Digite para buscar" />
             </Field>
+            {form.role === "cozinha" && (
+              <Field label="Área de produção" htmlFor="area" hint="Só vê e mexe nos pedidos dessa área.">
+                <Combobox id="area" options={[{ value: 0, label: "Todas as áreas", detail: "Escolhe qual ver na tela" }, ...areas.map((a) => ({ value: a.id, label: a.name }))]} value={form.area_id} onChange={(area_id) => setForm({ ...form, area_id })} />
+              </Field>
+            )}
             <TextField
               label={form.id ? "Nova senha" : "Senha"}
               hint={form.id ? "Deixe em branco para manter a atual" : "Mínimo de 3 caracteres"}
@@ -146,7 +153,7 @@ export function Team() {
               onChange={(e) => setForm({ ...form, password: e.target.value })}
               required={!form.id}
             />
-            {/* Permissões só fazem sentido para garçom: gerente e caixa podem tudo, cozinha só vê os pedidos. */}
+            {/* Permissões só fazem sentido para garçom: gerente e caixa podem tudo, produção só vê os pedidos. */}
             {form.role === "garcom" ? (
               <fieldset>
                 <legend className="label mb-3 text-[0.6rem] text-fg-faint">O que pode fazer na mesa</legend>

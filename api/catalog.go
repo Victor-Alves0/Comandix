@@ -19,6 +19,8 @@ type Employee struct {
 	Active    bool     `json:"active"`
 	Perms     []string `json:"perms"`
 	CreatedAt string   `json:"created_at"`
+	AreaID    int64    `json:"area_id"`
+	AreaName  string   `json:"area_name"`
 }
 
 type employeeInput struct {
@@ -27,7 +29,8 @@ type employeeInput struct {
 	Password string    `json:"password"`
 	Role     string    `json:"role"`
 	Active   *bool     `json:"active"`
-	Perms    *[]string `json:"perms"` // só vale para garçom; ausente = padrão (novo) ou mantém (edição)
+	Perms    *[]string `json:"perms"`   // só vale para garçom; ausente = padrão (novo) ou mantém (edição)
+	AreaID   int64     `json:"area_id"` // só vale para produção; 0 é todas as áreas
 }
 
 // permsText guarda só permissões conhecidas, na ordem de allPerms.
@@ -69,7 +72,7 @@ func (in *employeeInput) validate(creating bool) string {
 }
 
 func (s *Server) listEmployees(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.db.Query(`SELECT id, name, username, role, active, created_at, perms FROM employees WHERE deleted = 0 ORDER BY active DESC, name`)
+	rows, err := s.db.Query(`SELECT id, name, username, role, active, created_at, perms, area_id, COALESCE((SELECT a.name FROM production_areas a WHERE a.id = employees.area_id), '') FROM employees WHERE deleted = 0 ORDER BY active DESC, name`)
 	if err != nil {
 		serverErr(w, err)
 		return
@@ -79,7 +82,7 @@ func (s *Server) listEmployees(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var e Employee
 		var perms string
-		rows.Scan(&e.ID, &e.Name, &e.Username, &e.Role, &e.Active, &e.CreatedAt, &perms)
+		rows.Scan(&e.ID, &e.Name, &e.Username, &e.Role, &e.Active, &e.CreatedAt, &perms, &e.AreaID, &e.AreaName)
 		u := User{Role: e.Role}
 		u.withPerms(perms)
 		e.Perms = u.Perms
@@ -97,6 +100,12 @@ func (s *Server) createEmployee(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, msg)
 		return
 	}
+	if in.Role != "cozinha" {
+		in.AreaID = 0
+	} else if in.AreaID != 0 && !s.areaExists(in.AreaID) {
+		writeErr(w, http.StatusBadRequest, "área de produção inválida")
+		return
+	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(in.Password), bcrypt.DefaultCost)
 	if err != nil {
 		serverErr(w, err)
@@ -106,8 +115,8 @@ func (s *Server) createEmployee(w http.ResponseWriter, r *http.Request) {
 	if in.Perms != nil {
 		perms = permsText(*in.Perms)
 	}
-	res, err := s.db.Exec(`INSERT INTO employees (name, username, password_hash, role, perms) VALUES (?, ?, ?, ?, ?)`,
-		in.Name, in.Username, string(hash), in.Role, perms)
+	res, err := s.db.Exec(`INSERT INTO employees (name, username, password_hash, role, perms, area_id) VALUES (?, ?, ?, ?, ?, ?)`,
+		in.Name, in.Username, string(hash), in.Role, perms, in.AreaID)
 	if isUnique(err) {
 		writeErr(w, http.StatusConflict, "esse usuário já existe")
 		return
@@ -132,6 +141,12 @@ func (s *Server) updateEmployee(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, msg)
 		return
 	}
+	if in.Role != "cozinha" {
+		in.AreaID = 0
+	} else if in.AreaID != 0 && !s.areaExists(in.AreaID) {
+		writeErr(w, http.StatusBadRequest, "área de produção inválida")
+		return
+	}
 	active := in.Active == nil || *in.Active
 	if id == userFrom(r).ID && (!active || in.Role != "admin") {
 		writeErr(w, http.StatusBadRequest, "você não pode desativar nem rebaixar a si mesmo")
@@ -143,8 +158,8 @@ func (s *Server) updateEmployee(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "funcionário não encontrado")
 		return
 	}
-	_, err := s.db.Exec(`UPDATE employees SET name = ?, username = ?, role = ?, active = ? WHERE id = ?`,
-		in.Name, in.Username, in.Role, active, id)
+	_, err := s.db.Exec(`UPDATE employees SET name = ?, username = ?, role = ?, active = ?, area_id = ? WHERE id = ?`,
+		in.Name, in.Username, in.Role, active, in.AreaID, id)
 	if isUnique(err) {
 		writeErr(w, http.StatusConflict, "esse usuário já existe")
 		return
@@ -180,6 +195,8 @@ type Product struct {
 	Category    string        `json:"category"`
 	PriceCents  int64         `json:"price_cents"`
 	Kitchen     bool          `json:"kitchen"`
+	AreaID      int64         `json:"area_id"`   // área de produção; 0 sai direto do bar
+	AreaName    string        `json:"area_name"` // preenchido na listagem
 	Active      bool          `json:"active"`
 	PrinterIDs  []int64       `json:"printer_ids"` // impressoras onde o produto sai; nil no PUT mantém as atuais
 	Groups      []OptionGroup `json:"groups"`      // complementos; nil no PUT mantém os atuais
@@ -234,7 +251,7 @@ func (p *Product) validate() string {
 }
 
 func (s *Server) listProducts(w http.ResponseWriter, r *http.Request) {
-	q := `SELECT id, name, description, category, price_cents, kitchen, active, note_chips FROM products p WHERE deleted = 0`
+	q := `SELECT id, name, description, category, price_cents, kitchen, area_id, COALESCE((SELECT a.name FROM production_areas a WHERE a.id = p.area_id), ''), active, note_chips FROM products p WHERE deleted = 0`
 	if r.URL.Query().Get("all") != "1" {
 		q += ` AND active = 1`
 	}
@@ -250,7 +267,7 @@ func (s *Server) listProducts(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var p Product
 		var chips string
-		rows.Scan(&p.ID, &p.Name, &p.Description, &p.Category, &p.PriceCents, &p.Kitchen, &p.Active, &chips)
+		rows.Scan(&p.ID, &p.Name, &p.Description, &p.Category, &p.PriceCents, &p.Kitchen, &p.AreaID, &p.AreaName, &p.Active, &chips)
 		p.NoteChips = parseChips(chips)
 		p.PrinterIDs = []int64{}
 		p.Groups = []OptionGroup{}
@@ -288,9 +305,13 @@ func (s *Server) createProduct(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, msg)
 		return
 	}
+	if msg := s.productArea(&p); msg != "" {
+		writeErr(w, http.StatusBadRequest, msg)
+		return
+	}
 	s.ensureCategory(p.Category)
-	res, err := s.db.Exec(`INSERT INTO products (name, description, category, price_cents, kitchen) VALUES (?, ?, ?, ?, ?)`,
-		p.Name, p.Description, p.Category, p.PriceCents, p.Kitchen)
+	res, err := s.db.Exec(`INSERT INTO products (name, description, category, price_cents, kitchen, area_id) VALUES (?, ?, ?, ?, ?, ?)`,
+		p.Name, p.Description, p.Category, p.PriceCents, p.Kitchen, p.AreaID)
 	if err != nil {
 		serverErr(w, err)
 		return
@@ -316,9 +337,13 @@ func (s *Server) updateProduct(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, msg)
 		return
 	}
+	if msg := s.productArea(&p); msg != "" {
+		writeErr(w, http.StatusBadRequest, msg)
+		return
+	}
 	s.ensureCategory(p.Category)
-	_, err := s.db.Exec(`UPDATE products SET name = ?, description = ?, category = ?, price_cents = ?, kitchen = ?, active = ? WHERE id = ?`,
-		p.Name, p.Description, p.Category, p.PriceCents, p.Kitchen, p.Active, id)
+	_, err := s.db.Exec(`UPDATE products SET name = ?, description = ?, category = ?, price_cents = ?, kitchen = ?, area_id = ?, active = ? WHERE id = ?`,
+		p.Name, p.Description, p.Category, p.PriceCents, p.Kitchen, p.AreaID, p.Active, id)
 	if err != nil {
 		serverErr(w, err)
 		return

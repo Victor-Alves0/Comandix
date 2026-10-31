@@ -39,7 +39,7 @@ function notices(d: Dashboard): Notice[] {
   const out: Notice[] = [];
   if (!d.cash_session) out.push({ tone: "warning", tag: "Caixa fechado", text: "Abra o caixa para poder receber as contas.", to: "/caixa" });
   if (d.open.bill_requested) out.push({ tone: "warning", tag: "Conta pedida", text: `${d.open.bill_requested} ${d.open.bill_requested === 1 ? "mesa espera" : "mesas esperam"} para pagar.`, to: "/contas" });
-  if (d.kitchen.oldest_min >= 20) out.push({ tone: "accent", tag: "Cozinha", text: `Tem pedido esperando há ${duration(d.kitchen.oldest_min)}.`, to: "/cozinha/pedidos" });
+  if (d.kitchen.oldest_min >= 20) out.push({ tone: "accent", tag: "Produção", text: `Tem pedido esperando há ${duration(d.kitchen.oldest_min)}.`, to: "/cozinha/pedidos" });
   if (d.kitchen.ready) out.push({ tone: "success", tag: "Para servir", text: `${d.kitchen.ready} ${d.kitchen.ready === 1 ? "prato pronto" : "pratos prontos"} esperando o garçom.`, to: "/pedidos" });
   if (d.open.idle) out.push({ tone: "accent", tag: "Mesa ociosa", text: `${d.open.idle} ${d.open.idle === 1 ? "mesa está" : "mesas estão"} sem pedido novo há um tempo. Vale passar e oferecer algo.`, to: "/mesas" });
   if (d.canceled.units) out.push({ tone: "accent", tag: "Cancelamentos", text: `${d.canceled.units} ${d.canceled.units === 1 ? "item cancelado" : "itens cancelados"} hoje (${money(d.canceled.cents)}).`, to: "/relatorios/historico" });
@@ -77,7 +77,7 @@ export function Home() {
         {[
           { to: "/mesas", label: "Mesas", icon: LayoutGrid, detail: `${d.open.tables} abertas` },
           { to: "/contas", label: "Contas", icon: Wallet, detail: d.open.bill_requested ? `${d.open.bill_requested} pediram` : "em aberto" },
-          { to: "/cozinha/pedidos", label: "Cozinha", icon: ChefHat, detail: `${d.kitchen.pending + d.kitchen.preparing} na fila` },
+          { to: "/cozinha/pedidos", label: "Produção", icon: ChefHat, detail: `${d.kitchen.pending + d.kitchen.preparing} na fila` },
           { to: "/caixa", label: "Caixa", icon: HandCoins, detail: d.cash_session ? `#${d.cash_session} aberto` : "fechado" },
         ].map(({ to, label, icon: Icon, detail }) => (
           <Link key={to} to={to} className="group flex items-center gap-3 border border-line bg-surface-1 px-4 py-3.5 transition-colors duration-300 hover:border-line-strong">
@@ -134,7 +134,7 @@ export function Home() {
           <Card title="Salão agora" to="/mesas" i={5}>
             <Occupancy d={d} />
           </Card>
-          <Card title="Cozinha agora" to="/cozinha/pedidos" i={6}>
+          <Card title="Produção agora" to="/cozinha/pedidos" i={6}>
             <div className="grid grid-cols-4 gap-4">
               <Mini label="Pendentes" value={d.kitchen.pending} />
               <Mini label="Preparando" value={d.kitchen.preparing} />

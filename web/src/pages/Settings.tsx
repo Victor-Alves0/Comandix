@@ -1,6 +1,7 @@
 import { Activity, ChevronRight, Minus, Plus, Printer as PrinterIcon } from "lucide-react";
 import { Link } from "react-router";
 import { useEffect, useState } from "react";
+import { AreaEditor } from "../components/Areas";
 import { Alert, Button, Loading, PageHeader, SectionTitle, Switch, cx, stagger, useToast } from "../components/ui";
 import { api, type Printer, type Settings as SettingsData } from "../lib/api";
 
@@ -122,6 +123,12 @@ export function Settings() {
           ))}
         </div>
 
+      </section>
+
+      <section className="entra" style={stagger(2)}>
+        <SectionTitle>Áreas de produção</SectionTitle>
+        <p className="mb-6 max-w-lg text-sm text-fg-muted">Cada linha de preparo: Cozinha, Churrasqueira… Em Produtos e Funcionários você diz o que é de cada uma.</p>
+        <AreaEditor />
       </section>
 
       <section className="entra" style={stagger(2)}>

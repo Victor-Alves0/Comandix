@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"net/http"
 	"strings"
 	"time"
@@ -23,6 +24,7 @@ type menuProduct struct {
 	Category    string        `json:"category"`
 	PriceCents  int64         `json:"price_cents"`
 	Kitchen     bool          `json:"kitchen"`
+	Area        string        `json:"area,omitempty"` // área de produção, pelo nome
 	Active      bool          `json:"active"`
 	Groups      []OptionGroup `json:"groups,omitempty"`
 	NoteChips   []string      `json:"note_chips,omitempty"`
@@ -48,7 +50,7 @@ func (s *Server) exportMenu(w http.ResponseWriter, r *http.Request) {
 		serverErr(w, err)
 		return
 	}
-	rows, err = s.db.Query(`SELECT id, name, description, category, price_cents, kitchen, active, note_chips FROM products WHERE deleted = 0
+	rows, err = s.db.Query(`SELECT id, name, description, category, price_cents, kitchen, COALESCE((SELECT a.name FROM production_areas a WHERE a.id = products.area_id), ''), active, note_chips FROM products WHERE deleted = 0
 		ORDER BY COALESCE((SELECT position FROM categories c WHERE c.name = products.category), 1e9), category, name`)
 	if err != nil {
 		serverErr(w, err)
@@ -59,7 +61,7 @@ func (s *Server) exportMenu(w http.ResponseWriter, r *http.Request) {
 		var id int64
 		var p menuProduct
 		var chips string
-		rows.Scan(&id, &p.Name, &p.Description, &p.Category, &p.PriceCents, &p.Kitchen, &p.Active, &chips)
+		rows.Scan(&id, &p.Name, &p.Description, &p.Category, &p.PriceCents, &p.Kitchen, &p.Area, &p.Active, &chips)
 		p.NoteChips = parseChips(chips)
 		p.Groups = groups[id]
 		for gi := range p.Groups { // ids são deste banco; no outro computador viram novos
@@ -90,7 +92,7 @@ func (s *Server) importMenu(w http.ResponseWriter, r *http.Request) {
 	}
 	products := make([]Product, len(in.Products))
 	for i, mp := range in.Products {
-		p := Product{Name: mp.Name, Description: mp.Description, Category: mp.Category, PriceCents: mp.PriceCents, Kitchen: mp.Kitchen, Active: mp.Active, Groups: mp.Groups, NoteChips: mp.NoteChips}
+		p := Product{Name: mp.Name, Description: mp.Description, Category: mp.Category, PriceCents: mp.PriceCents, Kitchen: mp.Kitchen, AreaName: cleanText(mp.Area, 40), Active: mp.Active, Groups: mp.Groups, NoteChips: mp.NoteChips}
 		if p.Groups == nil {
 			p.Groups = []OptionGroup{}
 		}
@@ -129,18 +131,23 @@ func (s *Server) importMenu(w http.ResponseWriter, r *http.Request) {
 	created, updated := 0, 0
 	keep := []any{}
 	for _, p := range products {
-		var id int64
-		err := tx.QueryRow(`SELECT id FROM products WHERE name = ? COLLATE NOCASE AND deleted = 0 ORDER BY id LIMIT 1`, p.Name).Scan(&id)
-		if err == nil {
-			if _, err := tx.Exec(`UPDATE products SET description = ?, category = ?, price_cents = ?, kitchen = ?, active = ? WHERE id = ?`,
-				p.Description, p.Category, p.PriceCents, p.Kitchen, p.Active, id); err != nil {
+		var id, area int64
+		err := tx.QueryRow(`SELECT id, area_id FROM products WHERE name = ? COLLATE NOCASE AND deleted = 0 ORDER BY id LIMIT 1`, p.Name).Scan(&id, &area)
+		exists := err == nil
+		if area, err = importArea(tx, p, area); err != nil {
+			serverErr(w, err)
+			return
+		}
+		if exists {
+			if _, err := tx.Exec(`UPDATE products SET description = ?, category = ?, price_cents = ?, kitchen = ?, area_id = ?, active = ? WHERE id = ?`,
+				p.Description, p.Category, p.PriceCents, p.Kitchen, area, p.Active, id); err != nil {
 				serverErr(w, err)
 				return
 			}
 			updated++
 		} else {
-			res, err := tx.Exec(`INSERT INTO products (name, description, category, price_cents, kitchen, active) VALUES (?, ?, ?, ?, ?, ?)`,
-				p.Name, p.Description, p.Category, p.PriceCents, p.Kitchen, p.Active)
+			res, err := tx.Exec(`INSERT INTO products (name, description, category, price_cents, kitchen, area_id, active) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+				p.Name, p.Description, p.Category, p.PriceCents, p.Kitchen, area, p.Active)
 			if err != nil {
 				serverErr(w, err)
 				return
@@ -191,4 +198,25 @@ func containsFold(list []string, v string) bool {
 		}
 	}
 	return false
+}
+
+// importArea: a área do arquivo (criada se não existir); sem ela, fica a atual do produto ou a primeira.
+func importArea(tx *sql.Tx, p Product, current int64) (int64, error) {
+	if !p.Kitchen {
+		return 0, nil
+	}
+	if p.AreaName != "" {
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO production_areas (name, position) SELECT ?, COALESCE(MAX(position), 0) + 1 FROM production_areas`, p.AreaName); err != nil {
+			return 0, err
+		}
+		var id int64
+		err := tx.QueryRow(`SELECT id FROM production_areas WHERE name = ?`, p.AreaName).Scan(&id)
+		return id, err
+	}
+	if current > 0 {
+		return current, nil
+	}
+	var id int64
+	err := tx.QueryRow(`SELECT id FROM production_areas ORDER BY position, id LIMIT 1`).Scan(&id)
+	return id, err
 }
