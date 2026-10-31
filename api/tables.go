@@ -19,7 +19,7 @@ type Settings struct {
 	AdvanceReceipt bool `json:"advance_receipt"` // imprime comprovante ao receber adiantamento
 	RequireCash    bool `json:"require_cash"`    // mesa e pedido só com o caixa aberto
 	TransferTicket bool `json:"transfer_ticket"` // imprime aviso de transferência nas impressoras dos itens
-	SkipDelivery   bool `json:"skip_delivery"`   // garçom não marca entrega: pronto já conta como entregue, bar já sai entregue
+	SkipDelivery   bool `json:"skip_delivery"`   // garçom não marca entrega: pronto já conta como entregue
 }
 
 func (s *Server) settings() Settings {
@@ -60,8 +60,7 @@ func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.SkipDelivery { // ao ligar, o que ficou esperando a marcação não pode ficar pendurado
 		s.db.Exec(`UPDATE order_items SET status = 'entregue', delivered_at = CURRENT_TIMESTAMP
-			WHERE order_id IN (SELECT id FROM orders WHERE status = 'open') AND quantity > canceled_qty
-			  AND (status = 'pronto' OR (status IN ('pendente', 'preparando') AND product_id IN (SELECT id FROM products WHERE kitchen = 0)))`)
+			WHERE status = 'pronto' AND order_id IN (SELECT id FROM orders WHERE status = 'open')`)
 	}
 	writeJSON(w, http.StatusOK, s.settings())
 }
@@ -160,6 +159,7 @@ type OrderItem struct {
 	CanceledAt      *string `json:"canceled_at,omitempty"`
 	Launch          int64   `json:"launch"`                     // itens enviados juntos (mesmo cupom) têm o mesmo número
 	TransferredFrom int     `json:"transferred_from,omitempty"` // mesa de onde o item veio
+	Tracked         bool    `json:"tracked"`                    // passa por local de produção: só esses têm estados
 }
 
 type Payment struct {
@@ -265,7 +265,7 @@ func (s *Server) loadOrder(id int64) (*Order, error) {
 	}
 	rows, err := s.db.Query(`
 		SELECT i.id, i.product_id, i.product_name, i.options, i.quantity, i.canceled_qty, i.unit_price_cents, i.notes, i.status,
-		       e.name, i.created_at, i.cancel_reason, c.name, i.canceled_at, i.launch, i.transferred_from
+		       e.name, i.created_at, i.cancel_reason, c.name, i.canceled_at, i.launch, i.transferred_from, i.id IN (SELECT item_id FROM item_areas)
 		FROM order_items i JOIN employees e ON e.id = i.created_by LEFT JOIN employees c ON c.id = i.canceled_by
 		WHERE i.order_id = ? ORDER BY i.id`, id)
 	if err != nil {
@@ -275,7 +275,7 @@ func (s *Server) loadOrder(id int64) (*Order, error) {
 		var it OrderItem
 		var price int64
 		rows.Scan(&it.ID, &it.ProductID, &it.ProductName, &it.Options, &it.Quantity, &it.CanceledQty, &price, &it.Notes, &it.Status,
-			&it.CreatedBy, &it.CreatedAt, &it.CancelReason, &it.CanceledBy, &it.CanceledAt, &it.Launch, &it.TransferredFrom)
+			&it.CreatedBy, &it.CreatedAt, &it.CancelReason, &it.CanceledBy, &it.CanceledAt, &it.Launch, &it.TransferredFrom, &it.Tracked)
 		it.UnitPriceCents = &price
 		subtotal += int64(it.Quantity-it.CanceledQty) * price
 		o.Items = append(o.Items, it)
@@ -348,7 +348,6 @@ func (s *Server) addItems(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	skipDelivery := s.settingInt("skip_delivery", 0) == 1 // antes da transação: com uma conexão só, consulta fora dela trava
 	tx, err := s.db.Begin()
 	if err != nil {
 		serverErr(w, err)
@@ -393,8 +392,14 @@ func (s *Server) addItems(w http.ResponseWriter, r *http.Request) {
 		}
 		itemID, _ := res.LastInsertId()
 		itemIDs = append(itemIDs, itemID)
-		if skipDelivery { // o que sai do bar não passa pela produção: já nasce entregue
-			tx.Exec(`UPDATE order_items SET status = 'entregue', delivered_at = CURRENT_TIMESTAMP WHERE id = ? AND product_id IN (SELECT id FROM products WHERE kitchen = 0)`, itemID)
+		// Com local de produção, começa em cada área; sem local, não tem estados e já nasce entregue.
+		areas, err := tx.Exec(`INSERT INTO item_areas (item_id, area_id) SELECT ?, area_id FROM product_areas WHERE product_id = ?`, itemID, it.ProductID)
+		if err != nil {
+			serverErr(w, err)
+			return
+		}
+		if n, _ := areas.RowsAffected(); n == 0 {
+			tx.Exec(`UPDATE order_items SET status = 'entregue', delivered_at = CURRENT_TIMESTAMP WHERE id = ?`, itemID)
 		}
 	}
 	// Os itens deste envio formam um lançamento, identificado pelo primeiro item: é o que a reimpressão repete.
@@ -425,7 +430,10 @@ func (s *Server) updateItemStatus(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var in struct{ Status string }
+	var in struct {
+		Status string
+		AreaID int64 `json:"area_id"` // a parte de uma área; sem ele, vale para o item inteiro
+	}
 	if !readJSON(w, r, &in) {
 		return
 	}
@@ -433,16 +441,45 @@ func (s *Server) updateItemStatus(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "status inválido")
 		return
 	}
-	if !s.itemInMyArea(userFrom(r), itemID) {
+	u := userFrom(r)
+	if !s.itemInMyArea(u, itemID) {
 		writeErr(w, http.StatusForbidden, "esse item é de outra área de produção")
 		return
+	}
+	if u.AreaID > 0 {
+		in.AreaID = u.AreaID
+	}
+	status := in.Status
+	if in.AreaID > 0 && (status == "pendente" || status == "preparando" || status == "pronto") {
+		// Cada área cuida da sua parte; o item só fica pronto quando todas terminam.
+		res, err := s.db.Exec(`UPDATE item_areas SET status = ?1, ready_at = CASE WHEN ?1 = 'pronto' THEN CURRENT_TIMESTAMP END WHERE item_id = ? AND area_id = ?
+			AND item_id IN (SELECT i.id FROM order_items i JOIN orders o ON o.id = i.order_id WHERE i.order_id = ? AND i.status NOT IN ('cancelado', 'entregue') AND o.status = 'open')`,
+			status, itemID, in.AreaID, id)
+		if err != nil {
+			serverErr(w, err)
+			return
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			writeErr(w, http.StatusNotFound, "item não encontrado ou comanda fechada")
+			return
+		}
+		var total, done, started int
+		s.db.QueryRow(`SELECT COUNT(*), SUM(status = 'pronto'), SUM(status <> 'pendente') FROM item_areas WHERE item_id = ?`, itemID).Scan(&total, &done, &started)
+		switch {
+		case done == total:
+			status = "pronto"
+		case started > 0:
+			status = "preparando"
+		default:
+			status = "pendente"
+		}
 	}
 	res, err := s.db.Exec(`
 		UPDATE order_items SET status = ?1,
 		       ready_at = CASE WHEN ?1 = 'pronto' THEN CURRENT_TIMESTAMP WHEN ?1 IN ('pendente', 'preparando') THEN NULL ELSE ready_at END,
 		       delivered_at = CASE WHEN ?1 = 'entregue' THEN CURRENT_TIMESTAMP ELSE NULL END
 		WHERE id = ? AND order_id = ? AND status != 'cancelado' AND order_id IN (SELECT id FROM orders WHERE status = 'open')`,
-		in.Status, itemID, id)
+		status, itemID, id)
 	if err != nil {
 		serverErr(w, err)
 		return
@@ -451,8 +488,12 @@ func (s *Server) updateItemStatus(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "item não encontrado ou comanda fechada")
 		return
 	}
-	if in.Status == "pronto" {
-		s.noticeReady(id, itemID, userFrom(r).Name)
+	if in.AreaID == 0 { // mudou o item inteiro (ex.: garçom marcou entregue): todas as áreas acompanham
+		s.db.Exec(`UPDATE item_areas SET status = CASE WHEN ?1 = 'entregue' THEN 'pronto' ELSE ?1 END,
+			ready_at = CASE WHEN ?1 IN ('pronto', 'entregue') THEN COALESCE(ready_at, CURRENT_TIMESTAMP) END WHERE item_id = ?`, status, itemID)
+	}
+	if status == "pronto" {
+		s.noticeReady(id, itemID, u.Name)
 		if s.settingInt("skip_delivery", 0) == 1 {
 			s.db.Exec(`UPDATE order_items SET status = 'entregue', delivered_at = CURRENT_TIMESTAMP WHERE id = ?`, itemID)
 		}

@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Check, Download, FileUp, MoreVertical, Pencil, Settings, Plus, Printer as PrinterIcon, Search, Tags, Trash2, UtensilsCrossed, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, ChefHat, Download, FileUp, MoreVertical, Pencil, Settings, Plus, Printer as PrinterIcon, Search, Tags, Trash2, UtensilsCrossed, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Combobox } from "../components/Combobox";
 import { GroupsEditor, NoteChipsEditor, fromEdit, priceLabel, toEdit, type EditGroup } from "../components/Options";
@@ -9,8 +9,8 @@ import { useAuth } from "../lib/auth";
 
 type Category = { id: number; name: string; position: number; products: number };
 
-type Form = { id: number; name: string; description: string; category: string; price: string; kitchen: boolean; area_id: number; active: boolean; printer_ids: number[]; groups: EditGroup[]; note_chips: string[] };
-const blank: Form = { id: 0, name: "", description: "", category: "", price: "", kitchen: true, area_id: 0, active: true, printer_ids: [], groups: [], note_chips: [] };
+type Form = { id: number; name: string; description: string; category: string; price: string; area_ids: number[]; active: boolean; printer_ids: number[]; groups: EditGroup[]; note_chips: string[] };
+const blank: Form = { id: 0, name: "", description: "", category: "", price: "", area_ids: [], active: true, printer_ids: [], groups: [], note_chips: [] };
 
 export function Menu() {
   const { user } = useAuth();
@@ -88,7 +88,7 @@ export function Menu() {
     if (!form) return;
     const price_cents = Math.round(parseFloat(form.price.replace(/\./g, "").replace(",", ".")) * 100);
     if (!Number.isFinite(price_cents) || price_cents < 0) return setError("Preço inválido. Use o formato 12,50.");
-    const body = { name: form.name, description: form.description, category: form.category, price_cents, kitchen: form.kitchen, area_id: form.kitchen ? form.area_id : 0, active: form.active, printer_ids: form.printer_ids, groups: fromEdit(form.groups), note_chips: form.note_chips };
+    const body = { name: form.name, description: form.description, category: form.category, price_cents, kitchen: form.area_ids.length > 0, area_ids: form.area_ids, active: form.active, printer_ids: form.printer_ids, groups: fromEdit(form.groups), note_chips: form.note_chips };
     setSaving(true);
     try {
       if (form.id) await api(`/products/${form.id}`, { method: "PUT", body });
@@ -105,7 +105,7 @@ export function Menu() {
 
   const edit = (p?: Product) => {
     setError("");
-    setForm(p ? { id: p.id, name: p.name, description: p.description, category: p.category, price: (p.price_cents / 100).toFixed(2).replace(".", ","), kitchen: p.kitchen, area_id: p.area_id, active: p.active, printer_ids: p.printer_ids, groups: toEdit(p.groups), note_chips: p.note_chips ?? [] } : { ...blank });
+    setForm(p ? { id: p.id, name: p.name, description: p.description, category: p.category, price: (p.price_cents / 100).toFixed(2).replace(".", ","), area_ids: p.area_ids, active: p.active, printer_ids: p.printer_ids, groups: toEdit(p.groups), note_chips: p.note_chips ?? [] } : { ...blank });
   };
 
   if (!products) return <Loading />;
@@ -185,7 +185,7 @@ export function Menu() {
                     {p.description && <p className="mt-1 text-sm font-light text-fg-faint">{p.description}</p>}
                     <div className="mt-3 flex items-center gap-3">
                       <p className="font-display text-lg font-light tabular-nums">{priceLabel(p)}</p>
-                      {isAdmin && <Tag tone={p.kitchen ? "orange" : "info"}>{p.kitchen ? p.area_name || "Produção" : "Bar"}</Tag>}
+                      {isAdmin && p.area_names.length > 0 && <Tag tone="orange">{p.area_names.join(" + ")}</Tag>}
                       {p.groups.length > 0 && <span className="text-xs text-fg-faint">{p.groups.map((g) => g.name).join(" · ")}</span>}
                       {isAdmin && p.printer_ids.length > 0 && (
                         <span className="flex items-center gap-1 text-xs text-fg-faint" title={printers.filter((pr) => p.printer_ids.includes(pr.id)).map((pr) => pr.name).join(", ")}>
@@ -243,9 +243,9 @@ export function Menu() {
               <GroupsEditor value={form.groups} onChange={(groups) => setForm({ ...form, groups })} />
             </Expander>
             <Expander title="Atalhos de observação" summary={form.note_chips.length ? form.note_chips.join(" · ") : "Padrões"} defaultOpen={form.note_chips.length > 0}>
-              <NoteChipsEditor value={form.note_chips} kitchen={form.kitchen} onChange={(note_chips) => setForm({ ...form, note_chips })} />
+              <NoteChipsEditor value={form.note_chips} kitchen={form.area_ids.length > 0} onChange={(note_chips) => setForm({ ...form, note_chips })} />
             </Expander>
-            <Expander title="Configurações" summary={[form.kitchen ? (areas.find((a) => a.id === form.area_id) ?? areas[0])?.name ?? "Produção" : "Bar", !form.active && "Desativado"].filter(Boolean).join(" · ")}>
+            <Expander title="Configurações" summary={[areas.filter((a) => form.area_ids.includes(a.id)).map((a) => a.name).join(" + "), !form.active && "Desativado"].filter(Boolean).join(" · ")}>
               <Field label="Sai nas impressoras">
                 {printers.filter((pr) => pr.print_orders).length === 0 ? (
                   <p className="border border-dashed border-line px-4 py-3 text-sm text-fg-faint">Nenhuma impressora de pedidos. Cadastre em Gestão → Impressoras.</p>
@@ -270,19 +270,16 @@ export function Menu() {
                   </div>
                 )}
               </Field>
-              <Field label="Onde é feito">
+              <Field label="Local de produção" hint="Sem nenhum, não tem pendente nem entregue.">
                 <div className="flex flex-wrap gap-2">
                   {areas.map((a) => {
-                    const on = form.kitchen && (form.area_id === a.id || (!form.area_id && a.id === areas[0].id));
+                    const on = form.area_ids.includes(a.id);
                     return (
-                      <button key={a.id} type="button" aria-pressed={on} onClick={() => setForm({ ...form, kitchen: true, area_id: a.id })} className={cx("flex h-10 items-center gap-2 border px-3 text-sm transition-colors", on ? "border-accent bg-accent/10 text-fg" : "border-line text-fg-muted hover:border-line-strong")}>
-                        {on && <Check size={14} className="text-accent" />} {a.name}
+                      <button key={a.id} type="button" aria-pressed={on} onClick={() => setForm({ ...form, area_ids: on ? form.area_ids.filter((x) => x !== a.id) : [...form.area_ids, a.id] })} className={cx("flex h-10 items-center gap-2 border px-3 text-sm transition-colors", on ? "border-accent bg-accent/10 text-fg" : "border-line text-fg-muted hover:border-line-strong")}>
+                        {on ? <Check size={14} className="text-accent" /> : <ChefHat size={14} />} {a.name}
                       </button>
                     );
                   })}
-                  <button type="button" aria-pressed={!form.kitchen} onClick={() => setForm({ ...form, kitchen: false, area_id: 0 })} className={cx("flex h-10 items-center gap-2 border px-3 text-sm transition-colors", !form.kitchen ? "border-accent bg-accent/10 text-fg" : "border-line text-fg-muted hover:border-line-strong")}>
-                    {!form.kitchen && <Check size={14} className="text-accent" />} Bar
-                  </button>
                 </div>
               </Field>
               {!!form.id && (
@@ -463,6 +460,7 @@ function CategoriesSheet({ cats, printers, onClose, onChanged }: { cats: Categor
 function CategoryTools({ cat, printers, onDone, onError }: { cat: Category; printers: Printer[]; onDone: (msg: string) => void; onError: (msg: string) => void }) {
   const { areas } = useAreas();
   const [chosen, setChosen] = useState<number[]>([]);
+  const [chosenAreas, setChosenAreas] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
   const apply = async (body: object, what: string) => {
     setBusy(true);
@@ -493,17 +491,21 @@ function CategoryTools({ cat, printers, onDone, onError }: { cat: Category; prin
         </div>
       </div>
       <div>
-        <p className="label mb-2 text-[0.58rem] text-fg-faint">Preparo</p>
+        <p className="label mb-2 text-[0.58rem] text-fg-faint">Local de produção</p>
         <div className={row}>
-          {areas.map((a) => (
-            <button key={a.id} type="button" disabled={busy} onClick={() => apply({ area_id: a.id }, `Feitos em ${a.name}`)} className={btn}>
-              {a.name}
-            </button>
-          ))}
-          <button type="button" disabled={busy} onClick={() => apply({ area_id: 0 }, "Saem pelo bar")} className={btn}>
-            Bar
-          </button>
+          {areas.map((a) => {
+            const on = chosenAreas.includes(a.id);
+            return (
+              <button key={a.id} type="button" aria-pressed={on} onClick={() => setChosenAreas(on ? chosenAreas.filter((x) => x !== a.id) : [...chosenAreas, a.id])} className={cx("flex h-9 items-center gap-2 border px-3 transition-colors", on ? "border-accent bg-accent/10" : "border-line text-fg-muted hover:border-line-strong")}>
+                {on ? <Check size={13} className="text-accent" /> : <ChefHat size={13} />} {a.name}
+              </button>
+            );
+          })}
         </div>
+        <Button className="mt-3 h-10 px-4" disabled={busy} onClick={() => apply({ area_ids: chosenAreas }, chosenAreas.length ? "Locais definidos" : "Sem local de produção")}>
+          Aplicar a todos
+        </Button>
+        <p className="mt-1.5 text-xs text-fg-faint">Substitui os locais de cada produto.</p>
       </div>
       <div>
         <p className="label mb-2 text-[0.58rem] text-fg-faint">Saem nas impressoras</p>

@@ -88,7 +88,7 @@ celular é uma barra embaixo com um botão Menu. Cada funcionário só vê o que
 
 **Dados financeiros ficam com gerente e caixa.** A API não envia totais nem valores das comandas para
 garçom e produção, e só caixa e gerente fecham contas (com forma de pagamento e troco). Produtos com
-"Bar" em "Onde é feito" (chopp, refrigerante) não aparecem na tela de produção.
+sem "Local de produção" (chopp, refrigerante) não têm estados nem aparecem na tela de produção. Com vários locais (ex.: Cozinha + Churrasqueira), cada um faz a sua parte e o garçom é avisado quando todos terminam. Impressora e local são independentes.
 
 ## Impressoras
 

@@ -43,7 +43,7 @@ func (s *Server) requestBill(w http.ResponseWriter, r *http.Request) {
 
 // ---- Cancelar item ----
 
-// cancelItem cancela toda a quantidade ou parte dela (ex.: 1 de 3) e avisa a cozinha se o prato ainda não saiu.
+// cancelItem cancela toda a quantidade ou parte dela (ex.: 1 de 3) e avisa no papel se ainda dá tempo (warnsCancel).
 func (s *Server) cancelItem(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r, "id")
 	if !ok {
@@ -85,7 +85,7 @@ func (s *Server) cancelItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var prints []PrintResult
-	if status == "pendente" || status == "preparando" {
+	if s.warnsCancel(itemID, status) {
 		prints = s.printCancel(id, itemID, in.Quantity, reason, userFrom(r))
 	}
 	o, err := s.loadOrder(id)

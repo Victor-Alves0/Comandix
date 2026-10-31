@@ -180,7 +180,7 @@ func (s *Server) cancelTable(w http.ResponseWriter, r *http.Request) {
 	}
 	var prints []PrintResult
 	for _, it := range items {
-		if it.status == "pendente" || it.status == "preparando" {
+		if s.warnsCancel(it.id, it.status) {
 			prints = append(prints, s.printCancel(id, it.id, it.qty, reason, userFrom(r))...)
 		}
 	}

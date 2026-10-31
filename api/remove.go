@@ -233,7 +233,7 @@ func (s *Server) applyCategory(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		Active     *bool    `json:"active"`
-		AreaID     *int64   `json:"area_id"` // 0 sai direto do bar
+		AreaIDs    *[]int64 `json:"area_ids"` // locais de produção; vazio tira de todos
 		PrinterIDs *[]int64 `json:"printer_ids"`
 	}
 	if !readJSON(w, r, &in) {
@@ -254,15 +254,15 @@ func (s *Server) applyCategory(w http.ResponseWriter, r *http.Request) {
 	if in.Active != nil {
 		tx.Exec(`UPDATE products SET active = ? WHERE category = ? AND deleted = 0`, *in.Active, name)
 	}
-	if in.AreaID != nil {
-		if *in.AreaID != 0 {
-			var n int
-			if tx.QueryRow(`SELECT COUNT(*) FROM production_areas WHERE id = ?`, *in.AreaID).Scan(&n); n == 0 {
-				writeErr(w, http.StatusBadRequest, "área de produção inválida")
+	if in.AreaIDs != nil {
+		tx.Exec(`DELETE FROM product_areas WHERE product_id IN (`+mine+`)`, name)
+		for _, area := range *in.AreaIDs {
+			if _, err := tx.Exec(`INSERT OR IGNORE INTO product_areas (product_id, area_id) SELECT id, ? FROM products WHERE category = ? AND deleted = 0`, area, name); err != nil {
+				writeErr(w, http.StatusBadRequest, "local de produção inválido")
 				return
 			}
 		}
-		tx.Exec(`UPDATE products SET kitchen = ?, area_id = ? WHERE category = ? AND deleted = 0`, *in.AreaID != 0, *in.AreaID, name)
+		tx.Exec(`UPDATE products SET kitchen = id IN (SELECT product_id FROM product_areas) WHERE category = ? AND deleted = 0`, name)
 	}
 	if in.PrinterIDs != nil {
 		tx.Exec(`DELETE FROM product_printers WHERE product_id IN (`+mine+`)`, name)

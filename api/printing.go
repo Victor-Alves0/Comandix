@@ -450,7 +450,7 @@ func parseDB(s string) time.Time {
 func cancelTicket(p Printer, table int, by string, qty int, name, reason string) []byte {
 	t := styled(p, "destaque")
 	t.header("CANCELAMENTO · "+strings.ToUpper(p.Name), table, time.Now().Format("02/01/2006  15:04"), "Cancelado por "+by)
-	t.emphasis(fmt.Sprintf("NÃO FAZER: %d %s", qty, strings.ToUpper(name)), "  ")
+	t.emphasis(fmt.Sprintf("CANCELADO: %d %s MESA %d", qty, strings.ToUpper(name), table), "  ")
 	if reason != "" {
 		t.line("  Motivo: " + reason)
 	}

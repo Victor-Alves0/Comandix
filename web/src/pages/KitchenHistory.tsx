@@ -67,7 +67,7 @@ export function KitchenHistory() {
           ) : (
             <ul className="divide-y divide-line border-y border-line">
               {list.map((i) => (
-                <Row key={i.id} item={i} canceled={tab === "recusado"} />
+                <Row key={`${i.id}-${i.area_id}`} item={i} canceled={tab === "recusado"} />
               ))}
             </ul>
           )}

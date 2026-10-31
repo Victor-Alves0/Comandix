@@ -5,7 +5,7 @@ import { Empty, IconButton, Loading, PageHeader, Tabs, Tag, cx, stagger, useToas
 import { api, pad, since, type ActiveItem, type ItemStatus, type Settings } from "../lib/api";
 import { usePolling } from "../lib/usePolling";
 
-type View = "prontos" | "cozinha" | "bar" | "todos";
+type View = "prontos" | "cozinha" | "todos";
 
 const STATUS: Record<string, { tone: "warning" | "info" | "success"; label: string }> = {
   pendente: { tone: "warning", label: "Pendente" },
@@ -16,7 +16,6 @@ const STATUS: Record<string, { tone: "warning" | "info" | "success"; label: stri
 const VIEWS: Record<View, (i: ActiveItem) => boolean> = {
   prontos: (i) => i.status === "pronto",
   cozinha: (i) => i.kitchen && i.status !== "pronto",
-  bar: (i) => !i.kitchen && i.status !== "pronto",
   todos: () => true,
 };
 
@@ -55,7 +54,6 @@ export function Orders() {
           options={[
             { value: "prontos", label: "Prontos p/ servir", count: counts("prontos") },
             { value: "cozinha", label: "Na produção", count: counts("cozinha") },
-            { value: "bar", label: "Do bar", count: counts("bar") },
             { value: "todos", label: "Todos", count: items.length },
           ]}
         />
@@ -81,7 +79,7 @@ export function Orders() {
                 {it.notes && <p className="mt-0.5 border-l border-orange pl-2 text-sm text-orange">{it.notes}</p>}
                 <div className="mt-1.5 flex flex-wrap items-center gap-2">
                   <Tag tone={STATUS[it.status].tone}>{STATUS[it.status].label}</Tag>
-                  <Tag>{it.kitchen ? it.area_name || "Produção" : "Bar"}</Tag>
+                  {it.area_name && <Tag>{it.area_name}</Tag>}
                   <span className="text-xs text-fg-faint">
                     {it.created_by.split(" ")[0]} · {since(it.created_at)}
                   </span>

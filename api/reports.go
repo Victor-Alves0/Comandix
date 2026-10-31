@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"net/http"
 	"regexp"
 	"time"
@@ -23,26 +22,39 @@ type ActiveItem struct {
 	CreatedAt       string `json:"created_at"`
 	AreaID          int64  `json:"area_id"`
 	AreaName        string `json:"area_name"`
+	Also            string `json:"also,omitempty"` // outras áreas que fazem parte do mesmo item
 	TransferredFrom int    `json:"transferred_from,omitempty"`
 }
 
 // listActiveItems devolve os itens ainda não entregues das comandas abertas, do mais antigo para o mais novo.
 // Com ?kitchen=1, só o que é preparado na cozinha (a tela da cozinha não mostra chopp e refrigerante).
 func (s *Server) listActiveItems(w http.ResponseWriter, r *http.Request) {
+	// Para o salão, uma linha por item, com o estado geral. Para a produção, uma linha por item em cada área.
 	q := `
-		SELECT i.id, i.order_id, o.table_number, i.product_name, i.options, i.quantity - i.canceled_qty, i.notes, i.status, p.kitchen, e.name, i.created_at, i.transferred_from, p.area_id, COALESCE((SELECT a.name FROM production_areas a WHERE a.id = p.area_id), '')
+		SELECT i.id, i.order_id, o.table_number, i.product_name, i.options, i.quantity - i.canceled_qty, i.notes, i.status, p.kitchen, e.name, i.created_at, i.transferred_from,
+		       0, COALESCE((SELECT group_concat(a.name, ', ') FROM item_areas x JOIN production_areas a ON a.id = x.area_id WHERE x.item_id = i.id), ''), ''
 		FROM order_items i
 		JOIN orders o ON o.id = i.order_id AND o.status = 'open'
 		JOIN products p ON p.id = i.product_id
 		JOIN employees e ON e.id = i.created_by
 		WHERE i.status IN ('pendente', 'preparando', 'pronto') AND i.quantity > i.canceled_qty`
+	var args []any
 	if r.URL.Query().Get("kitchen") == "1" {
-		q += ` AND p.kitchen = 1`
+		q = `
+		SELECT i.id, i.order_id, o.table_number, i.product_name, i.options, i.quantity - i.canceled_qty, i.notes, ia.status, 1, e.name, i.created_at, i.transferred_from,
+		       ia.area_id, COALESCE((SELECT a.name FROM production_areas a WHERE a.id = ia.area_id), ''),
+		       COALESCE((SELECT group_concat(a.name, ', ') FROM item_areas x JOIN production_areas a ON a.id = x.area_id WHERE x.item_id = i.id AND x.area_id <> ia.area_id), '')
+		FROM item_areas ia
+		JOIN order_items i ON i.id = ia.item_id
+		JOIN orders o ON o.id = i.order_id AND o.status = 'open'
+		JOIN employees e ON e.id = i.created_by
+		WHERE i.status IN ('pendente', 'preparando', 'pronto') AND i.quantity > i.canceled_qty`
 		if u := userFrom(r); u.AreaID > 0 {
-			q += fmt.Sprintf(` AND p.area_id = %d`, u.AreaID) // quem é de uma área só vê a dela
+			q += ` AND ia.area_id = ?` // quem é de uma área só vê a dela
+			args = append(args, u.AreaID)
 		}
 	}
-	rows, err := s.db.Query(q + ` ORDER BY i.created_at, i.id`)
+	rows, err := s.db.Query(q+` ORDER BY i.created_at, i.id`, args...)
 	if err != nil {
 		serverErr(w, err)
 		return
@@ -51,7 +63,7 @@ func (s *Server) listActiveItems(w http.ResponseWriter, r *http.Request) {
 	list := []ActiveItem{}
 	for rows.Next() {
 		var it ActiveItem
-		rows.Scan(&it.ID, &it.OrderID, &it.TableNumber, &it.ProductName, &it.Options, &it.Quantity, &it.Notes, &it.Status, &it.Kitchen, &it.CreatedBy, &it.CreatedAt, &it.TransferredFrom, &it.AreaID, &it.AreaName)
+		rows.Scan(&it.ID, &it.OrderID, &it.TableNumber, &it.ProductName, &it.Options, &it.Quantity, &it.Notes, &it.Status, &it.Kitchen, &it.CreatedBy, &it.CreatedAt, &it.TransferredFrom, &it.AreaID, &it.AreaName, &it.Also)
 		list = append(list, it)
 	}
 	writeJSON(w, http.StatusOK, list)

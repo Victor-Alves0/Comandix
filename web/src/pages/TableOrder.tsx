@@ -157,7 +157,7 @@ export function TableOrder() {
         if (batch.length > 1)
           items.push({ label: `Reimprimir pedido das ${clock(it.created_at)}`, hint: `${batch.length} itens`, icon: <Printer size={15} />, onSelect: () => reprint(batch.map((i) => i.id), `pedido das ${clock(it.created_at)}`) });
       }
-      if (it.status !== "entregue" && !skipDelivery) items.push({ label: "Marcar como entregue", icon: <Check size={15} />, onSelect: () => setStatus(it.id, "entregue") });
+      if (it.tracked && it.status !== "entregue" && !skipDelivery) items.push({ label: "Marcar como entregue", icon: <Check size={15} />, onSelect: () => setStatus(it.id, "entregue") });
       if (may("transferir")) items.push({ label: "Transferir item", icon: <ArrowRightLeft size={15} />, onSelect: () => (setTransferOnly([it.id]), setSheet("transfer")) });
     }
     if (may("cancelar") && q > 0) items.push("-", { label: "Cancelar item…", icon: <Ban size={15} />, danger: true, onSelect: () => (setCancelNow(true), setDetail(it.id)) });
@@ -571,8 +571,8 @@ function ItemRow({ it, i, showMoney, compact = false, onOpen, onMenu, onDeliver 
         <div className="flex flex-col items-end gap-2">
           {showMoney && <span className="font-display text-sm tabular-nums md:hidden">{money(q * (it.unit_price_cents ?? 0))}</span>}
           <div className="flex items-center gap-1.5">
-            <Tag tone={STATUS[it.status].tone}>{STATUS[it.status].label}</Tag>
-            {onDeliver && !gone && it.status !== "entregue" && (
+            {(it.tracked || gone) && <Tag tone={STATUS[it.status].tone}>{STATUS[it.status].label}</Tag>}
+            {onDeliver && it.tracked && !gone && it.status !== "entregue" && (
               <IconButton
                 label="Marcar como entregue"
                 onClick={(e) => {
@@ -675,7 +675,7 @@ function ItemSheet({
       }
     >
       <div className="mb-6 flex items-center gap-2">
-        <Tag tone={STATUS[item.status].tone}>{STATUS[item.status].label}</Tag>
+        {(item.tracked || item.status === "cancelado") && <Tag tone={STATUS[item.status].tone}>{STATUS[item.status].label}</Tag>}
       </div>
       {item.notes && (
         <div className="mb-6 border-l-2 border-orange bg-orange/10 px-4 py-3">

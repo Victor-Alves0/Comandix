@@ -195,8 +195,8 @@ type Product struct {
 	Category    string        `json:"category"`
 	PriceCents  int64         `json:"price_cents"`
 	Kitchen     bool          `json:"kitchen"`
-	AreaID      int64         `json:"area_id"`   // área de produção; 0 sai direto do bar
-	AreaName    string        `json:"area_name"` // preenchido na listagem
+	AreaIDs     []int64       `json:"area_ids"`   // locais de produção; vazio não tem estados; nil no PUT mantém os atuais
+	AreaNames   []string      `json:"area_names"` // preenchido na listagem
 	Active      bool          `json:"active"`
 	PrinterIDs  []int64       `json:"printer_ids"` // impressoras onde o produto sai; nil no PUT mantém as atuais
 	Groups      []OptionGroup `json:"groups"`      // complementos; nil no PUT mantém os atuais
@@ -251,7 +251,7 @@ func (p *Product) validate() string {
 }
 
 func (s *Server) listProducts(w http.ResponseWriter, r *http.Request) {
-	q := `SELECT id, name, description, category, price_cents, kitchen, area_id, COALESCE((SELECT a.name FROM production_areas a WHERE a.id = p.area_id), ''), active, note_chips FROM products p WHERE deleted = 0`
+	q := `SELECT id, name, description, category, price_cents, kitchen, active, note_chips FROM products p WHERE deleted = 0`
 	if r.URL.Query().Get("all") != "1" {
 		q += ` AND active = 1`
 	}
@@ -267,7 +267,7 @@ func (s *Server) listProducts(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var p Product
 		var chips string
-		rows.Scan(&p.ID, &p.Name, &p.Description, &p.Category, &p.PriceCents, &p.Kitchen, &p.AreaID, &p.AreaName, &p.Active, &chips)
+		rows.Scan(&p.ID, &p.Name, &p.Description, &p.Category, &p.PriceCents, &p.Kitchen, &p.Active, &chips)
 		p.NoteChips = parseChips(chips)
 		p.PrinterIDs = []int64{}
 		p.Groups = []OptionGroup{}
@@ -275,6 +275,13 @@ func (s *Server) listProducts(w http.ResponseWriter, r *http.Request) {
 		list = append(list, p)
 	}
 	rows.Close()
+	areaIDs, areaNames := s.productAreaLinks()
+	for i := range list {
+		list[i].AreaIDs, list[i].AreaNames = []int64{}, []string{}
+		if ids := areaIDs[list[i].ID]; ids != nil {
+			list[i].AreaIDs, list[i].AreaNames = ids, areaNames[list[i].ID]
+		}
+	}
 	links, err := s.db.Query(`SELECT product_id, printer_id FROM product_printers ORDER BY printer_id`)
 	if err == nil {
 		for links.Next() {
@@ -305,19 +312,22 @@ func (s *Server) createProduct(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, msg)
 		return
 	}
-	if msg := s.productArea(&p); msg != "" {
-		writeErr(w, http.StatusBadRequest, msg)
+	var bad string
+	if p.AreaIDs, bad = s.cleanAreas(p.AreaIDs); bad != "" {
+		writeErr(w, http.StatusBadRequest, bad)
 		return
 	}
 	s.ensureCategory(p.Category)
-	res, err := s.db.Exec(`INSERT INTO products (name, description, category, price_cents, kitchen, area_id) VALUES (?, ?, ?, ?, ?, ?)`,
-		p.Name, p.Description, p.Category, p.PriceCents, p.Kitchen, p.AreaID)
+	res, err := s.db.Exec(`INSERT INTO products (name, description, category, price_cents, kitchen) VALUES (?, ?, ?, ?, ?)`,
+		p.Name, p.Description, p.Category, p.PriceCents, len(p.AreaIDs) > 0)
 	if err != nil {
 		serverErr(w, err)
 		return
 	}
 	p.ID, _ = res.LastInsertId()
 	p.Active = true
+	p.Kitchen = len(p.AreaIDs) > 0
+	saveProductAreas(s.db, p.ID, p.AreaIDs)
 	s.setProductPrinters(p.ID, p.PrinterIDs)
 	s.setProductGroups(p.ID, p.Groups)
 	saveNoteChips(s.db, p.ID, p.NoteChips)
@@ -337,17 +347,19 @@ func (s *Server) updateProduct(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, msg)
 		return
 	}
-	if msg := s.productArea(&p); msg != "" {
-		writeErr(w, http.StatusBadRequest, msg)
+	var bad string
+	if p.AreaIDs, bad = s.cleanAreas(p.AreaIDs); bad != "" {
+		writeErr(w, http.StatusBadRequest, bad)
 		return
 	}
 	s.ensureCategory(p.Category)
-	_, err := s.db.Exec(`UPDATE products SET name = ?, description = ?, category = ?, price_cents = ?, kitchen = ?, area_id = ?, active = ? WHERE id = ?`,
-		p.Name, p.Description, p.Category, p.PriceCents, p.Kitchen, p.AreaID, p.Active, id)
+	_, err := s.db.Exec(`UPDATE products SET name = ?, description = ?, category = ?, price_cents = ?, active = ? WHERE id = ?`,
+		p.Name, p.Description, p.Category, p.PriceCents, p.Active, id)
 	if err != nil {
 		serverErr(w, err)
 		return
 	}
+	saveProductAreas(s.db, id, p.AreaIDs)
 	s.setProductPrinters(id, p.PrinterIDs)
 	s.setProductGroups(id, p.Groups)
 	saveNoteChips(s.db, id, p.NoteChips)

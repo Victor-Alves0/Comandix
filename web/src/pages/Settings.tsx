@@ -137,7 +137,7 @@ export function Settings() {
         </div>
         <div className="mt-4 space-y-4">
           <Toggle checked={auto} onChange={setAuto} title="Taxa de serviço já vem marcada" hint="Desligado, o caixa marca quando o cliente aceitar." />
-          <Toggle checked={skipDelivery} onChange={setSkipDelivery} title="Garçom não precisa marcar entregue" hint="Pronto já conta como entregue, e o que sai do bar também. O garçom continua recebendo o aviso." />
+          <Toggle checked={skipDelivery} onChange={setSkipDelivery} title="Garçom não precisa marcar entregue" hint="Pronto já conta como entregue. O garçom continua recebendo o aviso." />
         </div>
       </section>
 

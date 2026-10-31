@@ -83,6 +83,7 @@ type movedItem struct {
 	productID int64
 	status    string
 	left      int
+	tracked   bool
 }
 
 // transferOrder leva a comanda inteira (ou só alguns itens, na quantidade escolhida) para outra mesa.
@@ -122,7 +123,7 @@ func (s *Server) transferOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 
-	rows, err := tx.Query(`SELECT id, product_id, product_name, options, notes, quantity - canceled_qty, status FROM order_items WHERE order_id = ? AND quantity > canceled_qty ORDER BY id`, id)
+	rows, err := tx.Query(`SELECT id, product_id, product_name, options, notes, quantity - canceled_qty, status, id IN (SELECT item_id FROM item_areas) FROM order_items WHERE order_id = ? AND quantity > canceled_qty ORDER BY id`, id)
 	if err != nil {
 		serverErr(w, err)
 		return
@@ -131,7 +132,7 @@ func (s *Server) transferOrder(w http.ResponseWriter, r *http.Request) {
 	var order []int64
 	for rows.Next() {
 		var m movedItem
-		rows.Scan(&m.id, &m.productID, &m.Name, &m.Options, &m.Notes, &m.left, &m.status)
+		rows.Scan(&m.id, &m.productID, &m.Name, &m.Options, &m.Notes, &m.left, &m.status, &m.tracked)
 		m.Quantity = m.left
 		live[m.id] = m
 		order = append(order, m.id)
@@ -212,6 +213,10 @@ func (s *Server) transferOrder(w http.ResponseWriter, r *http.Request) {
 						return
 					}
 					moved[i].id, _ = res.LastInsertId()
+					if _, err := tx.Exec(`INSERT INTO item_areas (item_id, area_id, status, ready_at) SELECT ?, area_id, status, ready_at FROM item_areas WHERE item_id = ?`, moved[i].id, m.id); err != nil {
+						serverErr(w, err)
+						return
+					}
 				} else if _, err := tx.Exec(`UPDATE order_items SET order_id = ? WHERE id = ?`, target, m.id); err != nil {
 					serverErr(w, err)
 					return
@@ -265,7 +270,7 @@ func (s *Server) printTransfer(orderID int64, from, to int, moved []movedItem, u
 	var printers []Printer
 	byPrinter := map[int64][]ticketItem{}
 	for _, m := range moved {
-		if m.status != "pendente" && m.status != "preparando" && m.status != "pronto" {
+		if m.tracked && m.status != "pendente" && m.status != "preparando" && m.status != "pronto" {
 			continue
 		}
 		rows, err := s.db.Query(`SELECT p.id, p.name, p.address, p.paper, p.style FROM product_printers pp

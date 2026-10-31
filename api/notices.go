@@ -66,6 +66,7 @@ func (s *Server) refuseItem(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Quantity int    `json:"quantity"`
 		Reason   string `json:"reason"`
+		AreaID   int64  `json:"area_id"`
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -76,12 +77,11 @@ func (s *Server) refuseItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var qty, canceled, table int
-	var status, name, options, source string
+	var status, name, options string
 	var waiter int64
-	err := s.db.QueryRow(`SELECT i.quantity, i.canceled_qty, i.status, i.product_name, i.options, o.table_number, o.waiter_id,
-		COALESCE((SELECT a.name FROM products p JOIN production_areas a ON a.id = p.area_id WHERE p.id = i.product_id), '')
+	err := s.db.QueryRow(`SELECT i.quantity, i.canceled_qty, i.status, i.product_name, i.options, o.table_number, o.waiter_id
 		FROM order_items i JOIN orders o ON o.id = i.order_id WHERE i.id = ? AND i.order_id = ?`, itemID, id).
-		Scan(&qty, &canceled, &status, &name, &options, &table, &waiter, &source)
+		Scan(&qty, &canceled, &status, &name, &options, &table, &waiter)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, "item não encontrado")
 		return
@@ -104,6 +104,13 @@ func (s *Server) refuseItem(w http.ResponseWriter, r *http.Request) {
 		newStatus = "cancelado"
 	}
 	u := userFrom(r)
+	if u.AreaID > 0 {
+		in.AreaID = u.AreaID
+	}
+	var source string
+	var others int
+	s.db.QueryRow(`SELECT name FROM production_areas WHERE id = ?`, in.AreaID).Scan(&source)
+	s.db.QueryRow(`SELECT COUNT(*) FROM item_areas WHERE item_id = ? AND area_id <> ?`, itemID, in.AreaID).Scan(&others)
 	note := "Recusado na produção: " + reason
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -126,6 +133,9 @@ func (s *Server) refuseItem(w http.ResponseWriter, r *http.Request) {
 	if err := tx.Commit(); err != nil {
 		serverErr(w, err)
 		return
+	}
+	if others > 0 { // as outras áreas do item precisam parar também
+		s.printCancel(id, itemID, in.Quantity, note, u)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -211,13 +221,13 @@ func (s *Server) kitchenHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows, err := s.db.Query(`
-		SELECT i.id, o.table_number, i.product_name, i.options, i.quantity, i.canceled_qty, i.notes, i.status, e.name,
-		       i.created_at, i.ready_at, i.delivered_at, c.name, i.canceled_at, i.cancel_reason, p.area_id, COALESCE((SELECT a.name FROM production_areas a WHERE a.id = p.area_id), '')
-		FROM order_items i JOIN orders o ON o.id = i.order_id JOIN products p ON p.id = i.product_id AND p.kitchen = 1
+		SELECT i.id, o.table_number, i.product_name, i.options, i.quantity, i.canceled_qty, i.notes, CASE WHEN i.status = 'entregue' THEN i.status ELSE ia.status END, e.name,
+		       i.created_at, ia.ready_at, i.delivered_at, c.name, i.canceled_at, i.cancel_reason, ia.area_id, COALESCE((SELECT a.name FROM production_areas a WHERE a.id = ia.area_id), '')
+		FROM order_items i JOIN orders o ON o.id = i.order_id JOIN item_areas ia ON ia.item_id = i.id
 		JOIN employees e ON e.id = i.created_by LEFT JOIN employees c ON c.id = i.canceled_by
-		WHERE (i.status IN ('pronto', 'entregue') OR i.canceled_qty > 0)
+		WHERE (ia.status = 'pronto' OR i.canceled_qty > 0)
 		  AND i.created_at >= datetime(?, 'utc') AND i.created_at < datetime(?, '+1 day', 'utc')
-		  AND (?3 = 0 OR p.area_id = ?3)
+		  AND (?3 = 0 OR ia.area_id = ?3)
 		ORDER BY i.id DESC LIMIT 2000`, from, to, userFrom(r).AreaID)
 	if err != nil {
 		serverErr(w, err)

@@ -14,6 +14,9 @@ const STAGES: Record<Stage, { status: ItemStatus; next: ItemStatus; title: strin
   ordem: { status: "preparando", next: "pronto", title: "Preparando", kicker: "Em preparo · mais antigos primeiro", action: "Pronto", icon: Flame, empty: "Nada em preparo agora." },
 };
 
+/** Um item em duas áreas aparece duas vezes para quem vê todas. */
+const rowKey = (i: ActiveItem) => `${i.id}-${i.area_id}`;
+
 /** Tempo de espera: até 10 min normal, até 20 atenção, depois urgente. */
 const waitTone = (min: number) => (min >= 20 ? "text-accent" : min >= 10 ? "text-orange" : "text-fg-faint");
 
@@ -40,11 +43,11 @@ export function Kitchen({ stage }: { stage: Stage }) {
   const [calling, setCalling] = useState<{ table: number; area: number } | null>(null); // table 0 é sem mesa
 
   async function advance(list: ActiveItem[]) {
-    const ids = new Set(list.map((i) => i.id));
-    setData((old) => old?.map((i) => (ids.has(i.id) ? { ...i, status: cfg.next } : i)) ?? null);
+    const ids = new Set(list.map(rowKey));
+    setData((old) => old?.map((i) => (ids.has(rowKey(i)) ? { ...i, status: cfg.next } : i)) ?? null);
     try {
-      await Promise.all(list.map((it) => api(`/orders/${it.order_id}/items/${it.id}`, { method: "PATCH", body: { status: cfg.next } })));
-      if (cfg.next === "pronto") toast(`Mesa ${pad(list[0].table_number)}: garçom avisado`);
+      await Promise.all(list.map((it) => api(`/orders/${it.order_id}/items/${it.id}`, { method: "PATCH", body: { status: cfg.next, area_id: it.area_id } })));
+      if (cfg.next === "pronto") toast(`Mesa ${pad(list[0].table_number)}: ${list.some((i) => i.also) ? "parte pronta" : "garçom avisado"}`);
     } finally {
       refresh();
     }
@@ -96,11 +99,12 @@ export function Kitchen({ stage }: { stage: Stage }) {
                 </header>
                 <ul className="flex-1 divide-y divide-line">
                   {list.map((it) => (
-                    <li key={it.id} className="flex items-start gap-3 px-5 py-3">
+                    <li key={rowKey(it)} className="flex items-start gap-3 px-5 py-3">
                       <span className="w-9 shrink-0 font-display text-2xl font-light text-accent tabular-nums">{it.quantity}×</span>
                       <div className="min-w-0 flex-1">
                         <p className="text-[1.05rem] leading-snug">{it.product_name}</p>
                         {!area && areas.length > 1 && <p className="label mt-1 text-[0.55rem] text-fg-faint">{it.area_name}</p>}
+                        {it.also && <p className="label mt-1 text-[0.55rem] text-info">Junto com {it.also}</p>}
                         {!!it.transferred_from && <p className="label mt-1 flex items-center gap-1.5 text-[0.55rem] text-warning"><ArrowRightLeft size={11} /> Veio da mesa {pad(it.transferred_from)}</p>}
                         {it.options && <p className="mt-0.5 font-medium text-fg">{it.options}</p>}
                         {it.notes && <p className="mt-1 border-l-2 border-orange bg-orange/10 px-2 py-1 text-sm text-orange">{it.notes}</p>}
@@ -255,7 +259,7 @@ function RefuseSheet({ item, onClose, onDone }: { item: ActiveItem; onClose: () 
     setBusy(true);
     setError("");
     try {
-      await api(`/orders/${item.order_id}/items/${item.id}/refuse`, { method: "POST", body: { quantity: qty, reason } });
+      await api(`/orders/${item.order_id}/items/${item.id}/refuse`, { method: "POST", body: { quantity: qty, reason, area_id: item.area_id } });
       onDone();
     } catch (e) {
       setError((e as Error).message);
@@ -302,7 +306,7 @@ function RefuseSheet({ item, onClose, onDone }: { item: ActiveItem; onClose: () 
         ))}
       </div>
       <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Ou escreva o motivo" className="mt-3 h-11 w-full border-b border-line bg-transparent px-1 text-sm outline-none placeholder:text-fg-faint focus:border-accent" />
-      <p className="mt-4 text-xs text-fg-faint">Sai da comanda e os garçons recebem o aviso na hora.</p>
+      <p className="mt-4 text-xs text-fg-faint">Sai da comanda, inclusive das outras áreas, e os garçons recebem o aviso na hora.</p>
     </Sheet>
   );
 }

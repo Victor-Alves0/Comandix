@@ -26,8 +26,8 @@ export type Product = {
   category: string;
   price_cents: number;
   kitchen: boolean;
-  area_id: number; // área de produção; 0 sai do bar
-  area_name: string;
+  area_ids: number[]; // locais de produção; vazio não tem estados
+  area_names: string[];
   active: boolean;
   printer_ids: number[];
   groups: OptionGroup[]; // complementos (ex.: Sabor)
@@ -64,6 +64,7 @@ export const STATE_LABEL: Record<TableState, string> = { livre: "Livre", consumo
 export type ItemStatus = "pendente" | "preparando" | "pronto" | "entregue" | "cancelado";
 
 export type OrderItem = {
+  tracked: boolean; // passa por local de produção: só esses têm estados
   transferred_from?: number; // mesa de onde veio
   id: number;
   product_id: number;
@@ -154,6 +155,7 @@ export type KitchenRecord = {
 };
 
 export type ActiveItem = {
+  also?: string; // outras áreas que fazem parte do mesmo item
   area_id: number;
   area_name: string;
   transferred_from?: number;
