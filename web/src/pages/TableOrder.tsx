@@ -5,6 +5,8 @@ import { Alert, Button, Empty, IconButton, Kbd, Loading, Sheet, Switch, Tabs, Ta
 import {
   ApiError,
   newSendKey,
+  pendingKey,
+  settleKey,
   ago,
   api,
   clock,
@@ -810,12 +812,15 @@ function TransferSheet({ table, only, onMoved, onClose }: { table: number; only:
     if (!from || !picked.size || !ready || busy) return;
     setBusy(true);
     const units = sum(picked);
+    const scope = `transferencia_${from.id}`;
     try {
-      const r = await api<{ prints?: PrintResult[] }>(`/orders/${from.id}/transfer`, { method: "POST", body: { table_number: Number(to), items: [...picked].map(([id, quantity]) => ({ id, quantity })) } });
-      toast(`${units} ${units === 1 ? "item" : "itens"} da mesa ${pad(from.table_number)} para a ${pad(Number(to))}`);
+      const r = await api<{ prints?: PrintResult[]; replayed?: boolean }>(`/orders/${from.id}/transfer`, { method: "POST", body: { key: pendingKey(scope), table_number: Number(to), items: [...picked].map(([id, quantity]) => ({ id, quantity })) } });
+      settleKey(scope);
+      toast(r.replayed ? "Essa transferência já tinha sido feita" : `${units} ${units === 1 ? "item" : "itens"} da mesa ${pad(from.table_number)} para a ${pad(Number(to))}`);
       lastTo.current = Number(to);
       onMoved(r.prints ?? []);
     } catch (e) {
+      settleKey(scope, e);
       toast((e as Error).message, "error");
     }
     setPickA(new Map());
@@ -1267,28 +1272,33 @@ function AdvancesSheet({ order, onChange, onPrints, onClose }: { order: Order; o
   const due = Math.max(0, subtotal - paid);
   const value = amount ? cents(amount) : due;
 
-  async function run(path: string, body: unknown, done: string) {
+  async function run(path: string, body: unknown, done: string, scope?: string) {
     setBusy(true);
     setError("");
     try {
-      const res = await api<Order | { order: Order; prints: PrintResult[] | null }>(path, { method: "POST", body });
+      const res = await api<Order | { order: Order; prints: PrintResult[] | null; replayed?: boolean }>(path, { method: "POST", body });
+      if (scope) settleKey(scope);
       if ("order" in res) {
         onChange(res.order);
         onPrints(res.prints);
-      } else onChange(res);
-      toast(done);
+        toast(res.replayed ? "Esse adiantamento já estava registrado" : done);
+      } else {
+        onChange(res);
+        toast(done);
+      }
       setAmount("");
       setPayer("");
       setCanceling(null);
       setReason("");
     } catch (e) {
+      if (scope) settleKey(scope, e);
       setError((e as Error).message);
     } finally {
       setBusy(false);
     }
   }
 
-  const receive = () => !busy && run(`/orders/${order.id}/advances`, { method_id: method, amount_cents: value, payer_name: payer }, `Adiantamento de ${money(value)} recebido`);
+  const receive = () => !busy && run(`/orders/${order.id}/advances`, { key: pendingKey(`adiantamento_${order.id}`), method_id: method, amount_cents: value, payer_name: payer }, `Adiantamento de ${money(value)} recebido`, `adiantamento_${order.id}`);
 
   return (
     <Sheet

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -218,4 +219,217 @@ func TestLaunchKeysDoNotBreakOldDatabases(t *testing.T) {
 		t.Fatal(err)
 	}
 	eq(t, "tabela recriada", a.count(`SELECT COUNT(*) FROM sqlite_master WHERE name = 'launch_keys'`), 1)
+}
+
+// Adiantamento e transferência
+
+type actionOut struct {
+	Order    Order `json:"order"`
+	OrderID  int64 `json:"order_id"`
+	Replayed bool  `json:"replayed"`
+}
+
+func advance(a *app, orderID int64, key string, cents int64) (int, actionOut) {
+	a.t.Helper()
+	var out actionOut
+	status, body := a.do("POST", fmt.Sprintf("/api/orders/%d/advances", orderID), a.admin, line{"key": key, "method_id": 1, "amount_cents": cents})
+	if status == http.StatusCreated {
+		decode(a.t, body, &out)
+	}
+	return status, out
+}
+
+func transfer(a *app, orderID int64, key string, table int, items ...line) (int, actionOut) {
+	a.t.Helper()
+	var out actionOut
+	status, body := a.do("POST", transferPath(orderID), a.admin, line{"key": key, "table_number": table, "items": items})
+	if status == http.StatusOK {
+		decode(a.t, body, &out)
+	}
+	return status, out
+}
+
+const advanceRows = `SELECT COUNT(*) FROM order_payments WHERE advance = 1`
+
+// O caixa recebeu, a resposta se perdeu e apertou de novo: o dinheiro entra uma vez só.
+func TestRepeatedAdvanceReceivesOnce(t *testing.T) {
+	a := newApp(t)
+	a.openCash(0)
+	pr := startPrinter(t)
+	a.printer(pr.addr, false, true)
+	a.s.setSetting("advance_receipt", 1)
+	_, o := send(a, 1, "", item(a.product("Prato", 1000), 2))
+
+	status, first := advance(a, o.Order.ID, keyA, 500)
+	eq(t, "recebeu", status, http.StatusCreated)
+	eq(t, "não é repetição", first.Replayed, false)
+	pr.next(t)
+	status, again := advance(a, o.Order.ID, keyA, 500)
+	eq(t, "repetição responde como sucesso", status, http.StatusCreated)
+	eq(t, "avisa que é repetição", again.Replayed, true)
+	eq(t, "pago só uma vez", *again.Order.PaidCents, 500)
+	eq(t, "uma linha", a.count(advanceRows), 1)
+	eq(t, "um recibo", a.count(`SELECT COUNT(*) FROM print_jobs`), 1)
+}
+
+func TestAdvanceWithOtherValueIsRefusedAndNewKeyWorks(t *testing.T) {
+	a := newApp(t)
+	a.openCash(0)
+	_, o := send(a, 1, "", item(a.product("Prato", 1000), 2))
+	advance(a, o.Order.ID, keyA, 500)
+	status, _ := advance(a, o.Order.ID, keyA, 600)
+	eq(t, "outro valor com o mesmo código", status, http.StatusUnprocessableEntity)
+	eq(t, "nada entrou", a.count(advanceRows), 1)
+	status, _ = advance(a, o.Order.ID, keyB, 500)
+	eq(t, "dois clientes pagando igual", status, http.StatusCreated)
+	eq(t, "duas linhas", a.count(advanceRows), 2)
+}
+
+func TestAdvanceReplayWorksAfterTheTableChanged(t *testing.T) {
+	a := newApp(t)
+	a.openCash(0)
+	p := a.product("Prato", 1000)
+	_, from := send(a, 1, "", item(p, 2))
+	_, to := send(a, 2, "", item(p, 1))
+	advance(a, from.Order.ID, keyA, 500)
+	transfer(a, from.Order.ID, "", 2) // funde: a comanda de origem some
+
+	status, again := advance(a, from.Order.ID, keyA, 500)
+	eq(t, "repetição depois da fusão", status, http.StatusCreated)
+	eq(t, "aponta a comanda de agora", again.Order.ID, to.Order.ID)
+	eq(t, "uma linha", a.count(advanceRows), 1)
+
+	a.s.db.Exec(`UPDATE orders SET status = 'closed' WHERE id = ?`, to.Order.ID)
+	status, _ = advance(a, from.Order.ID, keyA, 500)
+	eq(t, "repetição com a conta fechada", status, http.StatusCreated)
+}
+
+func TestRefusedAdvanceFreesTheKey(t *testing.T) {
+	a := newApp(t)
+	a.openCash(0)
+	_, o := send(a, 1, "", item(a.product("Prato", 1000), 1))
+	status, _ := advance(a, o.Order.ID, keyA, 5000)
+	eq(t, "acima do que falta", status, http.StatusBadRequest)
+	eq(t, "código livre", a.count(`SELECT COUNT(*) FROM action_keys`), 0)
+	status, _ = advance(a, o.Order.ID, keyA, 500)
+	eq(t, "corrigido, entra", status, http.StatusCreated)
+}
+
+func TestConcurrentAdvanceRepeatsReceiveOnce(t *testing.T) {
+	a := newApp(t)
+	a.openCash(0)
+	_, o := send(a, 1, "", item(a.product("Prato", 1000), 2))
+	var wg sync.WaitGroup
+	statuses := make([]int, 12)
+	for i := range statuses {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			statuses[i], _ = a.do("POST", fmt.Sprintf("/api/orders/%d/advances", o.Order.ID), a.admin, line{"key": keyA, "method_id": 1, "amount_cents": 500})
+		}()
+	}
+	wg.Wait()
+	for _, s := range statuses {
+		eq(t, "todas respondem sucesso", s, http.StatusCreated)
+	}
+	eq(t, "uma linha", a.count(advanceRows), 1)
+}
+
+func TestRepeatedPartialTransferMovesOnce(t *testing.T) {
+	a := newApp(t)
+	a.openCash(0)
+	pr := startPrinter(t)
+	p := a.product("Chope", 1000)
+	a.printer(pr.addr, true, false, p)
+	a.s.setSetting("transfer_ticket", 1)
+	_, o := send(a, 1, "", item(p, 3))
+	pr.next(t)
+	pick := line{"id": o.Order.Items[0].ID, "quantity": 1}
+
+	status, first := transfer(a, o.Order.ID, keyA, 5, pick)
+	eq(t, "transferiu", status, http.StatusOK)
+	pr.next(t)
+	status, again := transfer(a, o.Order.ID, keyA, 5, pick)
+	eq(t, "repetição responde como sucesso", status, http.StatusOK)
+	eq(t, "avisa que é repetição", again.Replayed, true)
+	eq(t, "mesma comanda de destino", again.OrderID, first.OrderID)
+	eq(t, "ficam 2 na origem", a.count(`SELECT quantity FROM order_items WHERE order_id = ?`, o.Order.ID), 2)
+	eq(t, "1 no destino", a.count(`SELECT quantity FROM order_items WHERE order_id = ?`, first.OrderID), 1)
+	eq(t, "um registro", a.count(`SELECT COUNT(*) FROM transfers`), 1)
+	eq(t, "um pedido e um aviso", a.count(`SELECT COUNT(*) FROM print_jobs`), 2)
+
+	status, _ = transfer(a, o.Order.ID, keyA, 6, pick)
+	eq(t, "outra mesa com o mesmo código", status, http.StatusUnprocessableEntity)
+	status, _ = transfer(a, o.Order.ID, keyB, 5, pick)
+	eq(t, "transferir mais um de verdade", status, http.StatusOK)
+	eq(t, "ficou 1 na origem", a.count(`SELECT quantity FROM order_items WHERE order_id = ?`, o.Order.ID), 1)
+}
+
+// Transferir a mesa inteira apaga a comanda de origem: sem o código, repetir daria "não encontrada".
+func TestRepeatedWholeTransferWorksAfterOriginIsGone(t *testing.T) {
+	a := newApp(t)
+	a.openCash(0)
+	p := a.product("Prato", 1000)
+	_, from := send(a, 1, "", item(p, 2))
+	_, to := send(a, 2, "", item(p, 1))
+	status, first := transfer(a, from.Order.ID, keyA, 2)
+	eq(t, "fundiu", status, http.StatusOK)
+	eq(t, "destino", first.OrderID, to.Order.ID)
+	status, again := transfer(a, from.Order.ID, keyA, 2)
+	eq(t, "repetição", status, http.StatusOK)
+	eq(t, "avisa", again.Replayed, true)
+	eq(t, "aponta o destino", again.OrderID, to.Order.ID)
+	eq(t, "um registro", a.count(`SELECT COUNT(*) FROM transfers`), 1)
+	eq(t, "conta certa", *a.order(to.Order.ID).TotalCents, 3000)
+}
+
+func TestConcurrentTransferRepeatsMoveOnce(t *testing.T) {
+	a := newApp(t)
+	a.openCash(0)
+	_, o := send(a, 1, "", item(a.product("Chope", 1000), 5))
+	pick := []line{{"id": o.Order.Items[0].ID, "quantity": 1}}
+	var wg sync.WaitGroup
+	statuses := make([]int, 12)
+	for i := range statuses {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			statuses[i], _ = a.do("POST", transferPath(o.Order.ID), a.admin, line{"key": keyA, "table_number": 5, "items": pick})
+		}()
+	}
+	wg.Wait()
+	for _, s := range statuses {
+		eq(t, "todas respondem sucesso", s, http.StatusOK)
+	}
+	eq(t, "um registro", a.count(`SELECT COUNT(*) FROM transfers`), 1)
+	eq(t, "ficam 4 na origem", a.count(`SELECT quantity FROM order_items WHERE order_id = ?`, o.Order.ID), 4)
+}
+
+// A comanda entra junto: se não der para pôr na fila, a mesa não muda e o código fica livre.
+func TestTransferAndTicketSaveTogether(t *testing.T) {
+	a := newApp(t)
+	a.openCash(0)
+	pr := startPrinter(t)
+	p := a.product("Chope", 1000)
+	a.printer(pr.addr, true, false, p)
+	_, o := send(a, 1, "", item(p, 3))
+	pr.next(t)
+	a.s.setSetting("transfer_ticket", 1)
+	a.s.db.Exec(`DROP TABLE print_jobs`)
+
+	status, _ := transfer(a, o.Order.ID, keyA, 5)
+	eq(t, "falhou", status, http.StatusInternalServerError)
+	eq(t, "continua na mesa 1", a.count(`SELECT table_number FROM orders WHERE id = ?`, o.Order.ID), 1)
+	eq(t, "sem registro", a.count(`SELECT COUNT(*) FROM transfers`), 0)
+	eq(t, "código livre", a.count(`SELECT COUNT(*) FROM action_keys`), 0)
+}
+
+func TestMalformedKeyIsRefusedOnActions(t *testing.T) {
+	a := newApp(t)
+	a.openCash(0)
+	_, o := send(a, 1, "", item(a.product("Prato", 1000), 2))
+	status, _ := advance(a, o.Order.ID, "curto", 500)
+	eq(t, "adiantamento", status, http.StatusBadRequest)
+	status, _ = transfer(a, o.Order.ID, "curto", 5)
+	eq(t, "transferência", status, http.StatusBadRequest)
 }

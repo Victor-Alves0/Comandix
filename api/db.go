@@ -162,6 +162,13 @@ CREATE TABLE IF NOT EXISTS launch_keys (
 	first_item  INTEGER NOT NULL, -- primeiro item do envio: acha a comanda mesmo depois de transferida
 	created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS action_keys (
+	key         TEXT PRIMARY KEY,
+	fingerprint TEXT NOT NULL,    -- ação e conteúdo: mesmo código com outro conteúdo é recusado
+	ref         INTEGER NOT NULL, -- o que foi criado (adiantamento ou transferência)
+	created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 `
 
 func openDB(path string) *sql.DB {
@@ -200,6 +207,7 @@ func (s *Server) dbMaintenance() {
 	for range time.Tick(time.Hour) {
 		s.db.Exec(`DELETE FROM notices WHERE created_at < datetime('now', '-7 days')`)
 		s.db.Exec(`DELETE FROM launch_keys WHERE created_at < datetime('now', '-7 days')`)
+		s.db.Exec(`DELETE FROM action_keys WHERE created_at < datetime('now', '-7 days')`)
 		s.db.Exec(`PRAGMA optimize`)
 	}
 }

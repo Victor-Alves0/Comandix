@@ -90,17 +90,29 @@ type movedItem struct {
 // Se a mesa de destino já estiver aberta, os itens entram na comanda dela (juntar mesas).
 func (s *Server) transferOrder(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r, "id")
-	if !ok || !s.cashAllowsOrders(w) || !s.openOrderOrFail(w, id) {
+	if !ok {
 		return
 	}
 	var in struct {
-		TableNumber int `json:"table_number"`
+		Key         string `json:"key"`
+		TableNumber int    `json:"table_number"`
 		Items       []struct {
 			ID       int64 `json:"id"`
 			Quantity int   `json:"quantity"`
 		} `json:"items"`
 	}
-	if !readJSON(w, r, &in) {
+	if !readJSON(w, r, &in) || !validKey(w, in.Key) {
+		return
+	}
+	print := actionPrint("transferencia", id, in.TableNumber, in.Items)
+	const changed = "a transferência anterior já foi feita: confira as mesas antes de transferir de novo"
+	replay := func(ref int64) {
+		orderID := id
+		s.rdb.QueryRow(`SELECT to_order FROM transfers WHERE id = ?`, ref).Scan(&orderID)
+		writeJSON(w, http.StatusOK, map[string]any{"table_number": in.TableNumber, "order_id": orderID, "prints": nil, "replayed": true})
+	}
+	// Antes das outras validações: transferir a mesa inteira pode ter apagado a comanda de origem.
+	if keyAnswered(w, s.db, in.Key, print, changed, replay) || !s.cashAllowsOrders(w) || !s.openOrderOrFail(w, id) {
 		return
 	}
 	var from, waiter int64
@@ -122,6 +134,9 @@ func (s *Server) transferOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
+	if keyAnswered(w, tx, in.Key, print, changed, func(ref int64) { tx.Rollback(); replay(ref) }) {
+		return
+	}
 
 	rows, err := tx.Query(`SELECT id, product_id, product_name, options, notes, quantity - canceled_qty, status, id IN (SELECT item_id FROM item_areas) FROM order_items WHERE order_id = ? AND quantity > canceled_qty ORDER BY id`, id)
 	if err != nil {
@@ -238,6 +253,7 @@ func (s *Server) transferOrder(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	var transferID int64
 	if len(moved) > 0 {
 		lines := make([]TransferLine, len(moved))
 		for i, m := range moved {
@@ -248,35 +264,55 @@ func (s *Server) transferOrder(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		items, _ := json.Marshal(lines)
-		if _, err := tx.Exec(`INSERT INTO transfers (from_order, to_order, from_table, to_table, whole, items, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			id, target, from, in.TableNumber, b2i(whole), string(items), u.ID); err != nil {
+		res, err := tx.Exec(`INSERT INTO transfers (from_order, to_order, from_table, to_table, whole, items, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			id, target, from, in.TableNumber, b2i(whole), string(items), u.ID)
+		if err != nil {
+			serverErr(w, err)
+			return
+		}
+		transferID, _ = res.LastInsertId()
+	}
+	if err := saveKey(tx, in.Key, print, transferID); err != nil {
+		serverErr(w, err)
+		return
+	}
+	// A comanda entra na fila junto com a transferência: não existe mesa trocada sem aviso à cozinha.
+	var jobs []job
+	if printing {
+		if jobs, err = transferJobs(tx, target, int(from), in.TableNumber, moved, u); err != nil {
 			serverErr(w, err)
 			return
 		}
 	}
+	queued, err := s.enqueue(tx, jobs, u.ID)
+	if err != nil {
+		serverErr(w, err)
+		return
+	}
 	if err := tx.Commit(); err != nil {
+		s.spool.forget(queued)
 		serverErr(w, err)
 		return
 	}
 	var prints []PrintResult
 	if printing {
-		prints = s.printTransfer(target, int(from), in.TableNumber, moved, u)
+		prints = s.release(queued)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"table_number": in.TableNumber, "order_id": target, "prints": prints})
 }
 
-// printTransfer avisa cada impressora do que ainda está em produção nela e mudou de mesa.
-func (s *Server) printTransfer(orderID int64, from, to int, moved []movedItem, u User) []PrintResult {
+// transferJobs avisa cada impressora do que ainda está em produção nela e mudou de mesa.
+func transferJobs(q queryer, orderID int64, from, to int, moved []movedItem, u User) ([]job, error) {
 	var printers []Printer
 	byPrinter := map[int64][]ticketItem{}
 	for _, m := range moved {
 		if m.tracked && m.status != "pendente" && m.status != "preparando" && m.status != "pronto" {
 			continue
 		}
-		rows, err := s.db.Query(`SELECT p.id, p.name, p.address, p.paper, p.style FROM product_printers pp
+		rows, err := q.Query(`SELECT p.id, p.name, p.address, p.paper, p.style FROM product_printers pp
 			JOIN printers p ON p.id = pp.printer_id AND p.active = 1 AND p.print_orders = 1 WHERE pp.product_id = ?`, m.productID)
 		if err != nil {
-			continue
+			return nil, err
 		}
 		for rows.Next() {
 			var p Printer
@@ -294,7 +330,7 @@ func (s *Server) printTransfer(orderID int64, from, to int, moved []movedItem, u
 		jobs = append(jobs, job{printer: p, kind: "pedido", orderID: &orderID, table: &table,
 			summary: fmt.Sprintf("Transferência: mesa %d para %d", from, to), payload: transferTicket(p, from, to, u.Name, byPrinter[p.ID])})
 	}
-	return s.dispatch(jobs, u.ID)
+	return jobs, nil
 }
 
 // transferTicket: a mesa gigante é a nova; os itens são os que mudaram.

@@ -320,6 +320,23 @@ export function newSendKey() {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+const PENDING_KEY = "comandix_envio_";
+
+/** Código da ação sem resposta confirmada: o mesmo até o servidor responder, mesmo se a tela recarregar. */
+export function pendingKey(scope: string) {
+  const saved = localStorage.getItem(PENDING_KEY + scope);
+  if (saved) return saved;
+  const key = newSendKey();
+  localStorage.setItem(PENDING_KEY + scope, key);
+  return key;
+}
+
+/** Sem rede ou erro 5xx a ação pode ter sido gravada: o código fica para a repetição. Com 4xx foi recusada. */
+export function settleKey(scope: string, e?: unknown) {
+  const status = e instanceof ApiError ? e.status : 200;
+  if (status >= 200 && status < 500) localStorage.removeItem(PENDING_KEY + scope);
+}
+
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) {

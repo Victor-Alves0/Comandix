@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fakeApi, user } from "../test/server";
-import { ApiError, ago, newSendKey, api, can, clock, isFinancial, isoDay, minutesSince, money, normalize, pad, parseDate, paymentLabel, printFailed, setUnauthorizedHandler, since, tableState, toCents, tokenStore, type OpenTable } from "./api";
+import { ApiError, ago, newSendKey, pendingKey, settleKey, api, can, clock, isFinancial, isoDay, minutesSince, money, normalize, pad, parseDate, paymentLabel, printFailed, setUnauthorizedHandler, since, tableState, toCents, tokenStore, type OpenTable } from "./api";
 
 const realCrypto = globalThis.crypto;
 const nbsp = (s: string) => s.replace(/ /g, " ");
@@ -196,5 +196,29 @@ describe("código de envio", () => {
     vi.stubGlobal("crypto", { getRandomValues: (a: Uint8Array<ArrayBuffer>) => realCrypto.getRandomValues(a) });
     expect(newSendKey()).toHaveLength(32);
     vi.unstubAllGlobals();
+  });
+});
+
+describe("código de ação sem resposta", () => {
+  it("continua o mesmo até o servidor responder", () => {
+    localStorage.clear();
+    const key = pendingKey("x");
+    expect(pendingKey("x")).toBe(key);
+    expect(pendingKey("y")).not.toBe(key);
+  });
+  it("sem rede ou com erro do servidor, fica: a ação pode ter sido gravada", () => {
+    localStorage.clear();
+    const key = pendingKey("x");
+    settleKey("x", new ApiError(0, "sem rede"));
+    settleKey("x", new ApiError(500, "falha"));
+    expect(pendingKey("x")).toBe(key);
+  });
+  it("com sucesso ou recusa, libera: a próxima ação é outra", () => {
+    for (const e of [undefined, new ApiError(400, "inválido"), new ApiError(422, "confira")]) {
+      localStorage.clear();
+      const key = pendingKey("x");
+      settleKey("x", e);
+      expect(pendingKey("x")).not.toBe(key);
+    }
   });
 });

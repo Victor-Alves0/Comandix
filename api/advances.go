@@ -44,18 +44,24 @@ func (s *Server) loadAdvances(orderID int64) ([]Advance, error) {
 // addAdvance recebe parte da conta. Vai até o que ainda falta dos itens lançados.
 func (s *Server) addAdvance(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r, "id")
-	if !ok || !s.openOrderOrFail(w, id) {
+	if !ok {
 		return
 	}
 	var in struct {
+		Key         string `json:"key"`
 		MethodID    int64  `json:"method_id"`
 		AmountCents int64  `json:"amount_cents"`
 		PayerName   string `json:"payer_name"`
 	}
-	if !readJSON(w, r, &in) {
+	if !readJSON(w, r, &in) || !validKey(w, in.Key) {
 		return
 	}
 	in.PayerName = strings.TrimSpace(in.PayerName)
+	print := actionPrint("adiantamento", id, in.MethodID, in.AmountCents, in.PayerName)
+	const changed = "o adiantamento anterior já foi registrado: confira antes de receber de novo"
+	if keyAnswered(w, s.db, in.Key, print, changed, func(ref int64) { s.replayAdvance(w, ref) }) || !s.openOrderOrFail(w, id) {
+		return
+	}
 	if len([]rune(in.PayerName)) > 60 {
 		writeErr(w, http.StatusBadRequest, "nome longo demais (máximo 60 caracteres)")
 		return
@@ -77,6 +83,10 @@ func (s *Server) addAdvance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
+	// De novo aqui dentro: duas repetições ao mesmo tempo passam pela conferência de cima, mas só uma grava por vez.
+	if keyAnswered(w, tx, in.Key, print, changed, func(ref int64) { tx.Rollback(); s.replayAdvance(w, ref) }) {
+		return
+	}
 	var orderStatus string
 	var due int64
 	err = tx.QueryRow(`SELECT o.status,
@@ -95,8 +105,14 @@ func (s *Server) addAdvance(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "o adiantamento vai até "+brl(due))
 		return
 	}
-	if _, err := tx.Exec(`INSERT INTO order_payments (order_id, method_id, method_name, payer_name, amount_cents, advance, created_by, session_id)
-		VALUES (?, ?, ?, ?, ?, 1, ?, ?)`, id, in.MethodID, name, in.PayerName, in.AmountCents, userFrom(r).ID, session); err != nil {
+	res, err := tx.Exec(`INSERT INTO order_payments (order_id, method_id, method_name, payer_name, amount_cents, advance, created_by, session_id)
+		VALUES (?, ?, ?, ?, ?, 1, ?, ?)`, id, in.MethodID, name, in.PayerName, in.AmountCents, userFrom(r).ID, session)
+	if err != nil {
+		serverErr(w, err)
+		return
+	}
+	payment, _ := res.LastInsertId()
+	if err := saveKey(tx, in.Key, print, payment); err != nil {
 		serverErr(w, err)
 		return
 	}
@@ -114,6 +130,21 @@ func (s *Server) addAdvance(w http.ResponseWriter, r *http.Request) {
 		prints = s.printAdvance(o, name, in.AmountCents, userFrom(r))
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"order": o, "prints": prints})
+}
+
+// replayAdvance responde um adiantamento repetido com a comanda onde ele está hoje (pode ter sido transferido).
+func (s *Server) replayAdvance(w http.ResponseWriter, payment int64) {
+	var orderID int64
+	if err := s.rdb.QueryRow(`SELECT order_id FROM order_payments WHERE id = ?`, payment).Scan(&orderID); err != nil {
+		serverErr(w, err)
+		return
+	}
+	o, err := s.loadOrder(orderID)
+	if err != nil {
+		serverErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"order": o, "prints": nil, "replayed": true})
 }
 
 // cancelAdvance devolve um adiantamento ao cliente: sai das somas (e do dinheiro esperado na gaveta).

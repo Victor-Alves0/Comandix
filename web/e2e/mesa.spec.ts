@@ -212,3 +212,89 @@ test("dois pedidos iguais de verdade continuam lançando", async ({ page, api, l
   }
   expect((await api.get("/tables/43")).order.total_cents).toBe(2000);
 });
+
+function loseFirstAnswerOf(page: import("@playwright/test").Page, path: string) {
+  let lost = false;
+  return page.route(`**/api${path}`, async (route) => {
+    if (lost) return route.continue();
+    lost = true;
+    await route.fetch();
+    await route.abort("connectionreset");
+  });
+}
+
+async function openAdvances(page: import("@playwright/test").Page, table: number) {
+  await page.goto(`/mesa/${table}`);
+  await expect(page.getByRole("button", { name: "Mais ações", exact: true }).first()).toBeVisible();
+  await page.keyboard.press("a");
+}
+
+test("adiantamento com resposta perdida: repetir não recebe duas vezes", async ({ page, api, login }) => {
+  const check = watchErrors(page);
+  const p = await product(api, "Conta", 2000);
+  const o = await launch(api, 44, { id: p.id });
+  await loseFirstAnswerOf(page, `/orders/${o.id}/advances`);
+  await login(page);
+  await openAdvances(page, 44);
+  await page.getByPlaceholder("Quem adiantou").fill("Ana");
+  await page.locator('input[inputmode="decimal"]').fill("5,00");
+  await page.getByRole("button", { name: /Receber adiantamento/ }).click();
+  await expect(page.getByText(/Sem conexão/).first()).toBeVisible();
+  await page.getByRole("button", { name: /Receber adiantamento/ }).click();
+  await expect(page.getByText("Esse adiantamento já estava registrado")).toBeVisible();
+  const order = (await api.get("/tables/44")).order;
+  expect(order.paid_cents).toBe(500);
+  expect(order.advances).toHaveLength(1);
+  check();
+});
+
+test("adiantamento com resposta perdida e tela recarregada: o código sobrevive", async ({ page, api, login }) => {
+  const p = await product(api, "Conta", 2000);
+  const o = await launch(api, 45, { id: p.id });
+  await loseFirstAnswerOf(page, `/orders/${o.id}/advances`);
+  await login(page);
+  await openAdvances(page, 45);
+  await page.locator('input[inputmode="decimal"]').fill("5,00");
+  await page.getByRole("button", { name: /Receber adiantamento/ }).click();
+  await expect(page.getByText(/Sem conexão/).first()).toBeVisible();
+  await openAdvances(page, 45);
+  await page.locator('input[inputmode="decimal"]').fill("5,00");
+  await page.getByRole("button", { name: /Receber adiantamento/ }).click();
+  await expect(page.getByText("Esse adiantamento já estava registrado")).toBeVisible();
+  expect((await api.get("/tables/45")).order.advances).toHaveLength(1);
+  // Avisado, receber o mesmo valor de outro cliente é um adiantamento novo.
+  await page.locator('input[inputmode="decimal"]').fill("5,00");
+  await page.getByRole("button", { name: /Receber adiantamento/ }).click();
+  await expect.poll(async () => (await api.get("/tables/45")).order.advances.length).toBe(2);
+});
+
+test("transferência com resposta perdida: repetir não move duas vezes", async ({ page, api, login }) => {
+  const check = watchErrors(page);
+  const p = await product(api, "Chope", 1000);
+  const name = await productName(api, p.id);
+  const o = await launch(api, 46, { id: p.id, qty: 3 });
+  await loseFirstAnswerOf(page, `/orders/${o.id}/transfer`);
+  await login(page);
+  await page.goto("/mesa/46");
+  await expect(page.getByRole("button", { name: "Mais ações", exact: true }).first()).toBeVisible();
+  await page.keyboard.press("t");
+  await page.getByLabel("Número da mesa").last().fill("47");
+
+  const pickOne = async () => {
+    await page.locator("button[aria-pressed]", { hasText: name }).first().click();
+    const one = page.getByRole("button", { name: /^Transferir 1/ });
+    for (let i = 0; i < 3 && !(await one.count()); i++) await page.getByRole("button", { name: `Menos ${name}` }).first().click();
+    await one.click();
+  };
+  await pickOne();
+  await expect(page.getByText(/Sem conexão/).first()).toBeVisible();
+  await expect.poll(async () => (await api.get("/tables/47")).order?.total_cents).toBe(1000);
+  await pickOne();
+  await expect(page.getByText("Essa transferência já tinha sido feita")).toBeVisible();
+  expect((await api.get("/tables/46")).order.total_cents).toBe(2000);
+  expect((await api.get("/tables/47")).order.total_cents).toBe(1000);
+  // Avisado, transferir mais um é uma transferência nova.
+  await pickOne();
+  await expect.poll(async () => (await api.get("/tables/47")).order.total_cents).toBe(2000);
+  check();
+});
