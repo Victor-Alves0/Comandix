@@ -281,7 +281,7 @@ function InService({ shown, onToggle, open, mine, setMine, idle, onMenu }: { sho
 
       {!shown ? null : open.length === 0 ? (
         <Empty icon={<Coffee size={28} strokeWidth={1.2} />} title={mine ? "Nenhuma mesa sua" : "Salão vazio"}>
-          Digite o número da mesa para abrir uma comanda.
+          Digite o número da mesa para abrir.
         </Empty>
       ) : (
         <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-1">

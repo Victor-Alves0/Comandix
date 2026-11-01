@@ -10,11 +10,11 @@ import (
 func (s *Server) openOrderOrFail(w http.ResponseWriter, id int64) bool {
 	var status string
 	if err := s.rdb.QueryRow(`SELECT status FROM orders WHERE id = ?`, id).Scan(&status); err != nil {
-		writeErr(w, http.StatusNotFound, "comanda não encontrada")
+		writeErr(w, http.StatusNotFound, "conta não encontrada")
 		return false
 	}
 	if status != "open" {
-		writeErr(w, http.StatusConflict, "comanda já está fechada")
+		writeErr(w, http.StatusConflict, "a conta já está fechada")
 		return false
 	}
 	return true
@@ -75,7 +75,7 @@ func (s *Server) cancelItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if orderStatus != "open" {
-		writeErr(w, http.StatusConflict, "comanda já está fechada")
+		writeErr(w, http.StatusConflict, "a conta já está fechada")
 		return
 	}
 	left := qty - canceled
@@ -281,7 +281,7 @@ func (s *Server) closeOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		writeErr(w, http.StatusConflict, "comanda já está fechada")
+		writeErr(w, http.StatusConflict, "a conta já está fechada")
 		return
 	}
 	if fromDrawer > 0 {

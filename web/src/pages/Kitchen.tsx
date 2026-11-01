@@ -311,7 +311,7 @@ function RefuseSheet({ item, onClose, onDone }: { item: ActiveItem; onClose: () 
         ))}
       </div>
       <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Ou escreva o motivo" className="mt-3 h-11 w-full border-b border-line bg-transparent px-1 text-sm outline-none placeholder:text-fg-faint focus:border-accent" />
-      <p className="mt-4 text-xs text-fg-faint">Sai da comanda, inclusive das outras áreas, e os garçons recebem o aviso na hora.</p>
+      <p className="mt-4 text-xs text-fg-faint">Sai da mesa, inclusive das outras áreas, e os garçons recebem o aviso na hora.</p>
     </Sheet>
   );
 }

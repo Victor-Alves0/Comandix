@@ -253,7 +253,7 @@ function TableScreen() {
       {/* Dados da comanda, como no caixa: quem abriu, quando, há quanto tempo sem pedido e quando pediu a conta. */}
       {order && (
         <dl className={cx("entra mb-4 grid-cols-2 border border-line bg-surface-0/60 sm:mb-8 sm:grid sm:grid-cols-4", infoOpen ? "grid" : "hidden")} style={stagger(1)}>
-          <Info label="Comanda" value={`#${order.id}`} detail={order.waiter_name} />
+          <Info label="Sequência" value={`#${order.id}`} detail={order.waiter_name} />
           <Info label="Abertura" value={`${parseDate(order.opened_at).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} ${clock(order.opened_at)}`} detail={`${ago(order.opened_at)}`} />
           <Info label="Último pedido" value={order.items.length && lastAt ? clock(lastAt) : "—"} detail={order.items.length ? ago(lastAt!) : "nenhum ainda"} />
           <Info label="Conta pedida" value={order.bill_requested_at ? clock(order.bill_requested_at) : "—"} detail={order.bill_requested_at ? `${ago(order.bill_requested_at)}` : "ainda não"} tone={order.bill_requested_at ? "text-warning" : undefined} />
@@ -265,7 +265,7 @@ function TableScreen() {
       {!order ? (
         <div className="card entra flex flex-col items-center px-6 py-16 text-center" style={stagger(1)}>
           <Receipt size={34} strokeWidth={1.1} className="text-fg-faint" />
-          <p className="label mt-5 text-fg-muted">Nenhuma comanda aberta</p>
+          <p className="label mt-5 text-fg-muted">Mesa livre</p>
           {may("lancar") && (
             <Button size="lg" className="mt-8" onClick={() => setSheet("add")}>
               <Plus size={16} /> Lançar pedido <Kbd>P</Kbd>
@@ -309,7 +309,7 @@ function TableScreen() {
             )}
 
             {order.items.length === 0 ? (
-              <Empty icon={<Receipt size={30} strokeWidth={1.1} />} title="Comanda aberta">
+              <Empty icon={<Receipt size={30} strokeWidth={1.1} />} title="Mesa aberta">
                 Lance o primeiro pedido ou cancele a mesa.
               </Empty>
             ) : (

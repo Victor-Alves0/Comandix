@@ -320,7 +320,7 @@ function StylePreview({ style, paper }: { style: PrintStyle; paper: 58 | 80 }) {
           {s === "destaque" ? <p className="bg-black px-1 text-left font-bold text-white">COZINHA</p> : <p className="text-[0.75rem] font-bold">COZINHA</p>}
           <p className="my-0.5 text-[1.6rem] leading-none font-light tracking-tight">MESA 07</p>
           <p className={cx(s === "destaque" ? "font-bold" : "text-[0.72rem]")}>30/10/2026 13:40</p>
-          <p className={cx(s === "grande" && "text-[0.72rem]")}>Ana · Comanda #12</p>
+          <p className={cx(s === "grande" && "text-[0.72rem]")}>Ana · Sequência #12</p>
           <p className="my-1 border-t-2 border-double border-black/70" />
         </div>
       )}

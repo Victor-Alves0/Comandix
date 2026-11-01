@@ -243,7 +243,7 @@ func now() string { return time.Now().Format("02/01/2006 15:04") }
 // Sem linha de total: o bar preferiu o cupom terminando no último item.
 func orderTicket(p Printer, area string, table int, orderID int64, waiter string, items []ticketItem) []byte {
 	t := styled(p, "destaque")
-	t.header(strings.ToUpper(area), table, time.Now().Format("02/01/2006  15:04"), fmt.Sprintf("%s  ·  Comanda #%d", waiter, orderID))
+	t.header(strings.ToUpper(area), table, time.Now().Format("02/01/2006  15:04"), fmt.Sprintf("%s  ·  Sequência #%d", waiter, orderID))
 	t.items(items)
 	return t.cut()
 }
@@ -364,7 +364,7 @@ func receiptTicket(p Printer, o *Order, opt billOpts, cashLast int) []byte {
 		}
 		opt.change = max(0, paid-*o.TotalCents)
 	}
-	t.header(title, o.TableNumber, when.Format("02/01/2006  15:04"), fmt.Sprintf("%s  ·  Comanda #%d", o.WaiterName, o.ID))
+	t.header(title, o.TableNumber, when.Format("02/01/2006  15:04"), fmt.Sprintf("%s  ·  Sequência #%d", o.WaiterName, o.ID))
 	for _, it := range o.Items {
 		q := it.Quantity - it.CanceledQty
 		if q <= 0 || it.UnitPriceCents == nil {
@@ -419,7 +419,7 @@ func receiptTicket(p Printer, o *Order, opt billOpts, cashLast int) []byte {
 // advanceTicket é o comprovante de quem pagou só uma parte da conta.
 func advanceTicket(p Printer, o *Order, method string, amount int64, by string) []byte {
 	t := styled(p, "destaque")
-	t.header("ADIANTAMENTO", o.TableNumber, time.Now().Format("02/01/2006  15:04"), fmt.Sprintf("%s  ·  Comanda #%d", by, o.ID))
+	t.header("ADIANTAMENTO", o.TableNumber, time.Now().Format("02/01/2006  15:04"), fmt.Sprintf("%s  ·  Sequência #%d", by, o.ID))
 	t.size(1).bold(true).pair(method, brl(amount)).bold(false).size(0)
 	t.rule()
 	t.pair("Conta até agora", brl(*o.TotalCents))
@@ -616,7 +616,7 @@ func (s *Server) printBillHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	var status string
 	if s.db.QueryRow(`SELECT status FROM orders WHERE id = ?`, id).Scan(&status) != nil {
-		writeErr(w, http.StatusNotFound, "comanda não encontrada")
+		writeErr(w, http.StatusNotFound, "conta não encontrada")
 		return
 	}
 	closed := status == "closed"

@@ -290,7 +290,7 @@ func (s *Server) getOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	o, err := s.loadOrder(id)
 	if errors.Is(err, sql.ErrNoRows) {
-		writeErr(w, http.StatusNotFound, "comanda não encontrada")
+		writeErr(w, http.StatusNotFound, "conta não encontrada")
 		return
 	} else if err != nil {
 		serverErr(w, err)
@@ -364,7 +364,7 @@ func (s *Server) launch(w http.ResponseWriter, r *http.Request, id int64, table 
 	}
 	var status string
 	if err := tx.QueryRow(`SELECT status FROM orders WHERE id = ?`, id).Scan(&status); err != nil || status != "open" {
-		writeErr(w, http.StatusConflict, "comanda não está aberta")
+		writeErr(w, http.StatusConflict, "a conta não está aberta")
 		return
 	}
 	var itemIDs []int64
@@ -479,7 +479,7 @@ func (s *Server) updateItemStatus(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if n, _ := res.RowsAffected(); n == 0 {
-			writeErr(w, http.StatusNotFound, "item não encontrado ou comanda fechada")
+			writeErr(w, http.StatusNotFound, "item não encontrado ou conta fechada")
 			return
 		}
 		var total, done, started int
@@ -504,7 +504,7 @@ func (s *Server) updateItemStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		writeErr(w, http.StatusNotFound, "item não encontrado ou comanda fechada")
+		writeErr(w, http.StatusNotFound, "item não encontrado ou conta fechada")
 		return
 	}
 	if in.AreaID == 0 { // mudou o item inteiro (ex.: garçom marcou entregue): todas as áreas acompanham

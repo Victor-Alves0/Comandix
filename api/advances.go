@@ -83,7 +83,7 @@ func (s *Server) addAdvance(w http.ResponseWriter, r *http.Request) {
 		- COALESCE((SELECT SUM(amount_cents) FROM order_payments WHERE order_id = o.id AND canceled_at IS NULL), 0)
 		FROM orders o WHERE o.id = ?`, id).Scan(&orderStatus, &due)
 	if err != nil || orderStatus != "open" {
-		writeErr(w, http.StatusConflict, "comanda não está aberta")
+		writeErr(w, http.StatusConflict, "a conta não está aberta")
 		return
 	}
 	if due <= 0 {
