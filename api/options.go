@@ -135,6 +135,12 @@ type execer interface {
 	Exec(string, ...any) (sql.Result, error)
 }
 
+// queryer: o banco ou uma transação, para leituras que acontecem dentro de uma gravação.
+type queryer interface {
+	Query(string, ...any) (*sql.Rows, error)
+	QueryRow(string, ...any) *sql.Row
+}
+
 func saveGroups(db execer, productID int64, groups []OptionGroup) {
 	if groups == nil {
 		return

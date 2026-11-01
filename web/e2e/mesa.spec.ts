@@ -125,3 +125,90 @@ test("o mapa mostra a mesa aberta e abre a mesa ao clicar", async ({ page, api, 
   await page.locator('a[href="/mesa/13"]').last().click(); // o cartão em atendimento, à direita
   await expect(page).toHaveURL(/\/mesa\/13/);
 });
+
+// O cenário real: o servidor gravou, mas a resposta nunca chegou ao celular.
+async function openOrder(page: import("@playwright/test").Page, table: number, name: string) {
+  await page.goto(`/mesa/${table}`);
+  await page.getByRole("button", { name: /Pedido|Lançar/ }).first().click();
+  await page.getByPlaceholder("Buscar no cardápio").fill(name);
+  await page.getByRole("button", { name: `Adicionar ${name}` }).click();
+  await page.keyboard.press("Control+Enter");
+}
+
+function loseFirstAnswer(page: import("@playwright/test").Page, table: number) {
+  let lost = false;
+  return page.route(`**/api/tables/${table}/items`, async (route) => {
+    if (lost) return route.continue();
+    lost = true;
+    await route.fetch(); // chega ao servidor...
+    await route.abort("connectionreset"); // ...e a resposta se perde no Wi-Fi
+  });
+}
+
+async function productName(api: Parameters<typeof product>[0], id: number) {
+  return (await api.get("/products")).find((x: any) => x.id === id).name as string;
+}
+
+test("resposta perdida: enviar de novo não lança nem imprime em dobro", async ({ page, api, login }) => {
+  const check = watchErrors(page);
+  const p = await product(api, "Sem Dobro", 1500);
+  const name = await productName(api, p.id);
+  await loseFirstAnswer(page, 40);
+  await login(page);
+  await openOrder(page, 40, name);
+  await page.getByRole("button", { name: "Confirmar e lançar" }).click();
+  await expect(page.getByText(/Sem conexão/).first()).toBeVisible();
+  expect((await api.get("/tables/40")).order.total_cents).toBe(1500); // o servidor gravou
+  await page.getByRole("button", { name: "Confirmar e lançar" }).click();
+  await expect(page.getByRole("button", { name: "Confirmar e lançar" })).toHaveCount(0);
+  const order = (await api.get("/tables/40")).order;
+  expect(order.items).toHaveLength(1);
+  expect(order.total_cents).toBe(1500);
+  check();
+});
+
+test("resposta perdida e tela recarregada: o código sobrevive no aparelho", async ({ page, api, login }) => {
+  const p = await product(api, "Recarregado", 1500);
+  const name = await productName(api, p.id);
+  await loseFirstAnswer(page, 41);
+  await login(page);
+  await openOrder(page, 41, name);
+  await page.getByRole("button", { name: "Confirmar e lançar" }).click();
+  await expect(page.getByText(/Sem conexão/).first()).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", { name: /Pedido|Lançar/ }).first().click();
+  await page.keyboard.press("Control+Enter");
+  await page.getByRole("button", { name: "Confirmar e lançar" }).click();
+  await expect(page.getByRole("button", { name: "Confirmar e lançar" })).toHaveCount(0);
+  expect((await api.get("/tables/41")).order.items).toHaveLength(1);
+});
+
+test("resposta perdida e pedido alterado: avisa em vez de somar sem ver", async ({ page, api, login }) => {
+  const p = await product(api, "Alterado", 1500);
+  const name = await productName(api, p.id);
+  await loseFirstAnswer(page, 42);
+  await login(page);
+  await openOrder(page, 42, name);
+  await page.getByRole("button", { name: "Confirmar e lançar" }).click();
+  await expect(page.getByText(/Sem conexão/).first()).toBeVisible();
+  await page.getByRole("button", { name: `Mais ${name}` }).first().click();
+  await page.getByRole("button", { name: "Confirmar e lançar" }).click();
+  await expect(page.getByText(/envio anterior já entrou/)).toBeVisible();
+  expect((await api.get("/tables/42")).order.total_cents).toBe(1500);
+  // Depois do aviso, enviar é decisão do garçom e vira pedido novo.
+  await page.getByRole("button", { name: "Confirmar e lançar" }).click();
+  await expect(page.getByRole("button", { name: "Confirmar e lançar" })).toHaveCount(0);
+  expect((await api.get("/tables/42")).order.items).toHaveLength(2);
+});
+
+test("dois pedidos iguais de verdade continuam lançando", async ({ page, api, login }) => {
+  const p = await product(api, "Mais Um", 1000);
+  const name = await productName(api, p.id);
+  await login(page);
+  for (let i = 0; i < 2; i++) {
+    await openOrder(page, 43, name);
+    await page.getByRole("button", { name: "Confirmar e lançar" }).click();
+    await expect(page.getByRole("button", { name: "Confirmar e lançar" })).toHaveCount(0);
+  }
+  expect((await api.get("/tables/43")).order.total_cents).toBe(2000);
+});

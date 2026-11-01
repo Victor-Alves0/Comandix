@@ -1,11 +1,18 @@
 package main
 
 import (
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net/http"
+	"regexp"
 	"strconv"
 )
+
+// validLaunchKey: o código de envio que os aparelhos geram (32 caracteres); aceita de 16 a 64.
+var validLaunchKey = regexp.MustCompile(`^[A-Za-z0-9_-]{16,64}$`)
 
 // ---- Salão ----
 
@@ -329,10 +336,8 @@ func (s *Server) addItemsToTable(w http.ResponseWriter, r *http.Request) {
 // launch grava os itens na comanda id ou, com table, na comanda aberta da mesa (cria se não houver).
 // Comanda e itens entram na mesma transação: falhou, a mesa continua livre.
 func (s *Server) launch(w http.ResponseWriter, r *http.Request, id int64, table int) {
-	if !s.cashAllowsOrders(w) {
-		return
-	}
 	var in struct {
+		Key   string `json:"key"` // código do envio, criado no aparelho: repetir o envio não lança de novo
 		Items []struct {
 			ProductID int64   `json:"product_id"`
 			Quantity  int     `json:"quantity"`
@@ -343,6 +348,11 @@ func (s *Server) launch(w http.ResponseWriter, r *http.Request, id int64, table 
 	if !readJSON(w, r, &in) {
 		return
 	}
+	if in.Key != "" && !validLaunchKey.MatchString(in.Key) {
+		writeErr(w, http.StatusBadRequest, "código de envio inválido")
+		return
+	}
+	cashClosed := s.cashClosed() // antes da transação: com uma conexão só, consulta fora dela trava
 	if len(in.Items) == 0 {
 		writeErr(w, http.StatusBadRequest, "pedido vazio")
 		return
@@ -358,6 +368,49 @@ func (s *Server) launch(w http.ResponseWriter, r *http.Request, id int64, table 
 		return
 	}
 	defer tx.Rollback()
+
+	// A repetição vem antes de tudo: o pedido já entrou e o aparelho só precisa saber disso,
+	// mesmo que o caixa tenha fechado nesse meio-tempo.
+	fingerprint := ""
+	if in.Key != "" {
+		where := table
+		if where == 0 {
+			tx.QueryRow(`SELECT table_number FROM orders WHERE id = ?`, id).Scan(&where)
+		}
+		data, _ := json.Marshal(in.Items)
+		sum := sha256.Sum256(append(strconv.AppendInt(nil, int64(where), 10), data...))
+		fingerprint = hex.EncodeToString(sum[:])
+		var saved string
+		var firstItem int64
+		err := tx.QueryRow(`SELECT fingerprint, first_item FROM launch_keys WHERE key = ?`, in.Key).Scan(&saved, &firstItem)
+		switch {
+		case err == nil && saved != fingerprint:
+			// Código igual com outro conteúdo: nunca é tratado como repetição, nem soma na mesa de ninguém.
+			writeErr(w, http.StatusUnprocessableEntity, "o envio anterior já entrou na mesa: confira antes de enviar de novo")
+			return
+		case err == nil:
+			var orderID int64
+			if tx.QueryRow(`SELECT order_id FROM order_items WHERE id = ?`, firstItem).Scan(&orderID) != nil {
+				serverErr(w, errors.New("envio repetido sem o item original"))
+				return
+			}
+			tx.Rollback()
+			o, err := s.loadOrder(orderID)
+			if err != nil {
+				serverErr(w, err)
+				return
+			}
+			writeJSON(w, http.StatusCreated, map[string]any{"order": redact(o, userFrom(r)), "prints": nil, "replayed": true})
+			return
+		case !errors.Is(err, sql.ErrNoRows):
+			serverErr(w, err)
+			return
+		}
+	}
+	if cashClosed {
+		writeErr(w, http.StatusConflict, "o caixa está fechado: abra o caixa para abrir mesas e lançar pedidos")
+		return
+	}
 
 	if table > 0 {
 		err := tx.QueryRow(`SELECT id FROM orders WHERE table_number = ? AND status = 'open'`, table).Scan(&id)
@@ -423,12 +476,30 @@ func (s *Server) launch(w http.ResponseWriter, r *http.Request, id int64, table 
 	// Os itens deste envio formam um lançamento, identificado pelo primeiro item: é o que a reimpressão repete.
 	tx.Exec(`UPDATE order_items SET launch = ? WHERE order_id = ? AND launch = 0`, itemIDs[0], id)
 	tx.Exec(`UPDATE orders SET bill_requested_at = NULL WHERE id = ?`, id)
-	if err := tx.Commit(); err != nil {
+	if in.Key != "" {
+		if _, err := tx.Exec(`INSERT INTO launch_keys (key, fingerprint, first_item) VALUES (?, ?, ?)`, in.Key, fingerprint, itemIDs[0]); err != nil {
+			serverErr(w, err)
+			return
+		}
+	}
+	// Pedido e cupons entram na mesma gravação: nunca fica pedido sem cupom nem cupom sem pedido.
+	// A impressora só é avisada depois; se estiver fora do ar, o cupom espera na fila.
+	jobs, err := orderJobs(tx, id, itemIDs, userFrom(r), false)
+	if err != nil {
 		serverErr(w, err)
 		return
 	}
-	// O pedido já está salvo; a impressão vem depois e uma impressora fora do ar não desfaz o lançamento.
-	prints := s.printOrderItems(id, itemIDs, userFrom(r), false)
+	queued, err := s.enqueue(tx, jobs, userFrom(r).ID)
+	if err != nil {
+		serverErr(w, err)
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		s.spool.forget(queued)
+		serverErr(w, err)
+		return
+	}
+	prints := s.release(queued)
 	o, err := s.loadOrder(id)
 	if err != nil {
 		serverErr(w, err)

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"net"
@@ -263,23 +264,17 @@ func queryStatus(conn net.Conn) (problem, warning string, answered bool) {
 	return "", warning, true
 }
 
-// dispatch põe os cupons na fila e espera um pouco pelo resultado, para a tela já dizer se imprimiu.
-func (s *Server) dispatch(jobs []job, userID int64) []PrintResult {
-	results := make([]PrintResult, len(jobs))
-	waits := make([]chan PrintResult, len(jobs))
-	if len(jobs) == 0 {
-		return results
-	}
-	// Os cupons do envio entram juntos, numa gravação só; a impressora só é avisada depois de salvos.
-	tx, err := s.db.Begin()
-	if err != nil {
-		for i, j := range jobs {
-			results[i] = PrintResult{Printer: j.printer.Name, Error: "não entrou na fila: " + err.Error()}
-		}
-		return results
-	}
-	defer tx.Rollback()
-	// Com cupons na frente, esperar não adianta nada: o pedido já está salvo e a fila anda sozinha.
+// queuedJobs são cupons gravados numa transação; só depois do commit a impressora é avisada.
+type queuedJobs struct {
+	jobs    []job
+	results []PrintResult
+	waits   []chan PrintResult
+}
+
+// enqueue grava os cupons na transação de quem chamou. Com cupons na frente, esperar não adianta nada:
+// o pedido já está salvo e a fila anda sozinha.
+func (s *Server) enqueue(tx *sql.Tx, jobs []job, userID int64) (*queuedJobs, error) {
+	q := &queuedJobs{jobs: jobs, results: make([]PrintResult, len(jobs)), waits: make([]chan PrintResult, len(jobs))}
 	busy := map[int64]bool{}
 	for _, j := range jobs {
 		if _, seen := busy[j.printer.ID]; !seen {
@@ -292,40 +287,78 @@ func (s *Server) dispatch(jobs []job, userID int64) []PrintResult {
 		res, err := tx.Exec(`INSERT INTO print_jobs (printer_id, kind, order_id, table_number, summary, payload, status, created_by)
 			VALUES (?, ?, ?, ?, ?, ?, 'fila', ?)`, j.printer.ID, j.kind, j.orderID, j.table, j.summary, j.payload, userID)
 		if err != nil {
-			results[i] = PrintResult{Printer: j.printer.Name, Error: "não entrou na fila: " + err.Error()}
-			continue
+			s.spool.forget(q)
+			return nil, err
 		}
 		id, _ := res.LastInsertId()
-		results[i] = PrintResult{JobID: id, Printer: j.printer.Name, Queued: true}
+		q.results[i] = PrintResult{JobID: id, Printer: j.printer.Name, Queued: true}
 		if busy[j.printer.ID] {
-			results[i].Error = s.spool.problem(j.printer.ID)
+			q.results[i].Error = s.spool.problem(j.printer.ID)
 			continue
 		}
-		waits[i] = s.spool.wait(id)
+		q.waits[i] = s.spool.wait(id)
 	}
-	if err := tx.Commit(); err != nil {
-		for i, j := range jobs {
-			results[i], waits[i] = PrintResult{Printer: j.printer.Name, Error: "não entrou na fila: " + err.Error()}, nil
+	return q, nil
+}
+
+// forget desiste de esperar cupons que não chegaram a ser salvos.
+func (sp *spooler) forget(q *queuedJobs) {
+	sp.mu.Lock()
+	defer sp.mu.Unlock()
+	for i, w := range q.waits {
+		if w != nil {
+			delete(sp.waiters, q.results[i].JobID)
 		}
-		return results
 	}
-	for _, j := range jobs {
+}
+
+// release avisa as impressoras (depois do commit) e espera um pouco, para a tela já dizer se imprimiu.
+func (s *Server) release(q *queuedJobs) []PrintResult {
+	for _, j := range q.jobs {
 		s.spool.poke(j.printer.ID)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), waitResult)
 	defer cancel()
-	for i, w := range waits {
+	for i, w := range q.waits {
 		if w == nil {
 			continue
 		}
 		select {
 		case r := <-w:
-			results[i] = r
+			q.results[i] = r
 		case <-ctx.Done():
-			results[i].Error = s.spool.pending(jobs[i].printer.ID)
+			q.results[i].Error = s.spool.pending(q.jobs[i].printer.ID)
 		}
 	}
-	return results
+	return q.results
+}
+
+// dispatch põe na fila cupons de algo que já está salvo; os do envio entram juntos, numa gravação só.
+func (s *Server) dispatch(jobs []job, userID int64) []PrintResult {
+	if len(jobs) == 0 {
+		return []PrintResult{}
+	}
+	failed := func(err error) []PrintResult {
+		results := make([]PrintResult, len(jobs))
+		for i, j := range jobs {
+			results[i] = PrintResult{Printer: j.printer.Name, Error: "não entrou na fila: " + err.Error()}
+		}
+		return results
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return failed(err)
+	}
+	defer tx.Rollback()
+	q, err := s.enqueue(tx, jobs, userID)
+	if err != nil {
+		return failed(err)
+	}
+	if err := tx.Commit(); err != nil {
+		s.spool.forget(q)
+		return failed(err)
+	}
+	return s.release(q)
 }
 
 // problem diz o que há de errado com a impressora ("" se ela só está imprimindo os da frente).

@@ -516,14 +516,24 @@ func (s *Server) printOrderItems(orderID int64, itemIDs []int64, u User, copy bo
 	if len(itemIDs) == 0 {
 		return nil
 	}
+	jobs, err := orderJobs(s.db, orderID, itemIDs, u, copy)
+	if err != nil {
+		return []PrintResult{{Printer: "-", Error: err.Error()}}
+	}
+	return s.dispatch(jobs, u.ID)
+}
+
+// orderJobs monta os cupons de cada impressora. Recebe o banco ou uma transação: o lançamento
+// grava os cupons junto com o pedido.
+func orderJobs(q queryer, orderID int64, itemIDs []int64, u User, copy bool) ([]job, error) {
 	var table int
-	s.db.QueryRow(`SELECT table_number FROM orders WHERE id = ?`, orderID).Scan(&table)
+	q.QueryRow(`SELECT table_number FROM orders WHERE id = ?`, orderID).Scan(&table)
 	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(itemIDs)), ",")
 	args := make([]any, len(itemIDs))
 	for i, id := range itemIDs {
 		args[i] = id
 	}
-	rows, err := s.db.Query(`
+	rows, err := q.Query(`
 		SELECT p.id, p.name, p.address, p.paper, p.style, p.layout, i.quantity - i.canceled_qty, i.product_name, i.options, i.notes, e.name
 		FROM order_items i
 		JOIN employees e ON e.id = i.created_by
@@ -531,7 +541,7 @@ func (s *Server) printOrderItems(orderID int64, itemIDs []int64, u User, copy bo
 		JOIN printers p ON p.id = pp.printer_id AND p.active = 1 AND p.print_orders = 1
 		WHERE i.id IN (`+placeholders+`) AND i.quantity > i.canceled_qty ORDER BY p.id, i.id`, args...)
 	if err != nil {
-		return []PrintResult{{Printer: "-", Error: err.Error()}}
+		return nil, err
 	}
 	type group struct {
 		printer Printer
@@ -575,7 +585,7 @@ func (s *Server) printOrderItems(orderID int64, itemIDs []int64, u User, copy bo
 			payload: orderTicket(g.printer, area, table, orderID, g.waiter, g.items),
 		})
 	}
-	return s.dispatch(jobs, u.ID)
+	return jobs, nil
 }
 
 // billOpts: conta pedida (conferência) ou comprovante da conta fechada, e em qual impressora sai.

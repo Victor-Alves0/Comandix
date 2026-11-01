@@ -312,6 +312,14 @@ export const tokenStore = {
   clear: () => localStorage.removeItem(TOKEN_KEY),
 };
 
+/**
+ * Código de um envio: 128 bits aleatórios. Usa getRandomValues porque randomUUID só existe em HTTPS,
+ * e o Comandix também roda em HTTP na rede local.
+ */
+export function newSendKey() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) {

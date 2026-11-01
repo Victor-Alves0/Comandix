@@ -154,6 +154,14 @@ CREATE TABLE IF NOT EXISTS order_payments (
 	amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
 	created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Envios de pedido já gravados: repetir o mesmo envio (a resposta se perdeu na rede) não lança de novo.
+CREATE TABLE IF NOT EXISTS launch_keys (
+	key         TEXT PRIMARY KEY,
+	fingerprint TEXT NOT NULL,    -- mesa e itens do envio: mesmo código com outro conteúdo é recusado
+	first_item  INTEGER NOT NULL, -- primeiro item do envio: acha a comanda mesmo depois de transferida
+	created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 `
 
 func openDB(path string) *sql.DB {
@@ -191,6 +199,7 @@ func openReader(path string) *sql.DB {
 func (s *Server) dbMaintenance() {
 	for range time.Tick(time.Hour) {
 		s.db.Exec(`DELETE FROM notices WHERE created_at < datetime('now', '-7 days')`)
+		s.db.Exec(`DELETE FROM launch_keys WHERE created_at < datetime('now', '-7 days')`)
 		s.db.Exec(`PRAGMA optimize`)
 	}
 }

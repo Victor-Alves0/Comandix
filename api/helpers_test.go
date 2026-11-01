@@ -403,3 +403,10 @@ func openReaderWriter(t *testing.T, path string) *sql.DB {
 	}
 	return db
 }
+
+func decode(t *testing.T, data []byte, out any) {
+	t.Helper()
+	if err := json.Unmarshal(data, out); err != nil {
+		t.Fatalf("resposta inválida: %v: %s", err, data)
+	}
+}

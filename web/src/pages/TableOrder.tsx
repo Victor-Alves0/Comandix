@@ -3,6 +3,8 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboa
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { Alert, Button, Empty, IconButton, Kbd, Loading, Sheet, Switch, Tabs, Tag, cx, menuFrom, stagger, useHotkeys, useMenu, useToast, type MenuItem } from "../components/ui";
 import {
+  ApiError,
+  newSendKey,
   ago,
   api,
   clock,
@@ -1460,11 +1462,11 @@ function toggleNote(notes: string, chip: string) {
 let nextKey = 1;
 
 /** Rascunho do aparelho: o que já foi salvo (vai para a conferência) e a leva sendo montada. */
-type Draft = { lines: Line[]; batch: Line[] };
+type Draft = { lines: Line[]; batch: Line[]; sendKey?: string }; // sendKey: envio sem resposta confirmada
 function loadDraft(key: string): Draft {
   try {
     const raw = JSON.parse(localStorage.getItem(key) ?? "null");
-    const d: Draft = Array.isArray(raw) ? { lines: raw, batch: [] } : { lines: raw?.lines ?? [], batch: raw?.batch ?? [] };
+    const d: Draft = Array.isArray(raw) ? { lines: raw, batch: [] } : { lines: raw?.lines ?? [], batch: raw?.batch ?? [], sendKey: raw?.sendKey };
     nextKey = Math.max(nextKey, ...[...d.lines, ...d.batch].map((l) => l.key + 1));
     return d;
   } catch {
@@ -1478,7 +1480,7 @@ let moving: { draft: Draft; review: boolean } | null = null;
 
 function joinDrafts(a: Draft, b: Draft): Draft {
   const fresh = (ls: Line[]) => ls.map((l) => ({ ...l, key: nextKey++ }));
-  return { lines: merge(a.lines, fresh(b.lines)), batch: merge(a.batch, fresh(b.batch)) };
+  return { lines: merge(a.lines, fresh(b.lines)), batch: merge(a.batch, fresh(b.batch)), sendKey: a.sendKey ?? b.sendKey };
 }
 
 function merge(lines: Line[], batch: Line[]) {
@@ -1583,7 +1585,7 @@ function AddItems({
     const { productId, ids, key, send: sendNow } = picking;
     if (key !== undefined) {
       const swap = (ls: Line[]) => ls.map((l) => (l.key === key ? { ...l, options: ids } : l));
-      setDraft((d) => ({ lines: swap(d.lines), batch: swap(d.batch) }));
+      setDraft((d) => ({ ...d, lines: swap(d.lines), batch: swap(d.batch) }));
     } else {
       setBatch((b) => {
         const i = b.findIndex((l) => l.productId === productId && sameOptions(l.options, ids));
@@ -1600,7 +1602,7 @@ function AddItems({
   }
   const picked = picking ? byId.get(picking.productId) : undefined;
   /** Salvar: a leva entra na lista e a tela fica livre para o mesmo item com outra observação. */
-  const save = () => setDraft((d) => ({ lines: merge(d.lines, d.batch), batch: [] }));
+  const save = () => setDraft((d) => ({ ...d, lines: merge(d.lines, d.batch), batch: [] }));
   const editBatch = (key: number, patch: Partial<Line>) => setBatch((b) => b.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const editLine = (key: number, patch: Partial<Line>) => {
     const next = lines.map((l) => (l.key === key ? { ...l, ...patch } : l)).filter((l) => l.qty > 0);
@@ -1621,16 +1623,24 @@ function AddItems({
   async function send() {
     setSending(true);
     setError("");
+    // O mesmo código vale até o servidor confirmar: se a resposta se perder, enviar de novo não lança em dobro.
+    // Vai para o aparelho antes do envio, para valer mesmo se a tela fechar no meio.
+    const key = draft.sendKey ?? newSendKey();
+    const sending = { ...draft, sendKey: key };
+    localStorage.setItem(draftKey, JSON.stringify(sending));
+    setDraft(sending);
     try {
       const res = await api<{ order: Order; prints: PrintResult[] | null }>(orderId ? `/orders/${orderId}/items` : `/tables/${tableNumber}/items`, {
         method: "POST",
-        body: { items: lines.map((l) => ({ product_id: l.productId, quantity: l.qty, notes: l.notes, option_ids: l.options ?? [] })) },
+        body: { key, items: lines.map((l) => ({ product_id: l.productId, quantity: l.qty, notes: l.notes, option_ids: l.options ?? [] })) },
       });
       localStorage.removeItem(draftKey);
       onSent(res.order, count, res.prints);
     } catch (e) {
       // Ex.: o gerente desativou um produto enquanto o pedido era montado.
       setError((e as Error).message);
+      // O envio anterior entrou e o rascunho mudou depois: o aviso já foi dado, o próximo envio é um pedido novo.
+      if ((e as ApiError).status === 422) setDraft((d) => ({ ...d, sendKey: undefined }));
       api<Product[]>("/products").then(setProducts);
     } finally {
       setSending(false);

@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fakeApi, user } from "../test/server";
-import { ApiError, ago, api, can, clock, isFinancial, isoDay, minutesSince, money, normalize, pad, parseDate, paymentLabel, printFailed, setUnauthorizedHandler, since, tableState, toCents, tokenStore, type OpenTable } from "./api";
+import { ApiError, ago, newSendKey, api, can, clock, isFinancial, isoDay, minutesSince, money, normalize, pad, parseDate, paymentLabel, printFailed, setUnauthorizedHandler, since, tableState, toCents, tokenStore, type OpenTable } from "./api";
 
+const realCrypto = globalThis.crypto;
 const nbsp = (s: string) => s.replace(/ /g, " ");
 const minutesAgo = (m: number) => new Date(Date.now() - m * 60000).toISOString().replace(/\.\d+Z$/, "Z");
 
@@ -180,5 +181,20 @@ describe("chamadas à API", () => {
     fakeApi({ "GET /x": { status: 403, body: { error: "sem permissão" } } });
     await expect(api("/x")).rejects.toThrow("sem permissão");
     expect(tokenStore.get()).toBe("abc");
+  });
+});
+
+describe("código de envio", () => {
+  it("tem 128 bits em hexadecimal, no formato que o servidor aceita", () => {
+    expect(newSendKey()).toMatch(/^[0-9a-f]{32}$/);
+  });
+  it("não repete", () => {
+    const keys = new Set(Array.from({ length: 10000 }, newSendKey));
+    expect(keys.size).toBe(10000);
+  });
+  it("funciona sem HTTPS: não depende de randomUUID", () => {
+    vi.stubGlobal("crypto", { getRandomValues: (a: Uint8Array<ArrayBuffer>) => realCrypto.getRandomValues(a) });
+    expect(newSendKey()).toHaveLength(32);
+    vi.unstubAllGlobals();
   });
 });
