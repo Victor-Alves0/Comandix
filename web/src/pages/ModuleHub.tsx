@@ -51,8 +51,7 @@ async function load(key: string, role: Role, area = 0): Promise<Stats> {
     if (d) {
       out["/relatorios/vendas"] = { text: `${money(d.today.revenue_cents)} hoje` };
       out["/relatorios/metas"] = d.goals.daily_cents ? { text: `${Math.round((d.today.revenue_cents / d.goals.daily_cents) * 100)}% da meta do dia` } : { text: "Meta não definida" };
-      out["/relatorios/historico"] = { text: `${n(d.today.orders, "conta fechada", "contas fechadas")} hoje` };
-      out["/relatorios/caixas"] = { text: d.cash_session ? `Caixa #${d.cash_session} aberto` : "Caixa fechado" };
+      out["/relatorios/historico"] = role === "admin" ? { text: `${n(d.today.orders, "conta fechada", "contas fechadas")} hoje` } : { text: d.cash_session ? `Caixa #${d.cash_session} aberto` : "Caixa fechado" };
     }
   }
   if (key === "cozinha") {

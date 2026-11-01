@@ -2,7 +2,7 @@ import { ChevronDown, History, Printer, Search, X } from "lucide-react";
 import { printerQuery, useBillPrinters } from "../components/BillPrinter";
 import { useEffect, useState } from "react";
 import { PRESETS, PeriodPicker, rangeQuery, shortDate, type Range } from "../components/Period";
-import { Alert, Button, Empty, Loading, PageHeader, Tag, cx, menuFrom, useToast } from "../components/ui";
+import { Alert, Button, Empty, Loading, Tag, cx, menuFrom, useToast } from "../components/ui";
 import { api, paymentLabel, clock, isoDay, money, normalize, pad, parseDate, type ClosedOrder, type Order, type PrintResult, printFailed } from "../lib/api";
 
 export function HistoryPage() {
@@ -48,8 +48,8 @@ export function HistoryPage() {
 
   return (
     <>
-      <PageHeader kicker="Relatórios" title="Histórico">
-        <div className="mt-8 flex flex-wrap items-center justify-between gap-4">
+      <div className="relative z-20 mb-8">
+        <div className="flex flex-wrap items-center justify-between gap-4">
           <PeriodPicker value={range} onChange={setRange} />
           <div className="flex h-9 w-full items-center gap-2 border border-line bg-surface-1 px-3 focus-within:border-accent sm:w-64">
             <Search size={14} className="text-fg-faint" />
@@ -61,7 +61,7 @@ export function HistoryPage() {
             )}
           </div>
         </div>
-      </PageHeader>
+      </div>
 
       <Alert>{error}</Alert>
       {!orders ? (

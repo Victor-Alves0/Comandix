@@ -1,7 +1,7 @@
 import { ArrowRight, ArrowRightLeft, Search } from "lucide-react";
 import { useState } from "react";
 import { PRESETS, PeriodPicker, rangeQuery, type Range } from "../components/Period";
-import { Alert, Empty, Loading, PageHeader, Tag } from "../components/ui";
+import { Alert, Empty, Loading, Tag } from "../components/ui";
 import { api, clock, normalize, pad, parseDate, type Transfer } from "../lib/api";
 import { usePolling } from "../lib/usePolling";
 
@@ -18,11 +18,9 @@ export function Transfers() {
 
   return (
     <>
-      <PageHeader kicker="Relatórios" title="Transferências">
-        <div className="mt-8">
-          <PeriodPicker value={range} onChange={pick} />
-        </div>
-      </PageHeader>
+      <div className="relative z-20 mb-8">
+        <PeriodPicker value={range} onChange={pick} />
+      </div>
       <Alert>{error}</Alert>
       {!data ? (
         <Loading />

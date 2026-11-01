@@ -637,7 +637,7 @@ function ItemSheet({
     ["Hora do pedido", `${parseDate(item.created_at).toLocaleDateString("pt-BR")} ${clock(item.created_at)} · ${ago(item.created_at)}`],
     ["Quantidade", item.canceled_qty ? `${item.quantity} lançados · ${item.canceled_qty} cancelados · ${q} na conta` : `${item.quantity}`],
   ];
-  if (item.unit_price_cents !== undefined) rows.push(["Valor", `${money(item.unit_price_cents)} cada · ${money(q * item.unit_price_cents)} na conta`]);
+  if (item.unit_price_cents !== undefined) rows.push(["Valor", money(item.unit_price_cents)]);
   if (item.canceled_qty && item.canceled_at) rows.push(["Cancelamento", `${item.canceled_by ?? ""} · ${clock(item.canceled_at)}${item.cancel_reason ? ` · ${item.cancel_reason}` : ""}`]);
 
   return (
@@ -646,10 +646,17 @@ function ItemSheet({
       onClose={onClose}
       kicker={`Mesa ${pad(order.table_number)} · item`}
       title={item.options ? `${item.product_name} (${item.options})` : item.product_name}
-      footer={
+      actions={
         canCancel &&
         q > 0 &&
-        (confirming ? (
+        !confirming && (
+          <IconButton label="Cancelar item" onClick={() => setConfirming(true)}>
+            <Ban size={18} />
+          </IconButton>
+        )
+      }
+      footer={
+        confirming && (
           <div className="flex gap-2">
             <Button size="lg" variant="ghost" onClick={() => setConfirming(false)}>
               Voltar
@@ -658,16 +665,14 @@ function ItemSheet({
               <Trash2 size={16} /> Cancelar {qty} {qty === 1 ? "unidade" : "unidades"}
             </Button>
           </div>
-        ) : (
-          <Button size="lg" variant="danger" className="w-full" onClick={() => setConfirming(true)}>
-            <Ban size={16} /> Cancelar item
-          </Button>
-        ))
+        )
       }
     >
-      <div className="mb-6 flex items-center gap-2">
-        {(item.tracked || item.status === "cancelado") && <Tag tone={STATUS[item.status].tone}>{STATUS[item.status].label}</Tag>}
-      </div>
+      {(item.tracked || item.status === "cancelado") && (
+        <div className="mb-6">
+          <Tag tone={STATUS[item.status].tone}>{STATUS[item.status].label}</Tag>
+        </div>
+      )}
       {item.notes && (
         <div className="mb-6 border-l-2 border-orange bg-orange/10 px-4 py-3">
           <p className="label text-[0.56rem] text-orange">Observação</p>

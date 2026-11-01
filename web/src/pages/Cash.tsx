@@ -119,7 +119,7 @@ export function Cash() {
                   <Button variant="outline" className="h-10 px-4" onClick={() => print(`/cash/sessions/${data.last!.session.id}/print`, "2ª via do fechamento impressa")}>
                     <Printer size={14} /> 2ª via
                   </Button>
-                  <Link to="/relatorios/caixas" className="label flex h-10 items-center px-3 text-[0.6rem] text-fg-faint hover:text-fg">
+                  <Link to="/relatorios/historico/caixas" className="label flex h-10 items-center px-3 text-[0.6rem] text-fg-faint hover:text-fg">
                     Todos os caixas
                   </Link>
                 </div>

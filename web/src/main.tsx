@@ -14,6 +14,7 @@ import { AuthProvider } from "./lib/auth";
 import { Bills } from "./pages/Bills";
 import { Debug } from "./pages/Debug";
 import { Goals } from "./pages/Goals";
+import { HistoryHub, HistoryIndex } from "./pages/HistoryHub";
 import { HistoryPage } from "./pages/HistoryPage";
 import { Kitchen } from "./pages/Kitchen";
 import { KitchenHistory } from "./pages/KitchenHistory";
@@ -56,9 +57,18 @@ const router = createBrowserRouter([
       // Relatórios
       { path: "relatorios/vendas", element: only(["admin"], <Sales />) },
       { path: "relatorios/metas", element: only(["admin"], <Goals />) },
-      { path: "relatorios/historico", element: only(["admin"], <HistoryPage />) },
-      { path: "relatorios/transferencias", element: only(["admin"], <Transfers />) },
-      { path: "relatorios/caixas", element: only(["admin", "caixa"], <CashHistory />) },
+      {
+        path: "relatorios/historico",
+        element: only(["admin", "caixa"], <HistoryHub />),
+        children: [
+          { index: true, element: <HistoryIndex /> },
+          { path: "contas", element: only(["admin"], <HistoryPage />) },
+          { path: "caixas", element: <CashHistory /> },
+          { path: "transferencias", element: only(["admin"], <Transfers />) },
+        ],
+      },
+      { path: "relatorios/transferencias", element: <Navigate to="/relatorios/historico/transferencias" replace /> },
+      { path: "relatorios/caixas", element: <Navigate to="/relatorios/historico/caixas" replace /> },
       // Cozinha
       { path: "cozinha/pedidos", element: only(["admin", "cozinha", "garcom"], <Kitchen key="pedidos" stage="pedidos" />) },
       { path: "cozinha/ordem", element: only(["admin", "cozinha", "garcom"], <Kitchen key="ordem" stage="ordem" />) },
