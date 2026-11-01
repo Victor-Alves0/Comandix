@@ -148,7 +148,7 @@ export function Tables() {
           <div className="flex gap-4 pb-1 sm:gap-6">
             <Stat label="Ocupadas" value={`${all.length}`} />
             {showMoney && <Stat label="Em aberto" value={money(total)} />}
-            <Stat label="Prontos" value={`${ready}`} accent={ready > 0} />
+            <Stat label="Prontos p/ servir" value={`${ready}`} accent={ready > 0} />
           </div>
         </header>
 

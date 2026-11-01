@@ -26,15 +26,15 @@ type ticket struct {
 	style string // destaque, compacto ou grande
 }
 
-// Estilos que o gerente escolhe por impressora. "padrao" é o de sempre: pedidos e comprovante
-// em Destaque, conferência em Compacto; os outros valem para todos os cupons da impressora.
-var printStyles = []string{"padrao", "destaque", "compacto", "grande"}
+// Estilos que o gerente escolhe por impressora; valem para todos os cupons dela.
+// "personalizado" monta só o cupom de pedido (layout.go); os outros cupons usam o def.
+var printStyles = []string{"destaque", "compacto", "grande", "personalizado"}
 
-// styled abre o cupom no estilo da impressora; def é o que "padrao" usa neste tipo de cupom.
+// styled abre o cupom no estilo da impressora.
 func styled(p Printer, def string) *ticket {
 	t := newTicket(p.Paper)
 	t.style = p.Style
-	if t.style == "" || t.style == "padrao" {
+	if t.style == "" || t.style == "personalizado" {
 		t.style = def
 	}
 	return t
@@ -242,6 +242,9 @@ func now() string { return time.Now().Format("02/01/2006 15:04") }
 // data e hora para ler de longe, itens em caixa-alta e a OBS em negrito logo abaixo.
 // Sem linha de total: o bar preferiu o cupom terminando no último item.
 func orderTicket(p Printer, area string, table int, orderID int64, waiter string, items []ticketItem) []byte {
+	if p.Style == "personalizado" && len(p.Layout) > 0 {
+		return customTicket(p, area, table, orderID, waiter, items)
+	}
 	t := styled(p, "destaque")
 	t.header(strings.ToUpper(area), table, time.Now().Format("02/01/2006  15:04"), fmt.Sprintf("%s  ·  Sequência #%d", waiter, orderID))
 	t.items(items)
@@ -467,6 +470,12 @@ func cancelTicket(p Printer, table int, by string, qty int, name, reason string)
 
 // testTicket imprime um pedido de exemplo no estilo da impressora, para ver como vai sair.
 func testTicket(p Printer) []byte {
+	if p.Style == "personalizado" && len(p.Layout) > 0 {
+		return customTicket(p, "TESTE · "+p.Name, 7, 12, "Ana", []ticketItem{
+			{Quantity: 2, Name: "Hambúrguer da Casa", Notes: "sem cebola"},
+			{Quantity: 1, Name: "Suco", Options: "Morango, Leite condensado"},
+		})
+	}
 	t := styled(p, "destaque")
 	t.header("TESTE · "+strings.ToUpper(p.Name), 7, now(), fmt.Sprintf("%s · papel %d mm", printerAddr(p.Address), p.Paper))
 	t.items([]ticketItem{
@@ -515,7 +524,7 @@ func (s *Server) printOrderItems(orderID int64, itemIDs []int64, u User, copy bo
 		args[i] = id
 	}
 	rows, err := s.db.Query(`
-		SELECT p.id, p.name, p.address, p.paper, p.style, i.quantity - i.canceled_qty, i.product_name, i.options, i.notes, e.name
+		SELECT p.id, p.name, p.address, p.paper, p.style, p.layout, i.quantity - i.canceled_qty, i.product_name, i.options, i.notes, e.name
 		FROM order_items i
 		JOIN employees e ON e.id = i.created_by
 		JOIN product_printers pp ON pp.product_id = i.product_id
@@ -534,10 +543,11 @@ func (s *Server) printOrderItems(orderID int64, itemIDs []int64, u User, copy bo
 	for rows.Next() {
 		var p Printer
 		var it ticketItem
-		var waiter string
-		rows.Scan(&p.ID, &p.Name, &p.Address, &p.Paper, &p.Style, &it.Quantity, &it.Name, &it.Options, &it.Notes, &waiter)
+		var waiter, layout string
+		rows.Scan(&p.ID, &p.Name, &p.Address, &p.Paper, &p.Style, &layout, &it.Quantity, &it.Name, &it.Options, &it.Notes, &waiter)
 		g := byPrinter[p.ID]
 		if g == nil {
+			p.readLayout(layout)
 			if !copy {
 				waiter = u.Name
 			}
@@ -674,22 +684,23 @@ func (s *Server) printCancel(orderID, itemID int64, qty int, reason string, u Us
 // ---- Cadastro ----
 
 type Printer struct {
-	ID          int64   `json:"id"`
-	Name        string  `json:"name"`
-	Address     string  `json:"address"`
-	Paper       int     `json:"paper"`
-	Style       string  `json:"style"` // aparência dos cupons (printStyles)
-	PrintOrders bool    `json:"print_orders"`
-	PrintBills  bool    `json:"print_bills"`
-	Active      bool    `json:"active"`
-	ProductIDs  []int64 `json:"product_ids"`
-	LastStatus  string  `json:"last_status,omitempty"`
-	LastError   string  `json:"last_error,omitempty"`
-	LastAt      string  `json:"last_at,omitempty"`
+	ID          int64         `json:"id"`
+	Name        string        `json:"name"`
+	Address     string        `json:"address"`
+	Paper       int           `json:"paper"`
+	Style       string        `json:"style"`            // aparência dos cupons (printStyles)
+	Layout      []layoutBlock `json:"layout,omitempty"` // cupom de pedido no estilo personalizado
+	PrintOrders bool          `json:"print_orders"`
+	PrintBills  bool          `json:"print_bills"`
+	Active      bool          `json:"active"`
+	ProductIDs  []int64       `json:"product_ids"`
+	LastStatus  string        `json:"last_status,omitempty"`
+	LastError   string        `json:"last_error,omitempty"`
+	LastAt      string        `json:"last_at,omitempty"`
 }
 
 func (s *Server) queryPrinters(where string) ([]Printer, error) {
-	rows, err := s.db.Query(`SELECT id, name, address, paper, style, print_orders, print_bills, active FROM printers ` + where + ` ORDER BY name`)
+	rows, err := s.db.Query(`SELECT id, name, address, paper, style, layout, print_orders, print_bills, active FROM printers ` + where + ` ORDER BY name`)
 	if err != nil {
 		return nil, err
 	}
@@ -697,7 +708,9 @@ func (s *Server) queryPrinters(where string) ([]Printer, error) {
 	list := []Printer{}
 	for rows.Next() {
 		var p Printer
-		rows.Scan(&p.ID, &p.Name, &p.Address, &p.Paper, &p.Style, &p.PrintOrders, &p.PrintBills, &p.Active)
+		var layout string
+		rows.Scan(&p.ID, &p.Name, &p.Address, &p.Paper, &p.Style, &layout, &p.PrintOrders, &p.PrintBills, &p.Active)
+		p.readLayout(layout)
 		p.ProductIDs = []int64{}
 		list = append(list, p)
 	}
@@ -749,14 +762,25 @@ func (p *Printer) validate() string {
 	p.Name = cleanText(p.Name, maxName)
 	p.Address = strings.TrimSpace(p.Address)
 	if !contains(printStyles, p.Style) {
-		p.Style = "padrao"
+		p.Style = "destaque"
 	}
 	if p.Paper == 0 {
 		p.Paper = 80
 	}
-	host, port := p.Address, "9100"
-	if h, pt, err := net.SplitHostPort(p.Address); err == nil {
-		host, port = h, pt
+	if p.Style == "personalizado" {
+		if msg := checkLayout(p.Layout); msg != "" {
+			return msg
+		}
+	}
+	if p.Address == "" {
+		if p.Name == "" {
+			return "informe o nome da impressora"
+		}
+		return "informe o IP e a porta da impressora, ex. 192.168.1.50:9100"
+	}
+	host, port, err := net.SplitHostPort(p.Address)
+	if err != nil {
+		return "informe também a porta, ex. 192.168.1.50:9100"
 	}
 	switch {
 	case p.Name == "":
@@ -792,8 +816,8 @@ func (s *Server) savePrinter(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback()
 	status := http.StatusOK
 	if r.Method == http.MethodPost {
-		res, err := tx.Exec(`INSERT INTO printers (name, address, paper, style, print_orders, print_bills) VALUES (?, ?, ?, ?, ?, ?)`,
-			p.Name, p.Address, p.Paper, p.Style, p.PrintOrders, p.PrintBills)
+		res, err := tx.Exec(`INSERT INTO printers (name, address, paper, style, layout, print_orders, print_bills) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			p.Name, p.Address, p.Paper, p.Style, p.layoutText(), p.PrintOrders, p.PrintBills)
 		if err != nil {
 			serverErr(w, err)
 			return
@@ -806,8 +830,8 @@ func (s *Server) savePrinter(w http.ResponseWriter, r *http.Request) {
 		if p.ID, ok = pathID(w, r, "id"); !ok {
 			return
 		}
-		if _, err := tx.Exec(`UPDATE printers SET name = ?, address = ?, paper = ?, style = ?, print_orders = ?, print_bills = ?, active = ? WHERE id = ?`,
-			p.Name, p.Address, p.Paper, p.Style, p.PrintOrders, p.PrintBills, p.Active, p.ID); err != nil {
+		if _, err := tx.Exec(`UPDATE printers SET name = ?, address = ?, paper = ?, style = ?, layout = ?, print_orders = ?, print_bills = ?, active = ? WHERE id = ?`,
+			p.Name, p.Address, p.Paper, p.Style, p.layoutText(), p.PrintOrders, p.PrintBills, p.Active, p.ID); err != nil {
 			serverErr(w, err)
 			return
 		}
@@ -827,8 +851,10 @@ func (s *Server) savePrinter(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) getPrinter(id int64) (Printer, error) {
 	var p Printer
-	err := s.rdb.QueryRow(`SELECT id, name, address, paper, style, print_orders, print_bills, active FROM printers WHERE id = ?`, id).
-		Scan(&p.ID, &p.Name, &p.Address, &p.Paper, &p.Style, &p.PrintOrders, &p.PrintBills, &p.Active)
+	var layout string
+	err := s.rdb.QueryRow(`SELECT id, name, address, paper, style, layout, print_orders, print_bills, active FROM printers WHERE id = ?`, id).
+		Scan(&p.ID, &p.Name, &p.Address, &p.Paper, &p.Style, &layout, &p.PrintOrders, &p.PrintBills, &p.Active)
+	p.readLayout(layout)
 	return p, err
 }
 

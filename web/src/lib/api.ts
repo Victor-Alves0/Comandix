@@ -221,13 +221,15 @@ export type Goals = {
   days_in_month: number;
 };
 
-export type PrintStyle = "padrao" | "destaque" | "compacto" | "grande";
+export type PrintStyle = "destaque" | "compacto" | "grande" | "personalizado";
+export type TicketBlock = { type: string; size: number; bold: boolean; center: boolean; invert: boolean; text?: string };
 export type Printer = {
   id: number;
   name: string;
   address: string;
   paper: 58 | 80;
   style: PrintStyle; // aparência dos cupons
+  layout?: TicketBlock[]; // cupom de pedido no estilo personalizado
   print_orders: boolean;
   print_bills: boolean;
   active: boolean;

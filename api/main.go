@@ -126,6 +126,7 @@ func main() {
 	mux.HandleFunc("POST /api/printers", s.auth(s.savePrinter, "admin"))
 	mux.HandleFunc("PUT /api/printers/{id}", s.auth(s.savePrinter, "admin"))
 	mux.HandleFunc("DELETE /api/printers/{id}", s.auth(s.deletePrinter, "admin"))
+	mux.HandleFunc("POST /api/printers/test", s.auth(s.testPrinterForm, "admin"))
 	mux.HandleFunc("POST /api/printers/{id}/test", s.auth(s.testPrinter, "admin"))
 	mux.HandleFunc("GET /api/print-jobs", s.auth(s.listPrintJobs, "caixa"))
 	mux.HandleFunc("POST /api/print-jobs/{id}/retry", s.perm("reimprimir", s.retryPrintJob))

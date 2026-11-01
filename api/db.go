@@ -315,10 +315,14 @@ func upgrade(db *sql.DB) {
 	db.Exec(noticesSchema)
 	db.Exec(transfersSchema)
 	addColumn(db, "order_items", "transferred_from", "INTEGER NOT NULL DEFAULT 0")
-	addColumn(db, "employees", "session_gen", "INTEGER NOT NULL DEFAULT 0") // sobe para derrubar sessões abertas
-	addColumn(db, "printers", "style", "TEXT NOT NULL DEFAULT 'padrao'")    // aparência dos cupons
-	addColumn(db, "order_items", "options", "TEXT NOT NULL DEFAULT ''")     // complementos escolhidos, já com o preço somado no item
-	addColumn(db, "orders", "tip_cents", "INTEGER NOT NULL DEFAULT 0")      // gorjeta: anotação, fora do total
+	addColumn(db, "employees", "session_gen", "INTEGER NOT NULL DEFAULT 0")  // sobe para derrubar sessões abertas
+	addColumn(db, "printers", "style", "TEXT NOT NULL DEFAULT 'destaque'")   // aparência dos cupons
+	addColumn(db, "printers", "layout", "TEXT NOT NULL DEFAULT ''")          // cupom personalizado
+	db.Exec(`UPDATE printers SET style = 'destaque' WHERE style = 'padrao'`) // o estilo Padrão saiu
+	// A porta agora é sempre informada: as antigas usavam a 9100 sem dizer.
+	db.Exec(`UPDATE printers SET address = address || ':9100' WHERE address != '' AND address NOT LIKE '%:%'`)
+	addColumn(db, "order_items", "options", "TEXT NOT NULL DEFAULT ''") // complementos escolhidos, já com o preço somado no item
+	addColumn(db, "orders", "tip_cents", "INTEGER NOT NULL DEFAULT 0")  // gorjeta: anotação, fora do total
 	if addColumn(db, "order_items", "canceled_qty", "INTEGER NOT NULL DEFAULT 0") {
 		// Itens cancelados antes do cancelamento parcial existir: a quantidade inteira foi cancelada.
 		db.Exec(`UPDATE order_items SET canceled_qty = quantity WHERE status = 'cancelado'`)
