@@ -126,13 +126,13 @@ func (s *Server) cashSummary(id int64) (*CashSummary, error) {
 	c.ExpectedCents = c.Session.OpeningCents + c.CashSalesCents + c.SupplyCents - c.WithdrawCents
 	s.db.QueryRow(`SELECT COALESCE(SUM(tip_cents), 0) FROM orders WHERE session_id = ? AND voided = 0`, id).Scan(&c.TipsCents)
 
-	// Cancelamentos feitos durante o turno.
+	// Cancelamentos feitos durante o turno. datetime(): o driver devolve as datas com "T", o banco guarda com espaço.
 	end := "9999-12-31"
 	if c.Session.ClosedAt != nil {
 		end = *c.Session.ClosedAt
 	}
 	s.db.QueryRow(`SELECT COALESCE(SUM(canceled_qty), 0), COALESCE(SUM(canceled_qty * unit_price_cents), 0) FROM order_items
-		WHERE canceled_qty > 0 AND canceled_at >= ? AND canceled_at <= ?`, c.Session.OpenedAt, end).Scan(&c.CanceledUnits, &c.CanceledCents)
+		WHERE canceled_qty > 0 AND canceled_at >= datetime(?) AND canceled_at <= datetime(?)`, c.Session.OpenedAt, end).Scan(&c.CanceledUnits, &c.CanceledCents)
 
 	if c.Session.ClosedAt == nil {
 		s.db.QueryRow(`SELECT COALESCE(SUM(p.amount_cents), 0) FROM order_payments p JOIN orders o ON o.id = p.order_id
@@ -181,13 +181,15 @@ func (s *Server) openCash(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "fundo de troco inválido")
 		return
 	}
-	if _, err := s.openSession(); err == nil {
-		writeErr(w, http.StatusConflict, "já existe um caixa aberto")
-		return
-	}
-	res, err := s.db.Exec(`INSERT INTO cash_sessions (opened_by, opening_cents) VALUES (?, ?)`, userFrom(r).ID, in.OpeningCents)
+	// Confere e grava num comando só: dois cliques juntos não abrem dois turnos.
+	res, err := s.db.Exec(`INSERT INTO cash_sessions (opened_by, opening_cents)
+		SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM cash_sessions WHERE closed_at IS NULL)`, userFrom(r).ID, in.OpeningCents)
 	if err != nil {
 		serverErr(w, err)
+		return
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		writeErr(w, http.StatusConflict, "já existe um caixa aberto")
 		return
 	}
 	id, _ := res.LastInsertId()

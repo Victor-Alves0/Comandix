@@ -34,11 +34,8 @@ type Server struct {
 
 func (s *Server) key() []byte { return *s.secret.Load() }
 
-func main() {
-	desktopDB, ln, ready := desktopSetup()
-	dbPath := env("COMANDIX_DB", cmp.Or(desktopDB, "comandix.db"))
-	addr := env("COMANDIX_ADDR", ":8080")
-
+// newServer abre o banco e prepara o que o servidor precisa; as rotinas de fundo ficam com o main.
+func newServer(dbPath string) *Server {
 	db := openDB(dbPath)
 	s := &Server{db: db, rdb: openReader(dbPath), dbPath: dbPath, backups: filepath.Join(filepath.Dir(dbPath), "backups"), quit: make(chan struct{})}
 	secret := loadSecret(db)
@@ -46,9 +43,11 @@ func main() {
 	s.debug = newDebugLog(dbPath)
 	s.spool = newSpooler(s)
 	s.guard = newLoginGuard()
-	go s.autoBackup()
-	go s.dbMaintenance()
+	return s
+}
 
+// routes liga cada endereço da API ao que o atende.
+func (s *Server) routes() *http.ServeMux {
 	mux := http.NewServeMux()
 	// Sem login: é como o instalador e o atalho descobrem que quem está na porta é o Comandix.
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
@@ -161,6 +160,19 @@ func main() {
 	// O Go não conhece esta extensão e entregaria o manifest como texto.
 	mime.AddExtensionType(".webmanifest", "application/manifest+json")
 	mux.Handle("/", spaHandler())
+	return mux
+}
+
+func main() {
+	desktopDB, ln, ready := desktopSetup()
+	dbPath := env("COMANDIX_DB", cmp.Or(desktopDB, "comandix.db"))
+	addr := env("COMANDIX_ADDR", ":8080")
+
+	s := newServer(dbPath)
+	db := s.db
+	go s.autoBackup()
+	go s.dbMaintenance()
+	mux := s.routes()
 
 	certs, certErr := openCertStore(filepath.Join(filepath.Dir(dbPath), "tls"))
 	if certErr != nil {
