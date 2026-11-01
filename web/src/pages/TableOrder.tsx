@@ -324,7 +324,7 @@ function TableScreen() {
                   {showMoney && <span className="text-right">Total</span>}
                   {!paying && <span>Atendente</span>}
                   {!paying && <span>Hora</span>}
-                  <span className="pr-10 text-right">Status</span>
+                  <span className="pr-14 text-right">Status</span>
                 </div>
                 <ul className="[&>li:last-child]:border-b-0">
                   {order.items.map((it, i) => (
@@ -368,7 +368,7 @@ function TableScreen() {
               <>
                 <div className="h-28 sm:hidden" />
                 {/* No computador a barra gruda no rodapé: o total da conta fica sempre à vista. */}
-                <div className="fixed inset-x-0 bottom-[calc(4rem+var(--sb)+var(--kb))] z-30 border-t border-line bg-ink/85 px-5 pt-2 pb-3 backdrop-blur-xl sm:sticky sm:bottom-0 sm:mt-8 sm:px-0 sm:py-4">
+                <div className={cx("fixed inset-x-0 bottom-[calc(4rem+var(--sb)+var(--kb))] z-30 border-t border-line bg-ink/85 px-5 pt-2 pb-3 backdrop-blur-xl sm:sticky sm:bottom-0 sm:px-0 sm:py-4", (order.items.length === 0 || !!order.transfers?.length) && "sm:mt-8")}>
                   <div className="mb-2 flex items-baseline justify-between gap-3 text-xs tabular-nums sm:hidden">
                     <span className="text-fg-faint">
                       {advanced > 0 ? `TOTAL: ${money(order.total_cents ?? 0)} · ADIANTAMENTO: ${money(advanced)}` : `${units} ${units === 1 ? "item" : "itens"}`}
@@ -507,8 +507,8 @@ function Info({ label, value, detail, tone }: { label: string; value: string; de
 
 /** Colunas da tabela de itens; recebendo, ela fica enxuta para caber ao lado do painel. */
 function gridCols(showMoney: boolean, compact: boolean) {
-  if (compact) return showMoney ? "md:grid-cols-[3rem_minmax(0,1fr)_6.5rem_8rem]" : "md:grid-cols-[3rem_minmax(0,1fr)_8rem]";
-  return showMoney ? "md:grid-cols-[3rem_minmax(0,1.3fr)_minmax(0,1fr)_6rem_6.5rem_8.5rem_7rem_8rem]" : "md:grid-cols-[3rem_minmax(0,1.3fr)_minmax(0,1fr)_8.5rem_7rem_8rem]";
+  if (compact) return showMoney ? "md:grid-cols-[3rem_minmax(0,1fr)_6.5rem_9.5rem]" : "md:grid-cols-[3rem_minmax(0,1fr)_9.5rem]";
+  return showMoney ? "md:grid-cols-[3rem_minmax(0,1.3fr)_minmax(0,1fr)_6rem_6.5rem_8.5rem_7rem_9.5rem]" : "md:grid-cols-[3rem_minmax(0,1.3fr)_minmax(0,1fr)_8.5rem_7rem_9.5rem]";
 }
 
 function ItemRow({ it, i, showMoney, compact = false, onOpen, onMenu, onDeliver }: { it: OrderItem; i: number; showMoney: boolean; compact?: boolean; onOpen: () => void; onMenu: (e: { clientX: number; clientY: number; preventDefault: () => void }) => void; onDeliver?: () => void }) {
@@ -561,7 +561,7 @@ function ItemRow({ it, i, showMoney, compact = false, onOpen, onMenu, onDeliver 
         )}
         <div className="flex flex-col items-end gap-2">
           {showMoney && <span className="font-display text-sm tabular-nums md:hidden">{money(q * (it.unit_price_cents ?? 0))}</span>}
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 md:gap-6">
             {(it.tracked || gone) && <Tag tone={STATUS[it.status].tone}>{STATUS[it.status].label}</Tag>}
             {onDeliver && it.tracked && !gone && it.status !== "entregue" && (
               <IconButton
@@ -1381,12 +1381,9 @@ function AdvancesSheet({ order, onChange, onPrints, onClose }: { order: Order; o
   );
 }
 
-const TABLE_CANCEL_REASONS = ["Cliente desistiu", "Cliente foi embora", "Aberta por engano", "Lançado errado"];
-
-/** Cancela a mesa inteira, com motivo; sem nada na conta, só libera. */
+/** Cancela a mesa inteira, com motivo opcional; sem nada na conta, só libera. */
 function CancelTableSheet({ order, showMoney, onClose, onDone }: { order: Order; showMoney: boolean; onClose: () => void; onDone: (prints: PrintResult[] | null, refund: number) => void }) {
   const live = order.items.filter((i) => left(i) > 0);
-  const units = live.reduce((s, i) => s + left(i), 0);
   const advances = order.advances?.filter((a) => !a.canceled_at) ?? [];
   const refund = advances.reduce((s, a) => s + a.amount_cents, 0);
   const hasAdvances = advances.length > 0;
@@ -1437,19 +1434,8 @@ function CancelTableSheet({ order, showMoney, onClose, onDone }: { order: Order;
         !hasAdvances && <p className="text-sm text-fg-muted">Não há nada na conta. A mesa será liberada.</p>
       ) : (
         <>
-          <p className="text-sm text-fg-muted">
-            {units} {units === 1 ? "item será cancelado" : "itens serão cancelados"}
-            {showMoney && order.total_cents !== undefined && ` · ${money(order.total_cents)}`}. A produção recebe o aviso do que ainda não saiu.
-          </p>
-          <p className="label mt-6 mb-3 text-fg-faint">Motivo</p>
-          <div className="flex flex-wrap gap-1.5">
-            {TABLE_CANCEL_REASONS.map((r) => (
-              <button key={r} onClick={() => setReason(r)} className={cx("border px-2.5 py-1.5 text-xs transition-colors", reason === r ? "border-accent bg-accent/15 text-accent" : "border-line text-fg-muted hover:border-line-strong")}>
-                {r}
-              </button>
-            ))}
-          </div>
-          <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Ou escreva o motivo" className="mt-3 h-11 w-full border-b border-line bg-transparent px-1 text-sm outline-none placeholder:text-fg-faint focus:border-accent" />
+          <p className="label mb-3 text-fg-faint">Motivo</p>
+          <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Opcional" className="h-11 w-full border-b border-line bg-transparent px-1 text-sm outline-none placeholder:text-fg-faint focus:border-accent" />
         </>
       )}
     </Sheet>

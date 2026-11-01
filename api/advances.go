@@ -173,11 +173,6 @@ func (s *Server) cancelTable(w http.ResponseWriter, r *http.Request) {
 		items = append(items, it)
 	}
 	rows.Close()
-	if len(items) > 0 && reason == "" {
-		writeErr(w, http.StatusBadRequest, "informe o motivo do cancelamento")
-		return
-	}
-
 	keep := s.hasHistory(id) // antes da transação: com uma conexão só, consulta fora dela trava
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -210,8 +205,8 @@ func (s *Server) cancelTable(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, it := range items {
 		if _, err := tx.Exec(`UPDATE order_items SET canceled_qty = quantity, status = 'cancelado', canceled_by = ?, canceled_at = CURRENT_TIMESTAMP,
-			cancel_reason = CASE WHEN cancel_reason = '' THEN ? ELSE cancel_reason || '; ' || ? END WHERE id = ?`,
-			userFrom(r).ID, reason, reason, it.id); err != nil {
+			cancel_reason = CASE WHEN ? = '' THEN cancel_reason WHEN cancel_reason = '' THEN ? ELSE cancel_reason || '; ' || ? END WHERE id = ?`,
+			userFrom(r).ID, reason, reason, reason, it.id); err != nil {
 			serverErr(w, err)
 			return
 		}
