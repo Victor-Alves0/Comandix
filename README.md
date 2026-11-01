@@ -66,8 +66,9 @@ Na primeira execução o banco é criado com 100 mesas, um cardápio de exemplo 
 
 ### No celular
 
-Com o celular no mesmo Wi-Fi, acesse `http://IP-DO-PC:8080` (ou `:5173` no modo dev). Para instalar como app:
+Com o celular no mesmo Wi-Fi, acesse `https://IP-DO-PC:8080` (o `http://` segue funcionando na mesma porta) e aceite o aviso do certificado, que é local. Para instalar como app:
 - **Android/Chrome**: menu ⋮ → "Instalar app" / "Adicionar à tela inicial"
+- Se a instalação não aparecer ou o aviso incomodar: baixe `/comandix-ca.crt` e instale nas configurações do Android como certificado de CA. Ele só vale para endereços de rede local. Certificados ficam em `tls/`, ao lado do banco.
 - **iPhone/Safari**: Compartilhar → "Adicionar à Tela de Início"
 
 ## Debug

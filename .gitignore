@@ -15,3 +15,6 @@ api/backups/
 
 # Instaladores gerados por ./empacotar.sh
 dist/
+
+# Certificados do HTTPS local
+api/tls/

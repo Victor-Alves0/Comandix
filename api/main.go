@@ -156,6 +156,13 @@ func main() {
 
 	mux.Handle("/", spaHandler())
 
+	certs, certErr := openCertStore(filepath.Join(filepath.Dir(dbPath), "tls"))
+	if certErr != nil {
+		log.Printf("HTTPS desligado: %v", certErr)
+	} else {
+		mux.HandleFunc("GET /comandix-ca.crt", certs.caHandler)
+	}
+
 	if ln == nil {
 		var err error
 		if ln, err = net.Listen("tcp", addr); err != nil {
@@ -176,7 +183,13 @@ func main() {
 		MaxHeaderBytes:    64 << 10,
 	}
 	go func() {
-		if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
+		var err error
+		if certs != nil {
+			err = serveBoth(srv, ln, certs)
+		} else {
+			err = srv.Serve(ln)
+		}
+		if !errors.Is(err, http.ErrServerClosed) {
 			log.Fatal(err)
 		}
 	}()
