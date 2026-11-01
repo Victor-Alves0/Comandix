@@ -511,6 +511,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext value={show}>
       {children}
       <div className="pointer-events-none fixed top-[calc(1rem+var(--topo))] right-4 z-[90] flex w-[min(24rem,calc(100vw-2rem))] flex-col gap-2" aria-live="polite">
+        {/* Avisos que ficam até alguém dispensar (recusa e chamado da produção) entram aqui, em cima. */}
+        <div id="avisos-fixos" className="contents" />
         {toasts.map((t) => (
           <div
             key={t.id}

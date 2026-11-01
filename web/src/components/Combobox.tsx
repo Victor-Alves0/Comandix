@@ -2,9 +2,9 @@ import { Check, ChevronDown, Plus, Search } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { normalize } from "../lib/api";
-import { cx, fieldBox } from "./ui";
+import { Kbd, cx, fieldBox } from "./ui";
 
-export type Option<T extends string | number> = { value: T; label: string; detail?: string };
+export type Option<T extends string | number> = { value: T; label: string; detail?: string; kbd?: string };
 
 /**
  * Seletor com busca (padrão combobox da WAI-ARIA), no lugar do <select> nativo:
@@ -179,6 +179,7 @@ export function Combobox<T extends string | number>({
                   <span className={cx("block text-sm", chosen ? "text-accent" : "text-fg")}>{o.label}</span>
                   {o.detail && <span className="mt-0.5 block truncate text-xs text-fg-faint">{o.detail}</span>}
                 </span>
+                {o.kbd && <Kbd>{o.kbd}</Kbd>}
                 {chosen && <Check size={14} className="shrink-0 text-accent" aria-hidden />}
               </li>
             );

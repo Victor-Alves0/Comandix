@@ -1,5 +1,6 @@
 import { Ban, BellRing, Volume2, VolumeX, X } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { Link, useLocation } from "react-router";
 import { api, can, clock, pad, type ActiveItem, type Notice } from "../lib/api";
 import { useAuth } from "../lib/auth";
@@ -36,8 +37,33 @@ export function SoundToggle() {
   );
 }
 
+/** Aba aberta continua com a versão antiga depois de atualizar o sistema: avisa para recarregar. */
+function useNewVersion() {
+  const toast = useToast();
+  useEffect(() => {
+    const running = document.querySelector<HTMLScriptElement>('script[src*="/assets/"]')?.src.split("/").pop();
+    if (!running) return;
+    const check = () =>
+      fetch("/", { cache: "no-store" })
+        .then((r) => r.text())
+        .then((html) => {
+          const now = html.match(/assets\/(index-[^"]+\.js)/)?.[1];
+          if (now && now !== running) toast("Nova versão do sistema disponível", "success", { label: "Atualizar agora", run: () => location.reload() });
+        })
+        .catch(() => {});
+    const t = setInterval(check, 60000);
+    const onVisible = () => document.visibilityState === "visible" && check();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [toast]);
+}
+
 /** Avisos do salão e som dos pedidos novos na produção, em qualquer tela. */
 export function Notices() {
+  useNewVersion();
   const { user } = useAuth();
   const path = useLocation().pathname;
   if (!user) return null;
@@ -101,13 +127,15 @@ function HallNotices({ userId }: { userId: number }) {
     setSaved(next);
   }
 
-  if (!saved.pending.length) return null;
-  return (
-    <div className="border-b border-line" role="alert">
-      {saved.pending.map((n) => (
-        <div key={n.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 bg-accent/12 px-5 py-2.5 text-sm sm:px-8 lg:px-10">
-          {n.kind === "chamado" ? <BellRing size={16} className="shrink-0 text-accent" style={{ animation: "pulso 2s infinite" }} /> : <Ban size={16} className="shrink-0 text-accent" style={{ animation: "pulso 2s infinite" }} />}
-          <p className="min-w-0 flex-1">
+  const corner = document.getElementById("avisos-fixos");
+  if (!saved.pending.length || !corner) return null;
+  // Não fecham sozinhos: uma recusa ou um chamado não pode passar sem ninguém ver.
+  return createPortal(
+    saved.pending.map((n) => (
+      <div key={n.id} role="alert" className="pointer-events-auto flex items-start gap-3 border border-l-2 border-line-strong border-l-accent bg-surface-2 py-3 pr-2 pl-4 text-sm shadow-[0_20px_40px_-12px_rgb(0_0_0/0.8)]" style={{ animation: "entra .3s var(--ease-out-soft) both" }}>
+        <span className="mt-0.5 shrink-0">{n.kind === "chamado" ? <BellRing size={16} className="text-accent" style={{ animation: "pulso 2s infinite" }} /> : <Ban size={16} className="text-accent" />}</span>
+        <div className="min-w-0 flex-1">
+          <p className="break-words">
             <strong className="font-medium">{n.kind === "chamado" ? `${n.source || "Produção"} chamando` : `Mesa ${pad(n.table_number)}`}</strong>
             {n.kind === "chamado" && n.table_number > 0 && ` · mesa ${pad(n.table_number)}`}
             {n.text && (
@@ -116,22 +144,22 @@ function HallNotices({ userId }: { userId: number }) {
                 · <span className="text-accent">{n.text}</span>
               </>
             )}
-            <span className="text-fg-muted">
-              {" "}
-              · {n.kind === "recusado" && n.source ? `${n.source}, ` : ""}
-              {n.created_by.split(" ")[0]}, {clock(n.created_at)}
-            </span>
+          </p>
+          <p className="mt-0.5 text-xs text-fg-faint">
+            {n.kind === "recusado" && n.source ? `${n.source}, ` : ""}
+            {n.created_by.split(" ")[0]}, {clock(n.created_at)}
           </p>
           {n.table_number > 0 && (
-            <Link to={`/mesa/${n.table_number}`} className="label text-[0.6rem] text-fg hover:text-accent">
+            <Link to={`/mesa/${n.table_number}`} className="label mt-2 inline-block text-[0.6rem] text-accent hover:underline">
               Ver mesa
             </Link>
           )}
-          <button onClick={() => dismiss(n.id)} className="label flex items-center gap-1.5 text-[0.6rem] text-fg-muted hover:text-fg">
-            <X size={12} /> Entendi
-          </button>
         </div>
-      ))}
-    </div>
+        <button onClick={() => dismiss(n.id)} aria-label="Fechar aviso" className="flex size-6 shrink-0 items-center justify-center text-fg-faint hover:text-fg">
+          <X size={14} />
+        </button>
+      </div>
+    )),
+    corner,
   );
 }

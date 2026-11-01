@@ -1108,7 +1108,7 @@ function ReceivePanel({
                   <Combobox<number>
                     label="Outras formas de pagamento"
                     icon={<Wallet size={16} strokeWidth={1.5} className="shrink-0 text-fg-muted" />}
-                    options={others.map((m, i) => ({ value: m.id, label: m.name, detail: i < 8 ? `Atalho ${i + 2}` : undefined }))}
+                    options={others.map((m, i) => ({ value: m.id, label: m.name, kbd: i < 8 ? String(i + 2) : undefined }))}
                     value={undefined}
                     onChange={(id) => add(others.find((o) => o.id === id)!)}
                     placeholder="Outras formas"
