@@ -93,9 +93,7 @@ export function ModuleHub() {
 
   return (
     <>
-      <PageHeader kicker="Módulo" title={mod.title} action={key === "cozinha" ? <AreaSelector /> : undefined}>
-        <p className="mt-6 max-w-xl text-sm text-fg-muted">{mod.desc}.</p>
-      </PageHeader>
+      <PageHeader kicker="Módulo" title={mod.title} action={key === "cozinha" ? <AreaSelector /> : undefined} />
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {mod.items.map((it, i) => {
           const s = stats[it.to];

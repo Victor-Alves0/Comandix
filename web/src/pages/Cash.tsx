@@ -1,7 +1,7 @@
 import { ArrowDownToLine, ArrowUpFromLine, LockKeyhole, LockKeyholeOpen, Printer, HandCoins } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
-import { Alert, Button, Loading, PageHeader, SectionTitle, Sheet, cx, stagger, useToast } from "../components/ui";
+import { Alert, Button, ConfirmDialog, Loading, PageHeader, SectionTitle, Sheet, cx, stagger, useToast } from "../components/ui";
 import { ago, api, clock, money, pad, parseDate, toCents, type CashSummary, type PrintResult, printFailed } from "../lib/api";
 import { usePolling } from "../lib/usePolling";
 
@@ -167,7 +167,7 @@ export function Cash() {
         <Kpi
           label="Mesas abertas"
           value={String(c.open_tables.length)}
-          detail={c.open_tables.length ? "precisam fechar antes do caixa" : "pode fechar o caixa"}
+          detail={c.open_tables.length ? "em aberto" : "pode fechar o caixa"}
           tone={c.open_tables.length ? "text-warning" : "text-success"}
         />
       </div>
@@ -400,13 +400,17 @@ function CloseSheet({ summary: c, onClose, onDone }: { summary: CashSummary; onC
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const blocked = c.open_tables.length > 0;
-  const diff = toCents(counted) - c.expected_cents;
+  const [asking, setAsking] = useState(false);
+  // Fechando assim, o adiantamento em dinheiro das mesas abertas volta ao cliente e sai da gaveta.
+  const expected = c.expected_cents - (c.open_cash_advance_cents ?? 0);
+  const diff = toCents(counted) - expected;
 
-  async function save() {
+  async function save(cancelOpen = false) {
+    setAsking(false);
     setBusy(true);
     setError("");
     try {
-      const r = await api<{ summary: CashSummary; prints: PrintResult[] | null }>("/cash/close", { method: "POST", body: { counted_cents: toCents(counted), note } });
+      const r = await api<{ summary: CashSummary; prints: PrintResult[] | null }>("/cash/close", { method: "POST", body: { counted_cents: toCents(counted), note, cancel_open_tables: cancelOpen } });
       onDone(r.summary, r.prints);
     } catch (e) {
       setError((e as Error).message);
@@ -421,19 +425,17 @@ function CloseSheet({ summary: c, onClose, onDone }: { summary: CashSummary; onC
       kicker={`Caixa #${c.session.id}`}
       title="Fechar caixa"
       footer={
-        <Button size="lg" className="w-full justify-between" onClick={save} loading={busy} disabled={blocked}>
-          <span>{blocked ? "Feche as mesas primeiro" : "Fechar e imprimir"}</span>
+        <Button size="lg" className="w-full justify-between" onClick={() => (blocked ? setAsking(true) : save())} loading={busy}>
+          <span>{blocked ? "Fechar mesmo assim" : "Fechar e imprimir"}</span>
           <LockKeyhole size={16} />
         </Button>
       }
     >
       <Alert>{error}</Alert>
-      {blocked ? (
-        <div className="border-l-2 border-warning bg-warning/10 p-4">
-          <p className="text-sm">
-            {c.open_tables.length === 1 ? "Ainda tem 1 mesa aberta." : `Ainda tem ${c.open_tables.length} mesas abertas.`} O fechamento do dia só sai com todas as contas recebidas.
-          </p>
-          <div className="mt-4 flex flex-wrap gap-2">
+      {blocked && (
+        <div className="mb-6">
+          <p className="label mb-3 text-[0.6rem] text-warning">Mesas em aberto</p>
+          <div className="flex flex-wrap gap-2">
             {c.open_tables.map((n) => (
               <Link key={n} to={`/mesa/${n}?acao=receber`} className="display border border-warning/60 px-3 py-1.5 text-xl text-warning transition-colors hover:bg-warning hover:text-ink">
                 {pad(n)}
@@ -441,8 +443,8 @@ function CloseSheet({ summary: c, onClose, onDone }: { summary: CashSummary; onC
             ))}
           </div>
         </div>
-      ) : (
-        <>
+      )}
+      <>
           <dl className="mb-6 space-y-2 text-sm">
             <div className="flex justify-between">
               <dt className="text-fg-muted">Total vendido no turno</dt>
@@ -450,7 +452,7 @@ function CloseSheet({ summary: c, onClose, onDone }: { summary: CashSummary; onC
             </div>
             <div className="flex justify-between">
               <dt className="text-fg-muted">Esperado na gaveta (dinheiro)</dt>
-              <dd className="tabular-nums text-accent">{money(c.expected_cents)}</dd>
+              <dd className="tabular-nums text-accent">{money(expected)}</dd>
             </div>
           </dl>
           <MoneyInput label="Dinheiro contado na gaveta" value={counted} onChange={setCounted} autoFocus />
@@ -470,7 +472,16 @@ function CloseSheet({ summary: c, onClose, onDone }: { summary: CashSummary; onC
             className="mt-6 w-full resize-none border border-line bg-surface-2 p-3 text-sm outline-none placeholder:text-fg-faint focus:border-accent"
           />
           <p className="mt-3 text-xs text-fg-faint">O relatório sai na impressora de contas.</p>
-        </>
+      </>
+      {asking && (
+        <ConfirmDialog
+          title="Fechar caixa"
+          text="Tem certeza que deseja fechar o caixa? Mesas em aberto serão canceladas."
+          confirm="Fechar caixa"
+          icon={<LockKeyhole size={14} />}
+          onClose={() => setAsking(false)}
+          onConfirm={() => save(true)}
+        />
       )}
     </Sheet>
   );

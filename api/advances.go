@@ -233,6 +233,78 @@ func (s *Server) cancelTable(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"prints": prints})
 }
 
+// cancelOpenTables cancela todas as mesas abertas de uma vez, com itens e adiantamentos.
+// Avisa a produção do que ainda não saiu.
+func (s *Server) cancelOpenTables(u User, reason string) ([]PrintResult, error) {
+	type live struct {
+		order, id int64
+		qty       int
+		status    string
+	}
+	var items []live
+	rows, err := s.db.Query(`SELECT i.order_id, i.id, i.quantity - i.canceled_qty, i.status FROM order_items i JOIN orders o ON o.id = i.order_id
+		WHERE o.status = 'open' AND i.quantity > i.canceled_qty`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var it live
+		rows.Scan(&it.order, &it.id, &it.qty, &it.status)
+		items = append(items, it)
+	}
+	rows.Close()
+	// Antes de cancelar: depois, tudo já saiu da produção.
+	warn := make([]live, 0, len(items))
+	for _, it := range items {
+		if s.warnsCancel(it.id, it.status) {
+			warn = append(warn, it)
+		}
+	}
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	var orders []int64
+	list, err := tx.Query(`SELECT id FROM orders WHERE status = 'open'`)
+	if err != nil {
+		return nil, err
+	}
+	for list.Next() {
+		var id int64
+		list.Scan(&id)
+		orders = append(orders, id)
+	}
+	list.Close()
+	for _, id := range orders {
+		if _, err := tx.Exec(`UPDATE order_items SET status = 'cancelado', canceled_by = ?, canceled_at = CURRENT_TIMESTAMP,
+			cancel_reason = CASE WHEN cancel_reason = '' THEN ? ELSE cancel_reason || '; ' || ? END, canceled_qty = quantity
+			WHERE order_id = ? AND quantity > canceled_qty`, u.ID, reason, reason, id); err != nil {
+			return nil, err
+		}
+		if _, err := tx.Exec(`UPDATE order_payments SET canceled_at = CURRENT_TIMESTAMP, canceled_by = ?, cancel_reason = ?
+			WHERE order_id = ? AND canceled_at IS NULL`, u.ID, reason, id); err != nil {
+			return nil, err
+		}
+		var n int
+		if err := tx.QueryRow(`SELECT (SELECT COUNT(*) FROM order_items WHERE order_id = ?) + (SELECT COUNT(*) FROM order_payments WHERE order_id = ?)`, id, id).Scan(&n); err != nil {
+			return nil, err
+		}
+		if err := voidOrder(tx, id, u.ID, n > 0); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	var prints []PrintResult
+	for _, it := range warn {
+		prints = append(prints, s.printCancel(it.order, it.id, it.qty, reason, u)...)
+	}
+	return prints, nil
+}
+
 func (s *Server) activeAdvances(orderID int64) int {
 	var n int
 	s.db.QueryRow(`SELECT COUNT(*) FROM order_payments WHERE order_id = ? AND canceled_at IS NULL`, orderID).Scan(&n)

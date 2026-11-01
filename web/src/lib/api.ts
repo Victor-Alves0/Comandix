@@ -416,6 +416,7 @@ export type CashSummary = {
   tips_cents: number;
   moves: CashMove[] | null;
   open_tables: number[];
+  open_cash_advance_cents: number;
 };
 
 /** "R$ 1.234,56" digitado (ou "1234,56") → centavos. */

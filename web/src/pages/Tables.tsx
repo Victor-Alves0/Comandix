@@ -8,6 +8,13 @@ import { usePolling } from "../lib/usePolling";
 
 const PAGE = 100;
 
+type MapFilter = "todas" | "abertas" | "ociosas";
+const MAP_FILTERS: { value: MapFilter; label: string }[] = [
+  { value: "todas", label: "Todas" },
+  { value: "abertas", label: "Abertas" },
+  { value: "ociosas", label: "Ociosas" },
+];
+
 // Cores do mapa: consumo é o magenta da marca; conta pedida chama atenção em âmbar; ociosa fica só contornada.
 const STATE_CELL: Record<TableState, string> = {
   livre: "border border-line bg-surface-1/60 font-light text-fg-muted hover:border-fg-faint hover:text-fg",
@@ -101,6 +108,7 @@ export function Tables() {
   });
   const [mine, setMine] = useState(user?.role === "garcom");
   const [page, setPage] = useState(0);
+  const [filter, setFilter] = useState<MapFilter>("todas");
   const [mapOpen, toggleMap] = useRemembered("mapa");
   const [serviceOpen, toggleService] = useRemembered("atendimento");
   const showMap = mapOpen || !!typed; // digitou um número: o mapa filtrado aparece mesmo recolhido
@@ -121,7 +129,14 @@ export function Tables() {
   }
 
   // Mapa: com número digitado, mostra só as mesas que começam com ele; senão, a faixa de 100 escolhida.
+  // Filtrado, mostra todas as que combinam, sem páginas.
   const mapNumbers = useMemo(() => {
+    if (filter !== "todas") {
+      return all
+        .filter((t) => (filter === "abertas" || tableState(t, idle) === "ociosa") && String(t.number).startsWith(typed))
+        .map((t) => t.number)
+        .sort((a, b) => a - b);
+    }
     if (typed) {
       const out: number[] = [];
       for (let n = 1; n <= count && out.length < 200; n++) if (String(n).startsWith(typed)) out.push(n);
@@ -129,7 +144,7 @@ export function Tables() {
     }
     const start = page * PAGE + 1;
     return Array.from({ length: Math.max(0, Math.min(PAGE, count - start + 1)) }, (_, i) => start + i);
-  }, [typed, count, page]);
+  }, [typed, count, page, filter, all, idle]);
   const pages = Math.ceil(count / PAGE);
 
   if (!floor) return <Loading />;
@@ -186,13 +201,14 @@ export function Tables() {
         </div>
 
         <section>
-          <SectionTitle open={showMap} onToggle={toggleMap} right={<span className="label text-fg-faint">{typed ? `${mapNumbers.length} encontradas` : `${count} mesas`}</span>}>
+          <SectionTitle open={showMap} onToggle={toggleMap} right={<span className="label text-fg-faint">{typed || filter !== "todas" ? `${mapNumbers.length} ${mapNumbers.length === 1 ? "encontrada" : "encontradas"}` : `${count} mesas`}</span>}>
             Mapa do salão
           </SectionTitle>
 
           {showMap && (
           <>
-          <ul className="mb-4 flex flex-wrap gap-x-5 gap-y-2" aria-label="Legenda">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-x-5 gap-y-3">
+          <ul className="flex flex-wrap gap-x-5 gap-y-2" aria-label="Legenda">
             {(Object.keys(STATE_LABEL) as TableState[]).map((s) => (
               <li key={s} className="label flex items-center gap-2 text-[0.56rem] text-fg-faint">
                 <span className={cx("size-2.5", STATE_DOT[s])} />
@@ -201,8 +217,16 @@ export function Tables() {
               </li>
             ))}
           </ul>
+          <div className="flex border border-line" role="radiogroup" aria-label="Filtrar mesas">
+            {MAP_FILTERS.map((f) => (
+              <button key={f.value} type="button" role="radio" aria-checked={filter === f.value} onClick={() => setFilter(f.value)} className={cx("label px-3 py-1.5 text-[0.56rem] transition-colors duration-300", filter === f.value ? "bg-surface-3 text-fg" : "text-fg-faint hover:text-fg")}>
+                {f.label}
+              </button>
+            ))}
+          </div>
+          </div>
 
-          {!typed && pages > 1 && (
+          {!typed && filter === "todas" && pages > 1 && (
             <div className="sem-barra -mx-5 mb-4 flex gap-2 overflow-x-auto px-5 sm:mx-0 sm:px-0">
               {Array.from({ length: pages }, (_, p) => {
                 const busy = all.some((t) => t.number > p * PAGE && t.number <= (p + 1) * PAGE);
@@ -223,6 +247,7 @@ export function Tables() {
             </div>
           )}
 
+          {mapNumbers.length === 0 && <p className="py-6 text-sm text-fg-faint">Nenhuma mesa.</p>}
           <div className="grid grid-cols-[repeat(auto-fill,minmax(3.6rem,1fr))] gap-1.5">
             {mapNumbers.map((n) => {
               const t = byNumber.get(n);
@@ -301,9 +326,6 @@ function OpenRow({ t, i, state, onMenu }: { t: OpenTable; i: number; state: Tabl
         <span className="display w-16 shrink-0 text-4xl text-fg transition-colors duration-300 group-hover:text-accent">{pad(t.number)}</span>
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm">{t.waiter_name}</p>
-          <p className="text-xs text-fg-faint">
-            {since(t.opened_at)} · {t.item_count} {t.item_count === 1 ? "item" : "itens"}
-          </p>
           {state !== "consumo" && (
             <p className={cx("label mt-1 flex items-center gap-1.5 text-[0.54rem]", state === "conta" ? "text-warning" : "text-accent")}>
               <span className={cx("size-1.5", STATE_DOT[state])} />

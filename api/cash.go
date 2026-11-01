@@ -42,21 +42,22 @@ type MethodTotal struct {
 
 // CashSummary é o que aparece na tela e no relatório impresso (leitura parcial ou fechamento).
 type CashSummary struct {
-	Session        CashSession   `json:"session"`
-	Orders         int           `json:"orders"`
-	SalesCents     int64         `json:"sales_cents"`
-	DiscountCents  int64         `json:"discount_cents"`
-	ServiceCents   int64         `json:"service_cents"`
-	CanceledUnits  int           `json:"canceled_units"`
-	CanceledCents  int64         `json:"canceled_cents"`
-	ByMethod       []MethodTotal `json:"by_method"`
-	CashSalesCents int64         `json:"cash_sales_cents"`
-	SupplyCents    int64         `json:"supply_cents"`
-	WithdrawCents  int64         `json:"withdraw_cents"`
-	ExpectedCents  int64         `json:"expected_cents"` // fundo + vendas em dinheiro + suprimentos − sangrias
-	TipsCents      int64         `json:"tips_cents"`     // gorjetas anotadas nas contas do turno (fora das vendas)
-	Moves          []CashMove    `json:"moves"`
-	OpenTables     []int         `json:"open_tables"` // mesas que ainda impedem o fechamento
+	Session         CashSession   `json:"session"`
+	Orders          int           `json:"orders"`
+	SalesCents      int64         `json:"sales_cents"`
+	DiscountCents   int64         `json:"discount_cents"`
+	ServiceCents    int64         `json:"service_cents"`
+	CanceledUnits   int           `json:"canceled_units"`
+	CanceledCents   int64         `json:"canceled_cents"`
+	ByMethod        []MethodTotal `json:"by_method"`
+	CashSalesCents  int64         `json:"cash_sales_cents"`
+	SupplyCents     int64         `json:"supply_cents"`
+	WithdrawCents   int64         `json:"withdraw_cents"`
+	ExpectedCents   int64         `json:"expected_cents"` // fundo + vendas em dinheiro + suprimentos − sangrias
+	TipsCents       int64         `json:"tips_cents"`     // gorjetas anotadas nas contas do turno (fora das vendas)
+	Moves           []CashMove    `json:"moves"`
+	OpenTables      []int         `json:"open_tables"`             // mesas que ainda impedem o fechamento
+	OpenCashAdvance int64         `json:"open_cash_advance_cents"` // adiantamento em dinheiro dessas mesas: volta ao cliente se o caixa fechar assim
 }
 
 var errNoCash = errors.New("o caixa está fechado: abra o caixa para receber contas")
@@ -134,6 +135,9 @@ func (s *Server) cashSummary(id int64) (*CashSummary, error) {
 		WHERE canceled_qty > 0 AND canceled_at >= ? AND canceled_at <= ?`, c.Session.OpenedAt, end).Scan(&c.CanceledUnits, &c.CanceledCents)
 
 	if c.Session.ClosedAt == nil {
+		s.db.QueryRow(`SELECT COALESCE(SUM(p.amount_cents), 0) FROM order_payments p JOIN orders o ON o.id = p.order_id
+			JOIN payment_methods m ON m.id = p.method_id
+			WHERE o.status = 'open' AND p.session_id = ? AND p.canceled_at IS NULL AND m.kind = 'dinheiro'`, id).Scan(&c.OpenCashAdvance)
 		rows, err = s.db.Query(`SELECT table_number FROM orders WHERE status = 'open' ORDER BY table_number`)
 		if err == nil {
 			for rows.Next() {
@@ -235,11 +239,13 @@ func (s *Server) addCashMove(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{"summary": c, "prints": prints})
 }
 
-// closeCash fecha o turno: exige todas as mesas fechadas, grava o esperado e o contado e imprime o relatório.
+// closeCash fecha o turno: grava o esperado e o contado e imprime o relatório. Mesa aberta impede,
+// a não ser que o caixa confirme que elas serão canceladas (com os adiantamentos, que voltam ao cliente).
 func (s *Server) closeCash(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		CountedCents int64  `json:"counted_cents"`
 		Note         string `json:"note"`
+		CancelOpen   bool   `json:"cancel_open_tables"`
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -258,6 +264,18 @@ func (s *Server) closeCash(w http.ResponseWriter, r *http.Request) {
 		serverErr(w, err)
 		return
 	}
+	u := userFrom(r)
+	var canceled []PrintResult
+	if in.CancelOpen && len(c.OpenTables) > 0 {
+		if canceled, err = s.cancelOpenTables(u, "Caixa fechado"); err != nil {
+			serverErr(w, err)
+			return
+		}
+		if c, err = s.cashSummary(id); err != nil {
+			serverErr(w, err)
+			return
+		}
+	}
 	if n := len(c.OpenTables); n > 0 {
 		list := make([]string, 0, n)
 		for _, t := range c.OpenTables {
@@ -266,7 +284,6 @@ func (s *Server) closeCash(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, fmt.Sprintf("feche %s antes de fechar o caixa: %s", plural(n, "a mesa aberta", "as mesas abertas"), strings.Join(list, ", ")))
 		return
 	}
-	u := userFrom(r)
 	res, err := s.db.Exec(`UPDATE cash_sessions SET closed_by = ?, closed_at = CURRENT_TIMESTAMP, expected_cents = ?, counted_cents = ?, note = ?
 		WHERE id = ? AND closed_at IS NULL`, u.ID, c.ExpectedCents, in.CountedCents, cleanText(in.Note, maxShort), id)
 	if err != nil {
@@ -279,7 +296,7 @@ func (s *Server) closeCash(w http.ResponseWriter, r *http.Request) {
 	}
 	c, _ = s.cashSummary(id)
 	prints := s.printCash(func(paper int) []byte { return cashTicket(paper, c, true) }, fmt.Sprintf("Fechamento do caixa #%d", id), u)
-	writeJSON(w, http.StatusOK, map[string]any{"summary": c, "prints": prints})
+	writeJSON(w, http.StatusOK, map[string]any{"summary": c, "prints": append(canceled, prints...)})
 }
 
 // printCashReport imprime a leitura parcial do turno aberto ou a 2ª via de um fechamento.
