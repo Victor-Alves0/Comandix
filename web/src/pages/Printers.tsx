@@ -215,6 +215,7 @@ export function Printers() {
 
       <Sheet
         open={!!form}
+        wide
         onClose={() => (editing ? setEditing(false) : setForm(null))}
         kicker="Gestão"
         title={form?.id ? "Editar impressora" : "Nova impressora"}

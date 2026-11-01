@@ -222,7 +222,7 @@ export type Goals = {
 };
 
 export type PrintStyle = "destaque" | "compacto" | "grande" | "personalizado";
-export type TicketBlock = { type: string; size: number; bold: boolean; center: boolean; invert: boolean; text?: string };
+export type TicketBlock = { type: string; size: number; font?: number; bold: boolean; underline?: boolean; align?: number; center?: boolean; invert: boolean; text?: string };
 export type Printer = {
   id: number;
   name: string;

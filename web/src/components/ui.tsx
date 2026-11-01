@@ -228,6 +228,7 @@ export function Sheet({
   footer,
   footerClass,
   fill,
+  huge,
   wide,
   tall,
   full,
@@ -244,6 +245,7 @@ export function Sheet({
   footerClass?: string;
   fill?: boolean; // o conteúdo cuida da própria rolagem (cabeçalho fixo, lista rolando)
   wide?: boolean;
+  huge?: boolean; // editor: bem mais largo que o normal
   tall?: boolean; // ocupa a altura toda (listas longas, como o cardápio)
   full?: boolean; // no celular, ocupa a tela inteira
   swipe?: { left?: () => void; right?: () => void }; // deslizar o dedo para o lado
@@ -272,7 +274,7 @@ export function Sheet({
       <div
         className={cx(
           "janela relative flex max-h-[calc(var(--alto)-var(--topo))] w-full flex-col border-t border-accent bg-surface-1 sm:max-h-[88vh] sm:border sm:border-line-strong sm:border-t-accent sm:shadow-[0_40px_80px_-20px_rgb(0_0_0/0.9)]",
-          wide ? "sm:max-w-2xl" : "sm:max-w-lg",
+          huge ? "sm:max-w-5xl" : wide ? "sm:max-w-2xl" : "sm:max-w-lg",
           tall && "h-[calc(var(--alto)-var(--topo))] sm:h-[88vh]",
           full && "max-sm:h-[var(--alto)] max-sm:max-h-[var(--alto)] max-sm:border-t-0",
         )}

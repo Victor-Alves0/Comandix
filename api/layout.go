@@ -14,9 +14,12 @@ import (
 type layoutBlock struct {
 	Type   string `json:"type"`
 	Size   int    `json:"size"` // 0 normal, 1 alta, 2 dupla, 3 tripla
+	Font   int    `json:"font"` // 0 normal, 1 pequena (fonte B)
 	Bold   bool   `json:"bold"`
-	Center bool   `json:"center"`
-	Invert bool   `json:"invert"` // faixa preta
+	Under  bool   `json:"underline"`
+	Align  int    `json:"align"`            // 0 esquerda, 1 centro, 2 direita
+	Center bool   `json:"center,omitempty"` // formato antigo de Align
+	Invert bool   `json:"invert"`           // faixa preta
 	Text   string `json:"text,omitempty"`
 }
 
@@ -41,6 +44,12 @@ func checkLayout(blocks []layoutBlock) string {
 		}
 		seen[b.Type] = true
 		b.Size = min(3, max(0, b.Size))
+		b.Font = min(1, max(0, b.Font))
+		if b.Center && b.Align == 0 {
+			b.Align = 1
+		}
+		b.Center = false
+		b.Align = min(2, max(0, b.Align))
 		b.Text = cleanText(b.Text, maxName)
 	}
 	if !seen["itens"] {
@@ -93,17 +102,44 @@ func customTicket(p Printer, area string, table int, orderID int64, waiter strin
 			t.customItems(b, items)
 			continue
 		}
-		width := t.cols / sizeFactor(b.Size)
-		t.align(b.Center).size(b.Size).bold(b.Bold).reverse(b.Invert)
+		align := b.Align
+		if b.Center && align == 0 {
+			align = 1
+		}
+		width := t.blockWidth(b)
+		t.raw(0x1b, 'a', byte(align)).format(b).reverse(b.Invert)
 		for _, l := range wrap(text, width, "") {
 			if b.Invert {
 				l = padRight(l, width)
 			}
 			t.line(l)
 		}
-		t.reverse(false).bold(false).size(0).align(false)
+		t.reverse(false).unformat().align(false)
 	}
 	return t.cut()
+}
+
+// format liga fonte, tamanho e estilo do bloco; unformat volta ao normal.
+func (t *ticket) format(b layoutBlock) *ticket {
+	t.raw(0x1b, 'M', byte(b.Font))
+	underline := byte(0)
+	if b.Under {
+		underline = 1
+	}
+	return t.raw(0x1b, '-', underline).size(b.Size).bold(b.Bold)
+}
+
+func (t *ticket) unformat() *ticket {
+	return t.raw(0x1b, 'M', 0).raw(0x1b, '-', 0).size(0).bold(false)
+}
+
+// blockWidth: quantas letras cabem na linha com a fonte e o tamanho do bloco.
+func (t *ticket) blockWidth(b layoutBlock) int {
+	cols := t.cols
+	if b.Font == 1 {
+		cols = cols * 4 / 3 // fonte B: 64 colunas no papel de 80 mm, 42 no de 58
+	}
+	return cols / sizeFactor(b.Size)
 }
 
 func sizeFactor(size int) int {
@@ -117,17 +153,17 @@ func sizeFactor(size int) int {
 }
 
 func (t *ticket) customItems(b layoutBlock, items []ticketItem) {
-	width := t.cols / sizeFactor(b.Size)
+	width := t.blockWidth(b)
 	t.style = "destaque"
 	if b.Size == 0 {
 		t.style = "compacto" // detalhes em letra normal
 	}
 	for _, it := range items {
-		t.size(b.Size).bold(b.Bold)
+		t.format(b)
 		for _, l := range wrap(fmt.Sprintf("%d %s", it.Quantity, strings.ToUpper(it.Name)), width, "  ") {
 			t.line(l)
 		}
-		t.bold(false).size(0)
+		t.unformat()
 		if it.Options != "" {
 			t.detail("> "+strings.ToUpper(it.Options), false)
 		}
