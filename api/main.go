@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"mime"
 	"net"
 	"net/http"
 	"os"
@@ -154,6 +155,8 @@ func main() {
 	mux.HandleFunc("GET /api/debug/events", s.auth(s.debugEvents, "admin"))
 	mux.HandleFunc("DELETE /api/debug/events", s.auth(s.debugClear, "admin"))
 
+	// O Go não conhece esta extensão e entregaria o manifest como texto.
+	mime.AddExtensionType(".webmanifest", "application/manifest+json")
 	mux.Handle("/", spaHandler())
 
 	certs, certErr := openCertStore(filepath.Join(filepath.Dir(dbPath), "tls"))
