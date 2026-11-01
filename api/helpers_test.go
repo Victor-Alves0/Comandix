@@ -310,17 +310,6 @@ func startPrinter(t *testing.T) *fakePrinter {
 	return p
 }
 
-// restartPrinter volta a ouvir no mesmo endereço, como uma impressora religada.
-func (p *fakePrinter) restart(t *testing.T) {
-	t.Helper()
-	ln, err := net.Listen("tcp", p.addr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	p.ln = ln
-	go p.serve()
-}
-
 func (p *fakePrinter) stop() { p.ln.Close() }
 
 func (p *fakePrinter) setStatus(b byte) {

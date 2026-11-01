@@ -2,23 +2,11 @@ package main
 
 import (
 	"fmt"
-	"net"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
 )
-
-func closedPort(t *testing.T) string {
-	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := ln.Addr().String()
-	ln.Close()
-	return addr
-}
 
 func TestOrderGoesOnlyToItsPrinters(t *testing.T) {
 	a := newApp(t)
@@ -89,7 +77,7 @@ func TestQueueKeepsOrderWhenPrinterComesBack(t *testing.T) {
 	a := newApp(t)
 	a.openCash(0)
 	pr := startPrinter(t)
-	pr.stop()
+	pr.setStatus(statusOK | 0x20) // sem papel: a porta continua ocupada, nenhum outro teste a pega
 	first, second := a.product("Primeiro", 100), a.product("Segundo", 100)
 	a.printer(pr.addr, true, false, first, second)
 
@@ -110,7 +98,7 @@ func TestQueueKeepsOrderWhenPrinterComesBack(t *testing.T) {
 	a.ok("GET", "/api/print-queue", a.waiter(), nil, &status)
 	eq(t, "impressora em erro", status[0].State, "erro")
 
-	pr.restart(t)
+	pr.setStatus(statusOK)
 	a.ok("POST", fmt.Sprintf("/api/print-jobs/%d/retry", one.Prints[0].JobID), a.admin, nil, nil)
 	if !strings.Contains(strings.ToUpper(pr.next(t)), "PRIMEIRO") {
 		t.Fatal("o primeiro sai primeiro")
@@ -136,10 +124,11 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 func TestDiscardAndMoveQueuedJob(t *testing.T) {
 	a := newApp(t)
 	a.openCash(0)
-	down := closedPort(t)
+	stuck := startPrinter(t)
+	stuck.setStatus(statusOK | 0x04) // tampa aberta
 	backup := startPrinter(t)
 	p, q := a.product("Mover", 100), a.product("Descartar", 100)
-	a.printer(down, true, false, p, q)
+	a.printer(stuck.addr, true, false, p, q)
 	spare := a.printer(backup.addr, true, false)
 
 	var one launched
