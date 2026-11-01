@@ -16,9 +16,9 @@ const REASONS = {
 const dateTime = (s: string) => `${parseDate(s).toLocaleDateString("pt-BR")} ${clock(s)}`;
 
 /** Campo de dinheiro grande, no padrão do "Mesa nº". */
-function MoneyInput({ label, value, onChange, autoFocus }: { label: string; value: string; onChange: (v: string) => void; autoFocus?: boolean }) {
+function MoneyInput({ label, value, onChange, autoFocus, compact }: { label: string; value: string; onChange: (v: string) => void; autoFocus?: boolean; compact?: boolean }) {
   return (
-    <label className="card flex flex-col px-5 py-4">
+    <label className={cx("card flex flex-col px-5", compact ? "py-3" : "py-4")}>
       <span className="label text-accent">{label}</span>
       <span className="mt-1 flex items-baseline gap-3">
         <span className="font-display text-2xl font-light text-fg-faint">R$</span>
@@ -28,7 +28,7 @@ function MoneyInput({ label, value, onChange, autoFocus }: { label: string; valu
           value={value}
           onChange={(e) => onChange(e.target.value.replace(/[^\d,.]/g, ""))}
           placeholder="0,00"
-          className="display w-full bg-transparent text-5xl text-fg outline-none placeholder:text-line-strong sm:text-6xl"
+          className={cx("display w-full bg-transparent text-fg outline-none placeholder:text-line-strong", compact ? "text-3xl sm:text-4xl" : "text-5xl sm:text-6xl")}
         />
       </span>
     </label>
@@ -82,7 +82,6 @@ export function Cash() {
         <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_24rem]">
           <section className="entra" style={stagger(1)}>
             <SectionTitle>Abrir caixa</SectionTitle>
-            <p className="mb-6 max-w-lg text-sm text-fg-muted">Quanto fica na gaveta para troco? Pode deixar em branco.</p>
             <MoneyInput label="Fundo de troco" value={fundo} onChange={setFundo} autoFocus />
             <div className="mt-3 flex flex-wrap gap-2">
               {FUNDOS.map((f) => (
@@ -437,7 +436,7 @@ function CloseSheet({ summary: c, onClose, onDone }: { summary: CashSummary; onC
           <p className="label mb-3 text-[0.6rem] text-warning">Mesas em aberto</p>
           <div className="flex flex-wrap gap-2">
             {c.open_tables.map((n) => (
-              <Link key={n} to={`/mesa/${n}?acao=receber`} className="display border border-warning/60 px-3 py-1.5 text-xl text-warning transition-colors hover:bg-warning hover:text-ink">
+              <Link key={n} to={`/mesa/${n}?acao=receber`} className="display flex size-14 items-center justify-center border border-warning/60 text-xl text-warning transition-colors hover:bg-warning hover:text-ink">
                 {pad(n)}
               </Link>
             ))}
@@ -455,9 +454,8 @@ function CloseSheet({ summary: c, onClose, onDone }: { summary: CashSummary; onC
               <dd className="tabular-nums text-accent">{money(expected)}</dd>
             </div>
           </dl>
-          <MoneyInput label="Dinheiro contado na gaveta" value={counted} onChange={setCounted} autoFocus />
           {/* Contar a gaveta é opcional: em branco, fecha com R$ 0,00 contado. */}
-          {counted === "" && <p className="mt-3 text-xs text-fg-faint">Em branco fecha como R$ 0,00.</p>}
+          <MoneyInput label="Dinheiro contado na gaveta" value={counted} onChange={setCounted} autoFocus compact />
           {counted !== "" && (
             <p className={cx("mt-4 flex items-center justify-between border px-4 py-3", diff === 0 ? "border-success/40 text-success" : diff > 0 ? "border-warning/40 text-warning" : "border-accent/50 text-accent")}>
               <span className="label text-[0.6rem]">{diff === 0 ? "Confere" : diff > 0 ? "Sobra" : "Falta"}</span>
@@ -471,7 +469,6 @@ function CloseSheet({ summary: c, onClose, onDone }: { summary: CashSummary; onC
             placeholder="Observação (opcional)"
             className="mt-6 w-full resize-none border border-line bg-surface-2 p-3 text-sm outline-none placeholder:text-fg-faint focus:border-accent"
           />
-          <p className="mt-3 text-xs text-fg-faint">O relatório sai na impressora de contas.</p>
       </>
       {asking && (
         <ConfirmDialog

@@ -90,7 +90,7 @@ type movedItem struct {
 // Se a mesa de destino já estiver aberta, os itens entram na comanda dela (juntar mesas).
 func (s *Server) transferOrder(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r, "id")
-	if !ok || !s.openOrderOrFail(w, id) {
+	if !ok || !s.cashAllowsOrders(w) || !s.openOrderOrFail(w, id) {
 		return
 	}
 	var in struct {

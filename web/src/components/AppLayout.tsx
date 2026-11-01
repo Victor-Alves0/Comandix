@@ -56,7 +56,7 @@ export const MODULES: Module[] = [
     icon: Settings2,
     desc: "Cadastros e configurações",
     items: [
-      { to: "/gestao/geral", label: "Geral", icon: Settings2, roles: ["admin"], desc: "Mesas, produção, pagamentos, conta e comprovantes" },
+      { to: "/gestao/geral", label: "Geral", icon: Settings2, roles: ["admin"], desc: "Configurações gerais do ambiente" },
       { to: "/gestao/produtos", label: "Produtos", icon: Package, roles: ["admin"], desc: "Preço, categorias e produtos" },
       { to: "/gestao/funcionarios", label: "Funcionários", icon: UsersRound, roles: ["admin"], desc: "Garçons, caixa e produção, com login e função" },
       { to: "/gestao/impressoras", label: "Impressoras", icon: Printer, roles: ["admin"], desc: "Impressoras de rede e a fila de impressão" },

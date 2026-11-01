@@ -14,6 +14,7 @@ import { AuthProvider } from "./lib/auth";
 import { Bills } from "./pages/Bills";
 import { Debug } from "./pages/Debug";
 import { Goals } from "./pages/Goals";
+import { CashGate } from "./components/CashGate";
 import { HistoryHub, HistoryIndex } from "./pages/HistoryHub";
 import { HistoryPage } from "./pages/HistoryPage";
 import { Kitchen } from "./pages/Kitchen";
@@ -39,12 +40,12 @@ const router = createBrowserRouter([
     children: [
       // Mesas
       { index: true, element: only(["admin", "caixa"], <Home />) },
-      { path: "mesas", element: only(SALAO, <Tables />) },
+      { path: "mesas", element: only(SALAO, <CashGate><Tables /></CashGate>) },
       { path: "m/:key", element: <ModuleHub /> },
       { path: "configuracoes", element: <Account /> },
-      { path: "mesa/:number", element: only(SALAO, <TableOrder />) },
+      { path: "mesa/:number", element: only(SALAO, <CashGate><TableOrder /></CashGate>) },
       { path: "pedidos", element: <Navigate to="/mesas" replace /> },
-      { path: "contas", element: only(["admin", "caixa"], <Bills />) },
+      { path: "contas", element: only(["admin", "caixa"], <CashGate><Bills /></CashGate>) },
       { path: "caixa", element: only(["admin", "caixa"], <Cash />) },
       // Gestão
       { path: "gestao/produtos", element: only(["admin"], <Menu />) },
@@ -70,8 +71,8 @@ const router = createBrowserRouter([
       { path: "relatorios/transferencias", element: <Navigate to="/relatorios/historico/transferencias" replace /> },
       { path: "relatorios/caixas", element: <Navigate to="/relatorios/historico/caixas" replace /> },
       // Cozinha
-      { path: "cozinha/pedidos", element: only(["admin", "cozinha", "garcom"], <Kitchen key="pedidos" stage="pedidos" />) },
-      { path: "cozinha/ordem", element: only(["admin", "cozinha", "garcom"], <Kitchen key="ordem" stage="ordem" />) },
+      { path: "cozinha/pedidos", element: only(["admin", "cozinha", "garcom"], <CashGate><Kitchen key="pedidos" stage="pedidos" /></CashGate>) },
+      { path: "cozinha/ordem", element: only(["admin", "cozinha", "garcom"], <CashGate><Kitchen key="ordem" stage="ordem" /></CashGate>) },
       { path: "cozinha/historico", element: only(["admin", "cozinha", "garcom"], <KitchenHistory />) },
       { path: "cozinha/entrega", element: <Navigate to="/cozinha/historico" replace /> },
     ],

@@ -216,16 +216,27 @@ func (s *Server) sendOrder(w http.ResponseWriter, r *http.Request, status int, i
 	writeJSON(w, status, redact(o, userFrom(r)))
 }
 
-// cashAllowsOrders barra mesa nova e pedido com o caixa fechado (Gestão → Geral pode desligar a regra).
-func (s *Server) cashAllowsOrders(w http.ResponseWriter) bool {
+// cashClosed diz se o caixa fechado trava o salão e a produção (Gestão → Geral pode desligar a regra).
+func (s *Server) cashClosed() bool {
 	if s.settingInt("require_cash", 1) != 1 {
-		return true
+		return false
 	}
-	if _, err := s.openSession(); err != nil {
+	_, err := s.openSession()
+	return err != nil
+}
+
+// cashAllowsOrders barra o movimento das mesas com o caixa fechado.
+func (s *Server) cashAllowsOrders(w http.ResponseWriter) bool {
+	if s.cashClosed() {
 		writeErr(w, http.StatusConflict, "o caixa está fechado: abra o caixa para abrir mesas e lançar pedidos")
 		return false
 	}
 	return true
+}
+
+// cashState é a consulta leve que todos os perfis usam para mostrar "Caixa fechado".
+func (s *Server) cashState(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]bool{"closed": s.cashClosed()})
 }
 
 func (s *Server) loadOrder(id int64) (*Order, error) {
@@ -430,7 +441,7 @@ var itemStatuses = []string{"pendente", "preparando", "pronto", "entregue"}
 
 func (s *Server) updateItemStatus(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r, "id")
-	if !ok {
+	if !ok || !s.cashAllowsOrders(w) {
 		return
 	}
 	itemID, ok := pathID(w, r, "itemId")

@@ -137,6 +137,7 @@ func main() {
 	mux.HandleFunc("GET /api/dashboard", s.auth(s.dashboard, "caixa"))
 
 	mux.HandleFunc("GET /api/cash", s.auth(s.currentCash, "caixa"))
+	mux.HandleFunc("GET /api/cash/state", s.auth(s.cashState))
 	mux.HandleFunc("POST /api/cash/open", s.auth(s.openCash, "caixa"))
 	mux.HandleFunc("POST /api/cash/moves", s.auth(s.addCashMove, "caixa"))
 	mux.HandleFunc("POST /api/cash/close", s.auth(s.closeCash, "caixa"))

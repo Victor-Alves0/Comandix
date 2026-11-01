@@ -25,7 +25,7 @@ func (s *Server) openOrderOrFail(w http.ResponseWriter, id int64) bool {
 // requestBill marca a mesa como "Conta" (o cliente pediu para fechar) e imprime a pré-conta.
 func (s *Server) requestBill(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r, "id")
-	if !ok || !s.openOrderOrFail(w, id) {
+	if !ok || !s.cashAllowsOrders(w) || !s.openOrderOrFail(w, id) {
 		return
 	}
 	if _, err := s.db.Exec(`UPDATE orders SET bill_requested_at = COALESCE(bill_requested_at, CURRENT_TIMESTAMP) WHERE id = ?`, id); err != nil {
