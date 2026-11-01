@@ -226,6 +226,7 @@ export function Sheet({
   heading,
   children,
   footer,
+  footerClass,
   wide,
   tall,
   full,
@@ -239,6 +240,7 @@ export function Sheet({
   heading?: ReactNode; // cabeçalho próprio, no lugar de kicker e título
   children: ReactNode;
   footer?: ReactNode;
+  footerClass?: string;
   wide?: boolean;
   tall?: boolean; // ocupa a altura toda (listas longas, como o cardápio)
   full?: boolean; // no celular, ocupa a tela inteira
@@ -290,7 +292,7 @@ export function Sheet({
         <div className="flex-1 overflow-y-auto px-6 py-6" {...swipeProps}>
           {children}
         </div>
-        {footer && <div className="pb-safe border-t border-line bg-surface-1 px-6 py-4">{footer}</div>}
+        {footer && <div className={cx("pb-safe border-t border-line bg-surface-1 px-6 py-4", footerClass)}>{footer}</div>}
       </div>
     </div>
   );

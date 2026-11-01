@@ -142,6 +142,9 @@
     top: var(--vvtopo);
     bottom: var(--kb);
   }
+  .teclado .some-no-teclado {
+    display: none;
+  }
   .pb-safe {
     padding-bottom: var(--sb);
   }

@@ -1693,6 +1693,7 @@ function AddItems({
       onClose={() => (changing ? setChanging(false) : picking ? setPicking(null) : onClose())}
       kicker={`Mesa ${pad(tableNumber)}`}
       title={picked ? picked.name : "Pedido"}
+      footerClass={step === "montar" && !picking ? "some-no-teclado" : undefined}
       heading={
         picked ? undefined : (
           <div className="flex min-w-0 items-baseline gap-3">
@@ -1751,11 +1752,6 @@ function AddItems({
                   {count > 0 && <Kbd>Ctrl ↵</Kbd>}
                 </span>
               </Button>
-            )}
-            {batchCount > 0 && count > 0 && (
-              <p className="text-center text-xs text-fg-faint">
-                {count} {count === 1 ? "item já salvo" : "itens já salvos"}
-              </p>
             )}
             <p className="hidden text-center text-[0.7rem] text-fg-faint md:block">
               {flow ? (
@@ -1851,8 +1847,8 @@ function AddItems({
                 )}
               >
                 <div className="flex items-center gap-2">
-                  {/* Tocar no item: soma o primeiro; com itens na leva, abre e fecha a observação. */}
-                  <button className="min-w-0 flex-1 text-left" onClick={() => (qty ? toggleNotes(p.id) : choose(p.id))} aria-expanded={qty ? notesOpen.includes(p.id) : undefined}>
+                  {/* Só o + adiciona; com itens na leva, tocar no item abre e fecha a observação. */}
+                  <button className="min-w-0 flex-1 text-left" onClick={() => qty > 0 && toggleNotes(p.id)} aria-expanded={qty ? notesOpen.includes(p.id) : undefined}>
                     <p className="text-[0.95rem]">{p.name}</p>
                     <p className="mt-0.5 text-sm text-fg-faint tabular-nums">
                       {priceLabel(p)}
