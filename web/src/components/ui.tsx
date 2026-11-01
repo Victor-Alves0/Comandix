@@ -263,17 +263,17 @@ export function Sheet({
 
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6" role="dialog" aria-modal aria-label={title}>
+    <div className="visivel fixed inset-x-0 z-50 flex items-end justify-center sm:items-center sm:p-6" role="dialog" aria-modal aria-label={title}>
       <div className="absolute inset-0 bg-ink/75 backdrop-blur-sm" style={{ animation: "surge .3s ease both" }} onClick={onClose} />
       <div
         className={cx(
-          "janela relative flex max-h-[94dvh] w-full flex-col border-t border-accent bg-surface-1 sm:max-h-[88vh] sm:border sm:border-line-strong sm:border-t-accent sm:shadow-[0_40px_80px_-20px_rgb(0_0_0/0.9)]",
+          "janela relative flex max-h-[calc(var(--alto)-var(--topo))] w-full flex-col border-t border-accent bg-surface-1 sm:max-h-[88vh] sm:border sm:border-line-strong sm:border-t-accent sm:shadow-[0_40px_80px_-20px_rgb(0_0_0/0.9)]",
           wide ? "sm:max-w-2xl" : "sm:max-w-lg",
-          tall && "h-[94dvh] sm:h-[88vh]",
-          full && "max-sm:h-dvh max-sm:max-h-dvh max-sm:border-t-0",
+          tall && "h-[calc(var(--alto)-var(--topo))] sm:h-[88vh]",
+          full && "max-sm:h-[var(--alto)] max-sm:max-h-[var(--alto)] max-sm:border-t-0",
         )}
       >
-        <div className={cx("flex items-start justify-between gap-4 border-b border-line px-6 pt-6 pb-5", full && "max-sm:pt-3 max-sm:pb-3")}>
+        <div className={cx("flex items-start justify-between gap-4 border-b border-line px-6 pt-6 pb-5", full && "max-sm:pt-[calc(0.75rem+var(--topo))] max-sm:pb-3")}>
           {heading ?? (
             <div>
               {kicker && <p className="label text-accent">{kicker}</p>}
@@ -310,7 +310,7 @@ export function ConfirmDialog({ title, text, confirm, icon, onConfirm, onClose }
     return () => window.removeEventListener("keydown", onKey, true);
   }, [onClose]);
   return createPortal(
-    <div className="fixed inset-0 z-[70] flex items-center justify-center p-6" role="alertdialog" aria-modal aria-label={title}>
+    <div className="visivel fixed inset-x-0 z-[70] flex items-center justify-center p-6" role="alertdialog" aria-modal aria-label={title}>
       <div className="absolute inset-0 bg-ink/80 backdrop-blur-sm" style={{ animation: "surge .2s ease both" }} onClick={onClose} />
       <div className="janela relative w-full max-w-sm border border-line-strong border-t-accent bg-surface-1 p-6 shadow-[0_40px_80px_-20px_rgb(0_0_0/0.9)]">
         <h2 className="display text-2xl">{title}</h2>
@@ -499,7 +499,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext value={show}>
       {children}
-      <div className="pointer-events-none fixed inset-x-0 top-20 z-[70] flex flex-col items-center gap-2 px-4" aria-live="polite">
+      <div className="pointer-events-none fixed inset-x-0 top-[calc(5rem+var(--topo))] z-[70] flex flex-col items-center gap-2 px-4" aria-live="polite">
         {toasts.map((t) => (
           <div
             key={t.id}

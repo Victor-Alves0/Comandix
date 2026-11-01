@@ -8,6 +8,7 @@ import { ModuleHub } from "./pages/ModuleHub";
 import { Cash } from "./pages/Cash";
 import { CashHistory } from "./pages/CashHistory";
 import "./index.css";
+import { trackViewport } from "./lib/viewport";
 import { AuthProvider } from "./lib/auth";
 import { Bills } from "./pages/Bills";
 import { Debug } from "./pages/Debug";
@@ -66,6 +67,7 @@ const router = createBrowserRouter([
   { path: "*", element: <Navigate to="/" replace /> },
 ]);
 
+trackViewport();
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <AuthProvider>

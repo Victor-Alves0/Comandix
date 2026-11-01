@@ -387,7 +387,7 @@ function TableScreen() {
               <>
                 <div className="h-28 sm:hidden" />
                 {/* No computador a barra gruda no rodapé: o total da conta fica sempre à vista. */}
-                <div className="fixed inset-x-0 bottom-[4.4rem] z-30 border-t border-line bg-ink/85 px-5 pt-2 pb-3 backdrop-blur-xl sm:sticky sm:bottom-0 sm:mt-8 sm:px-0 sm:py-4">
+                <div className="fixed inset-x-0 bottom-[calc(4rem+var(--sb)+var(--kb))] z-30 border-t border-line bg-ink/85 px-5 pt-2 pb-3 backdrop-blur-xl sm:sticky sm:bottom-0 sm:mt-8 sm:px-0 sm:py-4">
                   <div className="mb-2 flex items-baseline justify-between gap-3 text-xs tabular-nums sm:hidden">
                     <span className="text-fg-faint">
                       {units} {units === 1 ? "item" : "itens"}

@@ -31,7 +31,7 @@ export function Login() {
   }
 
   return (
-    <div className="grid min-h-dvh lg:grid-cols-[1.15fr_1fr]">
+    <div className="grid min-h-dvh pt-[var(--topo)] lg:grid-cols-[1.15fr_1fr]">
       <section className="relative hidden flex-col justify-between overflow-hidden border-r border-line p-14 lg:flex">
         <span aria-hidden className="texto-vazado display pointer-events-none absolute -right-8 bottom-16 text-[13rem] leading-none opacity-60 select-none">
           Comandix

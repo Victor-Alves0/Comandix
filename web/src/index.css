@@ -47,6 +47,17 @@
 }
 
 @layer base {
+  /* Área segura do aparelho (moldura do iPhone) e espaço visível; viewport.ts ajusta com o teclado. */
+  :root {
+    --topo: env(safe-area-inset-top, 0px);
+    --sb: env(safe-area-inset-bottom, 0px);
+    --kb: 0px;
+    --vvtopo: 0px;
+    --alto: 100dvh;
+  }
+  :root.teclado {
+    --sb: 0px;
+  }
   html {
     font-size: clamp(15px, 0.3vw + 11px, 17px);
     color-scheme: dark;
@@ -126,8 +137,13 @@
   .faixa-correndo {
     animation: faixa 50s linear infinite;
   }
+  /* Janela sobre a tela: ocupa só o que o teclado deixa visível. */
+  .visivel {
+    top: var(--vvtopo);
+    bottom: var(--kb);
+  }
   .pb-safe {
-    padding-bottom: env(safe-area-inset-bottom);
+    padding-bottom: var(--sb);
   }
   .sem-barra::-webkit-scrollbar {
     display: none;

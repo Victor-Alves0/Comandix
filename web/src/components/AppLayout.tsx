@@ -246,7 +246,7 @@ export function AppLayout() {
       </nav>
 
       <div className={cx("transition-[padding] duration-300", pinned ? "md:pl-60" : "md:pl-16")}>
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-6 border-b border-line/70 bg-ink/75 px-5 backdrop-blur-xl sm:px-8 lg:px-10">
+        <header className="sticky top-0 z-30 flex h-[calc(4rem+var(--topo))] items-center justify-between gap-6 border-b border-line/70 bg-ink/75 px-5 pt-[var(--topo)] backdrop-blur-xl sm:px-8 lg:px-10">
           <div className="flex min-w-0 items-center gap-4">
             <Logo className="text-xl md:hidden" />
             {active && (
@@ -288,7 +288,7 @@ export function AppLayout() {
       </div>
 
       {/* Celular: atalhos principais + Menu com todos os módulos. */}
-      <nav aria-label="Módulos" className="pb-safe fixed inset-x-0 bottom-0 z-40 border-t border-line bg-ink/90 backdrop-blur-xl md:hidden">
+      <nav aria-label="Módulos" className="pb-safe fixed inset-x-0 bottom-[var(--kb)] z-40 border-t border-line bg-ink/90 backdrop-blur-xl md:hidden">
         <div className="flex h-16">
           {bar.map(({ key, to, label: text, icon: Icon, on }) => (
             <Link key={key} to={to} onClick={() => setMenu(false)} className={cx("relative flex flex-1 flex-col items-center justify-center gap-1.5 transition-colors", on && !menu ? "text-accent" : "text-fg-faint")}>
@@ -310,7 +310,7 @@ export function AppLayout() {
       </nav>
 
       {menu && (
-        <div className="fixed inset-x-0 top-0 bottom-16 z-30 overflow-y-auto bg-ink md:hidden" role="dialog" aria-label="Menu" style={{ animation: "surge .25s ease both" }}>
+        <div className="fixed inset-x-0 top-0 bottom-[calc(4rem+var(--sb)+var(--kb))] z-30 overflow-y-auto bg-ink pt-[var(--topo)] md:hidden" role="dialog" aria-label="Menu" style={{ animation: "surge .25s ease both" }}>
           <div className="flex items-center gap-4 border-b border-line px-5 py-5">
             <span className="grid size-12 place-items-center rounded-full border border-line-strong font-display text-sm">{initials(user.name)}</span>
             <div>
