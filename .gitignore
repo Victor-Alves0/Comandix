@@ -11,6 +11,9 @@ api/static/*
 # Web
 web/node_modules
 web/*.tsbuildinfo
+web/test-results/
+web/playwright-report/
+web/coverage/
 api/backups/
 
 # Instaladores gerados por ./empacotar.sh

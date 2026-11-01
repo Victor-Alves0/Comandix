@@ -71,6 +71,20 @@ Com o celular no mesmo Wi-Fi, acesse `https://IP-DO-PC:8080` (o `http://` segue 
 - Se a instalação não aparecer ou o aviso incomodar: baixe `/comandix-ca.crt` e instale nas configurações do Android como certificado de CA. Ele só vale para endereços de rede local. Certificados ficam em `tls/`, ao lado do banco.
 - **iPhone/Safari**: Compartilhar → "Adicionar à Tela de Início"
 
+## Testes
+
+```bash
+./testar.sh          # tudo: API, front-end e navegador (uns 2 minutos)
+./testar.sh rapido   # só API e front-end (uns 15 segundos)
+./testar.sh corridas # API com o detector de corridas do Go
+```
+
+Os testes usam bancos temporários e nunca tocam nos dados reais. A cada envio para a `main`, o GitHub roda tudo em Actions → Testes.
+
+- `api/*_test.go`: servidor e SQLite de verdade. Permissões lidas das próprias rotas, dinheiro, caixa, transferências, produção, impressora falsa por TCP, backup, HTTPS e concorrência.
+- `web/src/**/*.test.*`: regras e componentes (Vitest).
+- `web/e2e/`: fluxos completos no navegador, em computador e celular (Playwright).
+
 ## Debug
 
 Em Gestão → Geral → Abrir o Debug (só gerente): tempo de cada endpoint no servidor e no aparelho, do clique até
