@@ -12,7 +12,7 @@ export const PERMS: { key: Perm; label: string; hint: string }[] = [
   { key: "transferir", label: "Transferir itens", hint: "Passar itens ou a mesa inteira para outra" },
   { key: "cancelar", label: "Cancelar itens", hint: "Tirar itens da conta, com motivo" },
   { key: "reimprimir", label: "Reimprimir itens", hint: "Mandar de novo para a produção ou o bar" },
-  { key: "conta", label: "Tirar a conta", hint: "Imprimir a conta para o cliente conferir" },
+  { key: "conta", label: "Solicitar conta", hint: "Imprimir a conta para o cliente conferir" },
   { key: "ver_total", label: "Ver o valor da conta", hint: "Mostrar o total da mesa no celular" },
   { key: "producao", label: "Alterar a produção", hint: "Mudar o estado e recusar itens nas áreas que acompanha" },
   { key: "historico", label: "Consultar histórico temporal", hint: "Ver dias anteriores no histórico da produção" },
@@ -117,6 +117,7 @@ export type Order = {
 export type Advance = {
   id: number;
   method_name: string;
+  payer_name?: string;
   amount_cents: number;
   created_by: string;
   created_at: string;

@@ -37,7 +37,7 @@ export function Goals() {
     }
   }
 
-  if (!data) return error ? <Alert>{error}</Alert> : <Loading />;
+  if (!data) return <><Alert>{error}</Alert><Loading /></>;
 
   // Projeção simples: se o ritmo do mês se mantiver até o último dia.
   const projection = Math.round((data.month_cents / data.day_of_month) * data.days_in_month);

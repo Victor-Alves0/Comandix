@@ -1,5 +1,6 @@
 import { Check, ChevronDown, Plus, Search } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
 import { normalize } from "../lib/api";
 import { cx, fieldBox } from "./ui";
 
@@ -37,6 +38,8 @@ export function Combobox<T extends string | number>({
   const [active, setActive] = useState(0);
   const root = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLUListElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const [place, setPlace] = useState<CSSProperties>({});
   const current = options.find((o) => o.value === value);
 
   const filtered = useMemo(() => {
@@ -52,16 +55,32 @@ export function Combobox<T extends string | number>({
   useEffect(() => {
     if (!open) return;
     const outside = (e: PointerEvent) => {
-      if (!root.current?.contains(e.target as Node)) close();
+      if (!root.current?.contains(e.target as Node) && !list.current?.contains(e.target as Node)) close();
     };
     document.addEventListener("pointerdown", outside);
     return () => document.removeEventListener("pointerdown", outside);
   }, [open]);
 
-  // Dentro de um painel com rolagem, a lista aberta não fica escondida embaixo do rodapé.
-  useEffect(() => {
-    if (open) list.current?.scrollIntoView({ block: "nearest" });
-  }, [open, total]);
+  // A lista fica acima de tudo, presa ao campo: janela com rolagem não a corta. Sem espaço embaixo, abre para cima.
+  useLayoutEffect(() => {
+    if (!open) return;
+    const update = (e?: Event) => {
+      if (e?.target === list.current || !box.current) return;
+      const r = box.current.getBoundingClientRect();
+      const bottom = window.visualViewport ? window.visualViewport.height + window.visualViewport.offsetTop : window.innerHeight;
+      const below = bottom - r.bottom - 8;
+      const above = r.top - 8;
+      const up = below < 160 && above > below;
+      setPlace({ left: r.left, width: r.width, maxHeight: Math.min(256, up ? above : below), ...(up ? { bottom: window.innerHeight - r.top } : { top: r.bottom }) });
+    };
+    update();
+    window.addEventListener("resize", update);
+    window.addEventListener("scroll", update, true);
+    return () => {
+      window.removeEventListener("resize", update);
+      window.removeEventListener("scroll", update, true);
+    };
+  }, [open]);
 
   useEffect(() => {
     list.current?.querySelector(`[data-index="${active}"]`)?.scrollIntoView({ block: "nearest" });
@@ -98,7 +117,7 @@ export function Combobox<T extends string | number>({
 
   return (
     <div ref={root} className="relative">
-      <div className={cx(fieldBox, open ? "border-accent" : "border-line")}>
+      <div ref={box} className={cx(fieldBox, open ? "border-accent" : "border-line")}>
         {open ? <Search size={15} className="shrink-0 text-fg-faint" aria-hidden /> : icon}
         <input
           id={inputId}
@@ -133,13 +152,13 @@ export function Combobox<T extends string | number>({
         </button>
       </div>
 
-      {open && (
+      {open && createPortal(
         <ul
           ref={list}
           id={listId}
           role="listbox"
-          className="absolute inset-x-0 top-full z-30 max-h-64 overflow-y-auto border border-t-0 border-accent bg-surface-2 shadow-[0_24px_48px_-12px_rgb(0_0_0/0.85)]"
-          style={{ animation: "surge .2s ease both" }}
+          className="fixed z-[85] overflow-y-auto border border-accent bg-surface-2 shadow-[0_24px_48px_-12px_rgb(0_0_0/0.85)]"
+          style={{ ...place, animation: "surge .2s ease both" }}
         >
           {total === 0 && <li className="px-4 py-3 text-sm text-fg-faint">Nada encontrado para “{query}”.</li>}
           {filtered.map((o, i) => {
@@ -182,7 +201,8 @@ export function Combobox<T extends string | number>({
               Criar “<span className="text-accent">{typed}</span>”
             </li>
           )}
-        </ul>
+        </ul>,
+        document.body,
       )}
     </div>
   );

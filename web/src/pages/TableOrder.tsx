@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRightLeft, Ban, Banknote, BellRing, Check, ChevronDown, ChevronUp, Eye, HandCoins, Minus, MoreVertical, Plus, Printer, Receipt, RotateCcw, Search, Trash2, Wallet, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowRightLeft, Ban, Banknote, BellRing, Check, ChevronDown, ChevronUp, Eye, HandCoins, Minus, MoreVertical, Plus, Printer, Receipt, Search, Trash2, Wallet, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { Alert, Button, Empty, IconButton, Kbd, Loading, Sheet, Switch, Tabs, Tag, cx, menuFrom, stagger, useHotkeys, useMenu, useToast, type MenuItem } from "../components/ui";
@@ -62,7 +62,6 @@ function TableScreen() {
   const may = (p: Perm) => can(user, p);
   const showTotal = showMoney || may("ver_total");
   // Impressões que falharam no último envio: o pedido já está salvo, falta só o papel.
-  const [failed, setFailed] = useState<PrintResult[]>([]);
 
   const { data, setData, error, refresh } = usePolling(() => api<TableData>(`/tables/${number}`));
   // O mapa de mesas abre direto numa ação pelo menu do botão direito (?acao=receber).
@@ -116,14 +115,18 @@ function TableScreen() {
   }
 
   /** Avisa onde imprimiu; o que ficou na fila aparece na tela (sai sozinho quando a impressora voltar). */
+  // Impressora falhou: o pedido está salvo; o popup oferece tentar de novo.
+  function failPrint(p: PrintResult) {
+    toast(`${p.printer}: ${p.error ?? "aguardando"}. ${p.queued ? "O cupom sai sozinho quando ela voltar." : "Não entrou na fila."}`, "error", { label: "Tentar agora", run: () => retry(p) });
+  }
+
   function announcePrints(prints: PrintResult[] | null) {
     if (!prints?.length) return;
     const ok = prints.filter((p) => p.ok);
     const bad = prints.filter(printFailed);
     if (ok.length) toast(`Impresso em ${ok.map((p) => p.printer).join(", ")}`, "print");
     for (const p of ok) if (p.warning) toast(`${p.printer}: ${p.warning}`, "error");
-    if (bad.length) toast(`${bad.map((p) => p.printer).join(", ")}: na fila, ${bad[0].error ?? "aguardando"}`, "error");
-    setFailed(bad);
+    for (const p of bad) failPrint(p);
   }
 
   async function reprint(ids: number[], what: string) {
@@ -161,11 +164,7 @@ function TableScreen() {
     const r = await api<PrintResult>(`/print-jobs/${p.job_id}/retry`, { method: "POST" });
     if (r.ok) {
       toast(`Impresso em ${p.printer}`, "print");
-      setFailed((f) => f.filter((x) => x.job_id !== p.job_id));
-    } else {
-      toast(r.error ?? "Falha na impressão", "error");
-      setFailed((f) => f.map((x) => (x.job_id === p.job_id ? { ...r, job_id: r.job_id } : x)));
-    }
+    } else failPrint({ ...r, job_id: r.job_id });
   }
 
   // O que fica dentro do botão Funções.
@@ -212,21 +211,18 @@ function TableScreen() {
     return () => document.body.classList.remove("com-painel");
   }, [paying]);
 
-  if (!data) return error ? <Alert>{error}</Alert> : <Loading />;
+  if (!data) return <><Alert>{error}</Alert><Loading /></>;
 
   const live = order?.items.filter((i) => left(i) > 0) ?? [];
   const units = live.reduce((s, i) => s + left(i), 0);
   const lastAt = order?.items.reduce((m, i) => (i.created_at > m ? i.created_at : m), order.opened_at);
   const item = order?.items.find((i) => i.id === detail);
   const advanced = showMoney ? (order?.paid_cents ?? 0) : 0;
+  const remaining = Math.max(0, (order?.total_cents ?? 0) - advanced);
   const functions = order ? functionsMenu() : [];
 
   return (
     <>
-      <Link to="/mesas" className="label inline-flex items-center gap-2 text-fg-faint transition-colors hover:text-fg">
-        <ArrowLeft size={14} /> Mesas
-      </Link>
-
       <header className="entra mt-3 mb-4 flex flex-wrap items-end justify-between gap-6 sm:mt-6 sm:mb-8">
         <div>
           <p className="label flex items-center gap-2 text-fg-faint">
@@ -246,10 +242,10 @@ function TableScreen() {
         </div>
         {order && (
           <div className={cx("w-full text-center sm:w-auto sm:text-right", canOrder && !paying && "hidden sm:block")}>
-            <p className="label text-fg-faint">{showTotal ? "Total" : "Itens"}</p>
-            <p className="mt-2 font-display text-4xl font-light tabular-nums sm:text-5xl">{showTotal ? money(order.total_cents ?? 0) : units}</p>
+            <p className="label text-fg-faint">{!showTotal ? "Itens" : advanced > 0 ? "Restante" : "Total"}</p>
+            <p className="mt-2 font-display text-4xl font-light tabular-nums sm:text-5xl">{showTotal ? money(remaining) : units}</p>
             {showTotal && <p className="mt-1 text-xs text-fg-faint">{units} itens</p>}
-            {advanced > 0 && <p className="mt-1 text-xs text-success tabular-nums">Adiantado {money(advanced)} · falta {money(Math.max(0, (order.total_cents ?? 0) - advanced))}</p>}
+            {advanced > 0 && <p className="mt-1 text-xs text-fg-faint tabular-nums">TOTAL: {money(order.total_cents ?? 0)} · ADIANTAMENTO: {money(advanced)}</p>}
           </div>
         )}
       </header>
@@ -264,23 +260,7 @@ function TableScreen() {
         </dl>
       )}
 
-      <div className="mb-6 space-y-2 empty:hidden">
-        <Alert>{actionError}</Alert>
-        {failed.map((p) => (
-          <div key={p.job_id} role="alert" className="flex items-center gap-3 border-l-2 border-accent bg-accent/10 px-4 py-3 text-sm">
-            <Printer size={16} className="shrink-0 text-accent" />
-            <div className="min-w-0 flex-1">
-              <p>
-                <strong>{p.printer}</strong>: {p.error}. O pedido está salvo{p.queued ? " e o cupom sai sozinho quando ela voltar." : "."}
-              </p>
-              <p className="truncate text-xs text-fg-faint">{p.queued ? "Fica na fila da impressora, na ordem em que foi lançado." : "Não entrou na fila."}</p>
-            </div>
-            <Button variant="outline" onClick={() => retry(p)} className="h-9 px-3">
-              <RotateCcw size={13} /> Tentar agora
-            </Button>
-          </div>
-        ))}
-      </div>
+      <Alert>{actionError}</Alert>
 
       {!order ? (
         <div className="card entra flex flex-col items-center px-6 py-16 text-center" style={stagger(1)}>
@@ -345,7 +325,7 @@ function TableScreen() {
                   {!paying && <span>Hora</span>}
                   <span className="pr-10 text-right">Status</span>
                 </div>
-                <ul>
+                <ul className="[&>li:last-child]:border-b-0">
                   {order.items.map((it, i) => (
                     <ItemRow
                       key={it.id}
@@ -390,12 +370,11 @@ function TableScreen() {
                 <div className="fixed inset-x-0 bottom-[calc(4rem+var(--sb)+var(--kb))] z-30 border-t border-line bg-ink/85 px-5 pt-2 pb-3 backdrop-blur-xl sm:sticky sm:bottom-0 sm:mt-8 sm:px-0 sm:py-4">
                   <div className="mb-2 flex items-baseline justify-between gap-3 text-xs tabular-nums sm:hidden">
                     <span className="text-fg-faint">
-                      {units} {units === 1 ? "item" : "itens"}
-                      {advanced > 0 && <span className="text-success"> · falta {money(Math.max(0, (order.total_cents ?? 0) - advanced))}</span>}
+                      {advanced > 0 ? `TOTAL: ${money(order.total_cents ?? 0)} · ADIANTAMENTO: ${money(advanced)}` : `${units} ${units === 1 ? "item" : "itens"}`}
                     </span>
                     {showTotal && (
                       <span className="text-fg-faint">
-                        Total <span className="font-display text-sm text-fg">{money(order.total_cents ?? 0)}</span>
+                        {advanced > 0 ? "Restante" : "Total"} <span className="font-display text-sm text-fg">{money(remaining)}</span>
                       </span>
                     )}
                   </div>
@@ -403,10 +382,10 @@ function TableScreen() {
                     {functions.length > 0 && (
                       <Button aria-label="Funções" size="lg" variant="outline" onClick={(e) => openMenu(menuFrom(e), functions, "Funções")} className="w-14 flex-col gap-1 px-0 sm:w-auto sm:flex-row sm:gap-2 sm:px-4">
                         <ChevronUp size={16} className="sm:order-2" />
-                        <span className="text-[0.5rem] sm:text-inherit">Funções</span>
+                        <span className="text-[0.5rem] sm:text-[0.72rem]">Funções</span>
                       </Button>
                     )}
-                    {/* Tirar a conta: a primeira vez marca a mesa como "conta pedida"; depois só imprime de novo. */}
+                    {/* Solicitar conta: a primeira vez marca a mesa como "conta pedida"; depois só imprime de novo. */}
                     {may("conta") && live.length > 0 && (
                       <Button
                         size="lg"
@@ -417,18 +396,18 @@ function TableScreen() {
                       >
                         {order.bill_requested_at ? <Printer size={16} /> : <BellRing size={16} />}
                         <span className="text-[0.55rem] sm:hidden">Conta</span>
-                        <span className="hidden sm:inline">{order.bill_requested_at ? "Tirar conta de novo" : "Tirar conta"}</span> <Kbd>C</Kbd>
+                        <span className="hidden sm:inline">Solicitar conta</span> <Kbd>C</Kbd>
                       </Button>
                     )}
                     {showTotal && (
                       <div className="ml-auto hidden items-baseline gap-3 pr-2 sm:flex">
-                        <span className="label text-[0.6rem] text-fg-faint">Total</span>
-                        <span className="font-display text-3xl font-light tabular-nums">{money(order.total_cents ?? 0)}</span>
+                        <span className="label text-[0.6rem] text-fg-faint">{advanced > 0 ? "Restante" : "Total"}</span>
+                        <span className="font-display text-3xl font-light tabular-nums">{money(remaining)}</span>
                       </div>
                     )}
                     {showMoney && live.length > 0 && (
                       <Button aria-label="Receber" size="lg" variant="outline" onClick={() => setReceiving(true)} className="w-14 flex-col gap-1 px-0 sm:w-auto sm:flex-row sm:gap-2 sm:px-4">
-                        <Wallet size={16} /> <span className="text-[0.5rem] sm:text-inherit">Receber</span> <Kbd>R</Kbd>
+                        <Wallet size={16} /> <span className="text-[0.5rem] sm:text-[0.72rem]">Receber</span> <Kbd>R</Kbd>
                       </Button>
                     )}
                     {/* Sempre na ponta direita. */}
@@ -496,17 +475,18 @@ function TableScreen() {
         />
       )}
 
-      {order && sheet === "transfer" && (
+      {sheet === "transfer" && (
         <TransferSheet
-          order={order}
+          table={data.number}
           only={transferOnly}
-          onClose={() => setSheet(null)}
-          onDone={(to, whole, opened, prints) => {
+          onMoved={(prints) => {
             announcePrints(prints);
-            toast(whole ? `Mesa ${pad(data.number)} passou para a ${pad(to)}` : opened ? `Mesa ${pad(to)} aberta com os itens transferidos` : `Itens passados para a mesa ${pad(to)}`);
+            refresh();
+          }}
+          onClose={async (lastTo) => {
             setSheet(null);
-            if (whole) navigate(`/mesa/${to}`);
-            else refresh();
+            // A mesa desta tela ficou vazia: segue para onde os itens foram.
+            if (lastTo && !(await api<TableData>(`/tables/${data.number}`)).order) navigate(`/mesa/${lastTo}`);
           }}
         />
       )}
@@ -758,118 +738,178 @@ function ItemSheet({
   );
 }
 
-/** Leva a comanda (ou só alguns itens, na quantidade escolhida) para outra mesa; se ela estiver aberta, junta as contas. */
-function TransferSheet({ order, only, onClose, onDone }: { order: Order; only: number[] | null; onClose: () => void; onDone: (to: number, whole: boolean, opened: boolean, prints: PrintResult[]) => void }) {
-  const items = order.items.filter((i) => left(i) > 0);
-  const [to, setTo] = useState("");
-  const [floor, setFloor] = useState<Floor | null>(null);
-  useEffect(() => {
-    api<Floor>("/tables").then(setFloor, () => {});
-  }, []);
-  // Item marcado → quantos vão. Começa com a quantidade inteira.
-  const [picked, setPicked] = useState<Map<number, number>>(() => new Map(items.filter((i) => !only || only.includes(i.id)).map((i) => [i.id, left(i)])));
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const whole = items.every((i) => picked.get(i.id) === left(i));
-  const units = [...picked.values()].reduce((a, b) => a + b, 0);
+type Picked = Map<number, number>; // item marcado → quantos vão
 
-  async function send() {
+/**
+ * Transferência entre duas mesas quaisquer: cada coluna mostra os itens da sua mesa. Marque um ou
+ * mais, na quantidade que quiser, e mande para o outro lado. A janela continua aberta para seguir movendo.
+ */
+function TransferSheet({ table, only, onMoved, onClose }: { table: number; only: number[] | null; onMoved: (prints: PrintResult[]) => void; onClose: (lastTo: number | null) => void }) {
+  const toast = useToast();
+  const [left_, setLeft] = useState(String(table));
+  const [right, setRight] = useState("");
+  const [orders, setOrders] = useState<{ a?: Order | null; b?: Order | null }>({});
+  const [pickA, setPickA] = useState<Picked>(new Map());
+  const [pickB, setPickB] = useState<Picked>(new Map());
+  const [count, setCount] = useState<number | null>(null);
+  const [version, setVersion] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const lastTo = useRef<number | null>(null);
+  const preselect = useRef(only);
+
+  useEffect(() => {
+    api<Floor>("/tables").then((f) => setCount(f.count), () => {});
+  }, []);
+  const valid = (s: string) => !!s && Number(s) >= 1 && (count === null || Number(s) <= count);
+
+  useEffect(() => {
+    if (!valid(left_)) return setOrders((o) => ({ ...o, a: null }));
+    let stale = false;
+    api<TableData>(`/tables/${left_}`).then(
+      (d) => {
+        if (stale) return;
+        setOrders((o) => ({ ...o, a: d.order }));
+        // "Transferir item" no menu do item: ele já vem marcado.
+        if (preselect.current) {
+          const ids = preselect.current;
+          preselect.current = null;
+          setPickA(new Map((d.order?.items ?? []).filter((i) => left(i) > 0 && ids.includes(i.id)).map((i) => [i.id, left(i)])));
+        }
+      },
+      () => !stale && setOrders((o) => ({ ...o, a: null })),
+    );
+    return () => {
+      stale = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [left_, count, version]);
+  useEffect(() => {
+    if (!valid(right)) return setOrders((o) => ({ ...o, b: null }));
+    let stale = false;
+    api<TableData>(`/tables/${right}`).then(
+      (d) => !stale && setOrders((o) => ({ ...o, b: d.order })),
+      () => !stale && setOrders((o) => ({ ...o, b: null })),
+    );
+    return () => {
+      stale = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [right, count, version]);
+
+  const ready = valid(left_) && valid(right) && Number(left_) !== Number(right);
+  const sum = (p: Picked) => [...p.values()].reduce((a, b) => a + b, 0);
+
+  async function move(from: Order | null | undefined, picked: Picked, to: string) {
+    if (!from || !picked.size || !ready || busy) return;
     setBusy(true);
-    setError("");
+    const units = sum(picked);
     try {
-      const r = await api<{ prints?: PrintResult[] }>(`/orders/${order.id}/transfer`, { method: "POST", body: { table_number: Number(to), items: whole ? [] : [...picked].map(([id, quantity]) => ({ id, quantity })) } });
-      onDone(Number(to), whole, !dest, r.prints ?? []);
+      const r = await api<{ prints?: PrintResult[] }>(`/orders/${from.id}/transfer`, { method: "POST", body: { table_number: Number(to), items: [...picked].map(([id, quantity]) => ({ id, quantity })) } });
+      toast(`${units} ${units === 1 ? "item" : "itens"} da mesa ${pad(from.table_number)} para a ${pad(Number(to))}`);
+      lastTo.current = Number(to);
+      onMoved(r.prints ?? []);
     } catch (e) {
-      setError((e as Error).message);
-      setBusy(false);
+      toast((e as Error).message, "error");
     }
+    setPickA(new Map());
+    setPickB(new Map());
+    setVersion((v) => v + 1);
+    setBusy(false);
   }
 
-  // Situação da mesa de destino: livre abre na hora; aberta recebe os itens na conta dela.
-  const n = Number(to);
-  const dest = floor?.open.find((t) => t.number === n);
-  const outside = !!floor && !!to && (n < 1 || n > floor.count);
-  const same = n === order.table_number;
-  const can = !!to && !outside && !same && picked.size > 0;
-  const hint = !to
-    ? "Mesa livre abre na hora."
-    : outside
-      ? `O salão tem mesas de 1 a ${floor!.count}.`
-      : same
-        ? "Escolha outra mesa."
-        : dest
-          ? `Mesa ${pad(n)} está aberta (${dest.waiter_name.split(" ")[0]}): os itens entram na conta dela.`
-          : `Mesa ${pad(n)} está livre: ela é aberta agora e recebe os itens.`;
-
-  const toggle = (i: OrderItem) =>
-    setPicked((p) => {
-      const n = new Map(p);
-      if (n.has(i.id)) n.delete(i.id);
-      else n.set(i.id, left(i));
-      return n;
-    });
-  const change = (i: OrderItem, by: number) => setPicked((p) => new Map(p).set(i.id, Math.min(left(i), Math.max(1, (p.get(i.id) ?? 1) + by))));
+  const toRight = () => move(orders.a, pickA, right);
+  const toLeft = () => move(orders.b, pickB, left_);
 
   return (
     <Sheet
       open
-      onClose={onClose}
-      kicker={`Mesa ${pad(order.table_number)}`}
+      wide
+      tall
+      full
+      fill
+      onClose={() => onClose(lastTo.current)}
       title="Transferir"
       footer={
-        <Button size="lg" className="w-full justify-between" onClick={send} loading={busy} disabled={!can}>
-          <span>{whole ? "Transferir a mesa" : `Transferir ${units} ${units === 1 ? "item" : "itens"}`}</span>
-          <span className="tabular-nums">{to ? `→ ${pad(Number(to))}` : ""}</span>
-        </Button>
+        <div className="grid grid-cols-2 gap-2">
+          <Button size="lg" variant="outline" className="px-2" disabled={!ready || !pickB.size} loading={busy} onClick={toLeft}>
+            <ArrowLeft size={16} /> Transferir{pickB.size ? ` ${sum(pickB)}` : ""}
+          </Button>
+          <Button size="lg" className="px-2" disabled={!ready || !pickA.size} loading={busy} onClick={toRight}>
+            Transferir{pickA.size ? ` ${sum(pickA)}` : ""} <ArrowRight size={16} />
+          </Button>
+        </div>
       }
     >
-      <Alert>{error}</Alert>
-      <label className="card mt-2 flex flex-col px-5 py-4">
-        <span className="label text-accent">Para a mesa nº</span>
+      <div className="grid min-h-0 flex-1 grid-cols-2 gap-3 sm:gap-6">
+        <TransferSide value={left_} onValue={(v) => (setLeft(v), setPickA(new Map()))} order={orders.a} picked={pickA} onPicked={setPickA} count={count} other={right} onEnter={toRight} />
+        <TransferSide autoFocus value={right} onValue={(v) => (setRight(v), setPickB(new Map()))} order={orders.b} picked={pickB} onPicked={setPickB} count={count} other={left_} onEnter={toRight} />
+      </div>
+    </Sheet>
+  );
+}
+
+function TransferSide({ value, onValue, order, picked, onPicked, count, other, autoFocus, onEnter }: { value: string; onValue: (v: string) => void; order: Order | null | undefined; picked: Picked; onPicked: (p: Picked) => void; count: number | null; other: string; autoFocus?: boolean; onEnter: () => void }) {
+  const items = order?.items.filter((i) => left(i) > 0) ?? [];
+  const n = Number(value);
+  const outside = !!value && count !== null && (n < 1 || n > count);
+  const same = !!value && n === Number(other);
+  const all = items.length > 0 && items.every((i) => picked.get(i.id) === left(i));
+  const status = !value ? "" : outside ? `Mesas de 1 a ${count}` : same ? "Mesma mesa" : order ? `Aberta · ${order.waiter_name.split(" ")[0]}` : order === null ? "Livre" : "";
+  const toggle = (i: OrderItem) => {
+    const p = new Map(picked);
+    if (p.has(i.id)) p.delete(i.id);
+    else p.set(i.id, left(i));
+    onPicked(p);
+  };
+  const change = (i: OrderItem, by: number) => onPicked(new Map(picked).set(i.id, Math.min(left(i), Math.max(1, (picked.get(i.id) ?? 1) + by))));
+
+  return (
+    <div className="flex min-h-0 min-w-0 flex-col">
+      <label className="block border-b-2 border-line-strong pb-1 focus-within:border-accent">
+        <span className="label text-[0.6rem] text-accent">Mesa</span>
         <input
           inputMode="numeric"
-          autoFocus
-          value={to}
-          onChange={(e) => setTo(e.target.value.replace(/\D/g, "").slice(0, 4))}
-          onKeyDown={(e) => e.key === "Enter" && can && !busy && send()}
+          autoFocus={autoFocus}
+          aria-label="Número da mesa"
+          value={value}
+          onFocus={(e) => e.target.select()}
+          onChange={(e) => onValue(e.target.value.replace(/\D/g, "").slice(0, 4))}
+          onKeyDown={(e) => e.key === "Enter" && onEnter()}
           placeholder="—"
-          className="display mt-1 w-full bg-transparent text-6xl outline-none placeholder:text-line-strong"
+          className="display mt-1 w-full bg-transparent text-4xl outline-none placeholder:text-line-strong"
         />
       </label>
-      <p className={cx("mt-3 flex items-center gap-2 text-xs", outside || same ? "text-accent" : dest ? "text-warning" : to ? "text-success" : "text-fg-faint")}>
-        {to && !outside && !same && <span className={cx("size-1.5 rounded-full", dest ? "bg-warning" : "bg-success")} />}
-        {hint}
-      </p>
-
-      <div className="mt-8 mb-3 flex items-center justify-between">
-        <p className="label text-fg-faint">Itens</p>
-        <button onClick={() => setPicked(whole ? new Map() : new Map(items.map((i) => [i.id, left(i)])))} className="label text-[0.58rem] text-fg-faint hover:text-accent">
-          {whole ? "Desmarcar todos" : "Marcar todos"}
-        </button>
+      <div className="mt-2 mb-2 flex min-h-5 items-center justify-between gap-2 text-xs">
+        <span className={cx("truncate", outside || same ? "text-accent" : "text-fg-faint")}>{status}</span>
+        {items.length > 0 && (
+          <button onClick={() => onPicked(all ? new Map() : new Map(items.map((i) => [i.id, left(i)])))} className="label shrink-0 text-[0.55rem] text-fg-faint hover:text-accent">
+            {all ? "Desmarcar" : "Marcar todos"}
+          </button>
+        )}
       </div>
-      <ul className="divide-y divide-line border-y border-line">
+      <ul className="min-h-0 flex-1 divide-y divide-line overflow-y-auto border-y border-line">
         {items.map((i) => {
           const qty = picked.get(i.id);
           return (
-            <li key={i.id} className="flex items-center gap-2">
-              <button onClick={() => toggle(i)} className="flex min-w-0 flex-1 items-center gap-3 py-3 text-left text-sm">
+            <li key={i.id} className="py-2.5">
+              <button onClick={() => toggle(i)} aria-pressed={!!qty} className="flex w-full items-start gap-2.5 text-left text-sm">
                 <span className={cx("flex size-5 shrink-0 items-center justify-center border transition-colors", qty ? "border-accent bg-accent text-white" : "border-line-strong")}>{!!qty && <Check size={13} />}</span>
-                {left(i) === 1 || !qty ? <span className="text-fg-faint tabular-nums">{left(i)}×</span> : null}
-                <span className="min-w-0 flex-1 truncate">
+                <span className="min-w-0 flex-1 leading-5">
+                  <span className="text-fg-faint tabular-nums">{left(i)}× </span>
                   {i.product_name}
                   {i.options && <span className="text-fg-faint"> · {i.options}</span>}
+                  <span className="block text-xs text-fg-faint">{clock(i.created_at)}</span>
                 </span>
-                <span className="text-xs text-fg-faint">{clock(i.created_at)}</span>
               </button>
               {!!qty && left(i) > 1 && (
-                <div className="flex shrink-0 items-center border border-line">
-                  <button onClick={() => change(i, -1)} aria-label={`Menos ${i.product_name}`} className="flex size-9 items-center justify-center text-fg-muted hover:text-accent">
+                <div className="mt-2 ml-7 flex w-fit items-center border border-line">
+                  <button onClick={() => change(i, -1)} aria-label={`Menos ${i.product_name}`} className="flex size-8 items-center justify-center text-fg-muted hover:text-accent">
                     <Minus size={14} />
                   </button>
                   <span className="w-14 text-center text-sm tabular-nums">
                     {qty} <span className="text-xs text-fg-faint">de {left(i)}</span>
                   </span>
-                  <button onClick={() => change(i, 1)} aria-label={`Mais ${i.product_name}`} className="flex size-9 items-center justify-center text-fg-muted hover:text-accent">
+                  <button onClick={() => change(i, 1)} aria-label={`Mais ${i.product_name}`} className="flex size-8 items-center justify-center text-fg-muted hover:text-accent">
                     <Plus size={14} />
                   </button>
                 </div>
@@ -878,7 +918,7 @@ function TransferSheet({ order, only, onClose, onDone }: { order: Order; only: n
           );
         })}
       </ul>
-    </Sheet>
+    </div>
   );
 }
 
@@ -1163,6 +1203,7 @@ function AdvancesSheet({ order, onChange, onPrints, onClose }: { order: Order; o
   const [methods, setMethods] = useState<PaymentMethod[]>([]);
   const [method, setMethod] = useState<number>();
   const [amount, setAmount] = useState("");
+  const [payer, setPayer] = useState("");
   const [canceling, setCanceling] = useState<number | null>(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -1191,6 +1232,7 @@ function AdvancesSheet({ order, onChange, onPrints, onClose }: { order: Order; o
       } else onChange(res);
       toast(done);
       setAmount("");
+      setPayer("");
       setCanceling(null);
       setReason("");
     } catch (e) {
@@ -1200,27 +1242,47 @@ function AdvancesSheet({ order, onChange, onPrints, onClose }: { order: Order; o
     }
   }
 
+  const receive = () => !busy && run(`/orders/${order.id}/advances`, { method_id: method, amount_cents: value, payer_name: payer }, `Adiantamento de ${money(value)} recebido`);
+
   return (
     <Sheet
       open
+      fill
       onClose={onClose}
       kicker={`Mesa ${pad(order.table_number)}`}
       title="Adiantamentos"
       footer={
-        <Button size="lg" className="w-full justify-between" loading={busy} onClick={() => run(`/orders/${order.id}/advances`, { method_id: method, amount_cents: value }, `Adiantamento de ${money(value)} recebido`)}>
+        <Button size="lg" className="w-full justify-between" loading={busy} onClick={receive}>
           <span>Receber adiantamento</span>
           <span className="tabular-nums">{money(value)}</span>
         </Button>
       }
     >
       <Alert>{error}</Alert>
-      <dl className="grid grid-cols-3 border border-line">
+      <dl className="grid shrink-0 grid-cols-3 border border-line">
         <Info label="Conta" value={money(subtotal)} />
         <Info label="Adiantado" value={money(paid)} tone={paid > 0 ? "text-success" : undefined} />
         <Info label="Falta" value={money(due)} tone="text-accent" />
       </dl>
 
-      <div className="mt-6 grid grid-cols-2 gap-2">
+      <form
+        className="mt-6 grid shrink-0 grid-cols-2 gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          receive();
+        }}
+      >
+        <label className="col-span-2">
+          <span className="label mb-2 block text-[0.6rem] text-fg-faint">Nome</span>
+          <input
+            autoFocus
+            maxLength={60}
+            value={payer}
+            onChange={(e) => setPayer(e.target.value)}
+            placeholder="Quem adiantou"
+            className="h-12 w-full border border-line bg-surface-2 px-3.5 outline-none placeholder:text-fg-faint/60 focus:border-accent"
+          />
+        </label>
         <div>
           <p className="label mb-2 text-[0.6rem] text-fg-faint">Forma</p>
           <Combobox<number> label="Forma do adiantamento" options={methods.map((m) => ({ value: m.id, label: m.name }))} value={method} onChange={setMethod} />
@@ -1235,19 +1297,21 @@ function AdvancesSheet({ order, onChange, onPrints, onClose }: { order: Order; o
             className="h-12 w-full border border-line bg-surface-2 px-3.5 text-right font-display tabular-nums outline-none placeholder:text-fg-faint/60 focus:border-accent"
           />
         </label>
-      </div>
+        <button type="submit" hidden aria-hidden tabIndex={-1} />
+      </form>
 
-      <p className="label mt-8 mb-2 text-fg-faint">Recebidos</p>
+      <p className="label mt-8 mb-2 shrink-0 text-fg-faint">Recebidos</p>
       {!order.advances?.length ? (
         <p className="border-y border-line py-4 text-sm text-fg-faint">Nenhum adiantamento nesta mesa.</p>
       ) : (
-        <ul className="divide-y divide-line border-y border-line">
+        <ul className="min-h-0 flex-1 divide-y divide-line overflow-y-auto border-y border-line">
           {order.advances.map((a) => (
             <li key={a.id} className="py-3">
               <div className={cx("flex items-center gap-3", a.canceled_at && "opacity-50")}>
                 <div className="min-w-0 flex-1">
-                  <p className={cx("text-sm", a.canceled_at && "line-through")}>{a.method_name}</p>
+                  <p className={cx("truncate text-sm", a.canceled_at && "line-through")}>{a.payer_name || a.method_name}</p>
                   <p className="mt-0.5 truncate text-xs text-fg-faint">
+                    {a.payer_name && `${a.method_name} · `}
                     {a.created_by.split(" ")[0]} · {clock(a.created_at)}
                     {a.canceled_at && ` · cancelado${a.canceled_by ? ` por ${a.canceled_by.split(" ")[0]}` : ""}${a.cancel_reason ? `: ${a.cancel_reason}` : ""}`}
                   </p>
@@ -1261,7 +1325,7 @@ function AdvancesSheet({ order, onChange, onPrints, onClose }: { order: Order; o
               </div>
               {canceling === a.id && (
                 <div className="mt-3 flex items-center gap-2">
-                  <input autoFocus value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Motivo (opcional)" className="h-10 min-w-0 flex-1 border-b border-line bg-transparent px-1 text-sm outline-none placeholder:text-fg-faint focus:border-accent" />
+                  <input autoFocus value={reason} onChange={(e) => setReason(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !busy && run(`/orders/${order.id}/advances/${a.id}/cancel`, { reason }, `Adiantamento cancelado: devolva ${money(a.amount_cents)}`)} placeholder="Motivo (opcional)" className="h-10 min-w-0 flex-1 border-b border-line bg-transparent px-1 text-sm outline-none placeholder:text-fg-faint focus:border-accent" />
                   <Button className="h-10 px-3" loading={busy} onClick={() => run(`/orders/${order.id}/advances/${a.id}/cancel`, { reason }, `Adiantamento cancelado: devolva ${money(a.amount_cents)}`)}>
                     Confirmar
                   </Button>

@@ -334,8 +334,9 @@ func upgrade(db *sql.DB) {
 	addColumn(db, "order_items", "cancel_reason", "TEXT NOT NULL DEFAULT ''")
 	addColumn(db, "order_items", "canceled_by", "INTEGER REFERENCES employees(id)")
 	addColumn(db, "order_items", "canceled_at", "DATETIME")
-	addColumn(db, "order_items", "ready_at", "DATETIME")     // cozinha marcou pronto: desde quando espera ser levado
-	addColumn(db, "order_items", "delivered_at", "DATETIME") // garçom levou à mesa
+	addColumn(db, "order_items", "ready_at", "DATETIME")                      // cozinha marcou pronto: desde quando espera ser levado
+	addColumn(db, "order_items", "delivered_at", "DATETIME")                  // garçom levou à mesa
+	addColumn(db, "order_payments", "payer_name", "TEXT NOT NULL DEFAULT ''") // quem deixou o adiantamento
 	if addColumn(db, "order_items", "launch", "INTEGER NOT NULL DEFAULT 0") {
 		// Antes não havia lançamento: cada item antigo vira o seu próprio.
 		db.Exec(`UPDATE order_items SET launch = id`)

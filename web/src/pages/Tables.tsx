@@ -71,7 +71,7 @@ export function Tables() {
       });
     else if (can(user, "conta"))
       items.push({
-        label: "Tirar conta de novo",
+        label: "Solicitar conta",
         icon: <Printer size={15} />,
         onSelect: async () => {
           try {

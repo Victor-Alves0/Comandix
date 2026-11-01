@@ -2,6 +2,7 @@ package main
 
 import (
 	"net/http"
+	"strings"
 )
 
 // Adiantamentos: parte da conta paga com a mesa ainda aberta (um cliente vai embora, os outros continuam).
@@ -11,6 +12,7 @@ import (
 type Advance struct {
 	ID           int64   `json:"id"`
 	MethodName   string  `json:"method_name"`
+	PayerName    string  `json:"payer_name,omitempty"`
 	AmountCents  int64   `json:"amount_cents"`
 	CreatedBy    string  `json:"created_by"`
 	CreatedAt    string  `json:"created_at"`
@@ -22,7 +24,7 @@ type Advance struct {
 // loadAdvances traz todos os adiantamentos da comanda, inclusive os cancelados (para o histórico da mesa).
 func (s *Server) loadAdvances(orderID int64) ([]Advance, error) {
 	rows, err := s.rdb.Query(`
-		SELECT p.id, p.method_name, p.amount_cents, COALESCE(e.name, ''), p.created_at, c.name, p.canceled_at, p.cancel_reason
+		SELECT p.id, p.method_name, p.payer_name, p.amount_cents, COALESCE(e.name, ''), p.created_at, c.name, p.canceled_at, p.cancel_reason
 		FROM order_payments p LEFT JOIN employees e ON e.id = p.created_by LEFT JOIN employees c ON c.id = p.canceled_by
 		WHERE p.order_id = ? AND p.advance = 1 ORDER BY p.id`, orderID)
 	if err != nil {
@@ -32,7 +34,7 @@ func (s *Server) loadAdvances(orderID int64) ([]Advance, error) {
 	list := []Advance{}
 	for rows.Next() {
 		var a Advance
-		rows.Scan(&a.ID, &a.MethodName, &a.AmountCents, &a.CreatedBy, &a.CreatedAt, &a.CanceledBy, &a.CanceledAt, &a.CancelReason)
+		rows.Scan(&a.ID, &a.MethodName, &a.PayerName, &a.AmountCents, &a.CreatedBy, &a.CreatedAt, &a.CanceledBy, &a.CanceledAt, &a.CancelReason)
 		list = append(list, a)
 	}
 	return list, nil
@@ -45,10 +47,16 @@ func (s *Server) addAdvance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		MethodID    int64 `json:"method_id"`
-		AmountCents int64 `json:"amount_cents"`
+		MethodID    int64  `json:"method_id"`
+		AmountCents int64  `json:"amount_cents"`
+		PayerName   string `json:"payer_name"`
 	}
 	if !readJSON(w, r, &in) {
+		return
+	}
+	in.PayerName = strings.TrimSpace(in.PayerName)
+	if len([]rune(in.PayerName)) > 60 {
+		writeErr(w, http.StatusBadRequest, "nome longo demais (máximo 60 caracteres)")
 		return
 	}
 	session, err := s.openSession()
@@ -86,8 +94,8 @@ func (s *Server) addAdvance(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "o adiantamento vai até "+brl(due))
 		return
 	}
-	if _, err := tx.Exec(`INSERT INTO order_payments (order_id, method_id, method_name, amount_cents, advance, created_by, session_id)
-		VALUES (?, ?, ?, ?, 1, ?, ?)`, id, in.MethodID, name, in.AmountCents, userFrom(r).ID, session); err != nil {
+	if _, err := tx.Exec(`INSERT INTO order_payments (order_id, method_id, method_name, payer_name, amount_cents, advance, created_by, session_id)
+		VALUES (?, ?, ?, ?, ?, 1, ?, ?)`, id, in.MethodID, name, in.PayerName, in.AmountCents, userFrom(r).ID, session); err != nil {
 		serverErr(w, err)
 		return
 	}

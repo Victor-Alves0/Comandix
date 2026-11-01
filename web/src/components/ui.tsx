@@ -1,6 +1,6 @@
 import { createPortal } from "react-dom";
 import { ChevronDown, CircleCheck, Info, Printer as PrinterIcon, Trash2, TriangleAlert, X } from "lucide-react";
-import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode, type TouchEvent } from "react";
+import { Children, createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode, type TouchEvent } from "react";
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
@@ -227,6 +227,7 @@ export function Sheet({
   children,
   footer,
   footerClass,
+  fill,
   wide,
   tall,
   full,
@@ -241,6 +242,7 @@ export function Sheet({
   children: ReactNode;
   footer?: ReactNode;
   footerClass?: string;
+  fill?: boolean; // o conteúdo cuida da própria rolagem (cabeçalho fixo, lista rolando)
   wide?: boolean;
   tall?: boolean; // ocupa a altura toda (listas longas, como o cardápio)
   full?: boolean; // no celular, ocupa a tela inteira
@@ -289,7 +291,7 @@ export function Sheet({
             </IconButton>
           </div>
         </div>
-        <div className="flex-1 overflow-y-auto px-6 py-6" {...swipeProps}>
+        <div className={cx("flex-1 px-6 py-6", fill ? "flex min-h-0 flex-col overflow-hidden" : "overflow-y-auto")} {...swipeProps}>
           {children}
         </div>
         {footer && <div className={cx("pb-safe border-t border-line bg-surface-1 px-6 py-4", footerClass)}>{footer}</div>}
@@ -418,14 +420,14 @@ export function DeleteButton({ what, onConfirm }: { what: string; onConfirm: () 
 
 // ---- Feedback ----
 
+/** Mensagem de erro: vira popup. Fica aqui para qualquer tela só informar o texto. */
 export function Alert({ children }: { children: ReactNode }) {
-  if (!children) return null;
-  return (
-    <div role="alert" className="flex items-start gap-3 border-l-2 border-accent bg-accent/10 px-4 py-3 text-sm">
-      <TriangleAlert size={16} className="mt-0.5 shrink-0 text-accent" aria-hidden />
-      <div>{children}</div>
-    </div>
-  );
+  const toast = useToast();
+  const text = Children.toArray(children).filter((c) => typeof c === "string" || typeof c === "number").join("");
+  useEffect(() => {
+    if (text) toast(text, "error");
+  }, [text, toast]);
+  return null;
 }
 
 type Tone = "accent" | "success" | "warning" | "info" | "orange" | "muted";
@@ -488,28 +490,52 @@ export function Tabs<T extends string>({ value, onChange, options, fill = false 
 // ---- Avisos rápidos ----
 
 type ToastTone = "success" | "error" | "print";
-type Toast = { id: number; text: string; tone: ToastTone };
-const ToastContext = createContext<(text: string, tone?: ToastTone) => void>(() => {});
+type ToastAction = { label: string; run: () => void };
+type Toast = { id: number; text: string; tone: ToastTone; action?: ToastAction };
+const ToastContext = createContext<(text: string, tone?: ToastTone, action?: ToastAction) => void>(() => {});
 
+/** Avisos do sistema: popups no canto superior direito, empilhados, que fecham no X ou sozinhos. */
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const show = useCallback((text: string, tone: ToastTone = "success") => {
-    const id = Date.now() + Math.random();
-    setToasts((t) => [...t, { id, text, tone }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), tone === "error" ? 6000 : 2800);
-  }, []);
+  const close = useCallback((id: number) => setToasts((t) => t.filter((x) => x.id !== id)), []);
+  const show = useCallback(
+    (text: string, tone: ToastTone = "success", action?: ToastAction) => {
+      const id = Date.now() + Math.random();
+      // O mesmo aviso já na tela não empilha de novo.
+      setToasts((t) => (t.some((x) => x.text === text) ? t : [{ id, text, tone, action }, ...t].slice(0, 5)));
+      setTimeout(() => close(id), action ? 20000 : tone === "error" ? 6000 : 3500);
+    },
+    [close],
+  );
   return (
     <ToastContext value={show}>
       {children}
-      <div className="pointer-events-none fixed inset-x-0 top-[calc(5rem+var(--topo))] z-[70] flex flex-col items-center gap-2 px-4" aria-live="polite">
+      <div className="pointer-events-none fixed top-[calc(1rem+var(--topo))] right-4 z-[90] flex w-[min(24rem,calc(100vw-2rem))] flex-col gap-2" aria-live="polite">
         {toasts.map((t) => (
           <div
             key={t.id}
-            className={cx("flex items-center gap-3 border bg-surface-2 px-4 py-3 text-sm shadow-[0_20px_40px_-12px_rgb(0_0_0/0.8)]", t.tone === "error" ? "border-accent/60" : "border-success/40")}
-            style={{ animation: "entra .4s var(--ease-out-soft) both" }}
+            role={t.tone === "error" ? "alert" : "status"}
+            className={cx("pointer-events-auto flex items-start gap-3 border border-l-2 bg-surface-2 py-3 pr-2 pl-4 text-sm shadow-[0_20px_40px_-12px_rgb(0_0_0/0.8)]", t.tone === "error" ? "border-line-strong border-l-accent" : "border-line-strong border-l-success")}
+            style={{ animation: "entra .3s var(--ease-out-soft) both" }}
           >
-            {t.tone === "error" ? <TriangleAlert size={16} className="text-accent" /> : t.tone === "print" ? <PrinterIcon size={16} className="text-success" /> : <CircleCheck size={16} className="text-success" />}
-            {t.text}
+            <span className="mt-0.5 shrink-0">{t.tone === "error" ? <TriangleAlert size={16} className="text-accent" /> : t.tone === "print" ? <PrinterIcon size={16} className="text-success" /> : <CircleCheck size={16} className="text-success" />}</span>
+            <div className="min-w-0 flex-1">
+              <p className="break-words">{t.text}</p>
+              {t.action && (
+                <button
+                  onClick={() => {
+                    close(t.id);
+                    t.action!.run();
+                  }}
+                  className="label mt-2 text-[0.6rem] text-accent hover:underline"
+                >
+                  {t.action.label}
+                </button>
+              )}
+            </div>
+            <button onClick={() => close(t.id)} aria-label="Fechar aviso" className="flex size-6 shrink-0 items-center justify-center text-fg-faint hover:text-fg">
+              <X size={14} />
+            </button>
           </div>
         ))}
       </div>
@@ -522,14 +548,15 @@ export const useToast = () => useContext(ToastContext);
 // ---- Menu de contexto (botão direito, ou o botão "⋯" no toque) ----
 
 export type MenuItem = { label: string; icon?: ReactNode; hint?: string; onSelect: () => void; danger?: boolean; disabled?: boolean } | "-";
-type MenuState = { x: number; y: number; title?: string; items: MenuItem[] };
-const MenuContext = createContext<(e: { clientX: number; clientY: number; preventDefault: () => void }, items: MenuItem[], title?: string) => void>(() => {});
+type MenuPoint = { clientX: number; clientY: number; above?: number; preventDefault: () => void };
+type MenuState = { x: number; y: number; above?: number; title?: string; items: MenuItem[] };
+const MenuContext = createContext<(e: MenuPoint, items: MenuItem[], title?: string) => void>(() => {});
 
 export function MenuProvider({ children }: { children: ReactNode }) {
   const [menu, setMenu] = useState<MenuState | null>(null);
-  const open = useCallback((e: { clientX: number; clientY: number; preventDefault: () => void }, items: MenuItem[], title?: string) => {
+  const open = useCallback((e: MenuPoint, items: MenuItem[], title?: string) => {
     e.preventDefault();
-    setMenu({ x: e.clientX, y: e.clientY, title, items });
+    setMenu({ x: e.clientX, y: e.clientY, above: e.above, title, items });
   }, []);
 
   useEffect(() => {
@@ -554,7 +581,7 @@ export function MenuProvider({ children }: { children: ReactNode }) {
     if (!el || !menu) return;
     const r = el.getBoundingClientRect();
     el.style.left = `${Math.max(8, Math.min(menu.x, window.innerWidth - r.width - 8))}px`;
-    el.style.top = `${Math.max(8, menu.y + r.height > window.innerHeight - 8 ? menu.y - r.height : menu.y)}px`;
+    el.style.top = `${Math.max(8, menu.y + r.height > window.innerHeight - 8 ? (menu.above ?? menu.y) - r.height : menu.y)}px`;
     el.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus({ preventScroll: true });
   };
 
@@ -614,5 +641,5 @@ export const useMenu = () => useContext(MenuContext);
 /** Abre o mesmo menu do botão direito a partir de um botão (no celular não existe botão direito). */
 export const menuFrom = (e: React.MouseEvent<HTMLElement>) => {
   const r = e.currentTarget.getBoundingClientRect();
-  return { clientX: r.right, clientY: r.bottom + 4, preventDefault: () => e.stopPropagation() };
+  return { clientX: r.left, clientY: r.bottom + 4, above: r.top - 4, preventDefault: () => e.stopPropagation() };
 };
