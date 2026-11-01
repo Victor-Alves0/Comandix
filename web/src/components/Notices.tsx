@@ -1,7 +1,7 @@
 import { Ban, BellRing, Volume2, VolumeX, X } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Link, useLocation } from "react-router";
-import { api, clock, pad, type ActiveItem, type Notice } from "../lib/api";
+import { api, can, clock, pad, type ActiveItem, type Notice } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { playSound, setSoundOn, soundLocked, soundOn, subscribeSound } from "../lib/sounds";
 import { usePolling } from "../lib/usePolling";
@@ -20,7 +20,14 @@ function load(key: string): Saved {
 
 /** Botão de som do topo; a escolha vale para este aparelho. */
 export function SoundToggle() {
+  const { user } = useAuth();
   const on = useSyncExternalStore(subscribeSound, soundOn);
+  const allowed = user?.role !== "garcom" || can(user, "som");
+  // Sem o botão, o som fica ligado: ninguém pode ficar mudo sem ter como voltar.
+  useEffect(() => {
+    if (!allowed && !on) setSoundOn(true);
+  }, [allowed, on]);
+  if (!allowed) return null;
   const Icon = on ? Volume2 : VolumeX;
   return (
     <button onClick={() => setSoundOn(!on)} aria-pressed={on} aria-label={on ? "Desligar os sons" : "Ligar os sons"} title={on ? "Sons ligados" : "Sons desligados"} className={cx("grid size-8 place-items-center border border-line transition-colors hover:border-line-strong", on ? "text-fg-muted" : "text-fg-faint")}>

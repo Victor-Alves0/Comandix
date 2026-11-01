@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { createBrowserRouter, Navigate, RouterProvider } from "react-router";
 import { AppLayout, RequireRole } from "./components/AppLayout";
 import { MenuProvider, ToastProvider } from "./components/ui";
+import { Account } from "./pages/Account";
 import { Home } from "./pages/Home";
 import { ModuleHub } from "./pages/ModuleHub";
 import { Cash } from "./pages/Cash";
@@ -39,6 +40,7 @@ const router = createBrowserRouter([
       { index: true, element: only(["admin", "caixa"], <Home />) },
       { path: "mesas", element: only(SALAO, <Tables />) },
       { path: "m/:key", element: <ModuleHub /> },
+      { path: "configuracoes", element: <Account /> },
       { path: "mesa/:number", element: only(SALAO, <TableOrder />) },
       { path: "pedidos", element: <Navigate to="/mesas" replace /> },
       { path: "contas", element: only(["admin", "caixa"], <Bills />) },

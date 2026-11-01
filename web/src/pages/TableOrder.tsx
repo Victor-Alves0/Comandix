@@ -1890,7 +1890,7 @@ function AddItems({
 
                 {/* A leva deste produto: só a observação (e os complementos); quantidade fica no topo.
                     Recolhida, mostra só o resumo; tocar no item abre para editar. */}
-                {qty > 0 && !notesOpen.includes(p.id) && (
+                {qty > 0 && !notesOpen.includes(p.id) && mine.some((l) => l.notes || l.options?.length) && (
                   <button onClick={() => toggleNotes(p.id)} className="mt-2 flex w-full items-center gap-2 text-left text-sm">
                     <span className="min-w-0 flex-1 truncate">
                       {mine
@@ -1902,7 +1902,6 @@ function AddItems({
                             {t}
                           </span>
                         ))}
-                      {!mine.some((l) => l.notes || l.options?.length) && <span className="text-fg-faint">+ observação</span>}
                     </span>
                     <ChevronDown size={14} className="shrink-0 text-fg-faint" />
                   </button>

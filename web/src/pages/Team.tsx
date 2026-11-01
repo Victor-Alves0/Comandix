@@ -22,7 +22,7 @@ const ROLE_OPTIONS: { value: Role; label: string; detail: string }[] = [
 
 type Form = { id: number; name: string; username: string; password: string; role: Role; active: boolean; perms: Perm[]; area_id: number; view_areas: number[] };
 // Garçom novo já lança, transfere, reimprime e tira conta; cancelar e ver o valor ficam a critério do gerente.
-const DEFAULT_PERMS: Perm[] = ["lancar", "transferir", "reimprimir", "conta"];
+const DEFAULT_PERMS: Perm[] = ["lancar", "transferir", "reimprimir", "conta", "som"];
 const blank: Form = { id: 0, name: "", username: "", password: "", role: "garcom", active: true, perms: DEFAULT_PERMS, area_id: 0, view_areas: [] };
 
 export function Team() {

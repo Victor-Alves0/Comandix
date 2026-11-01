@@ -56,6 +56,7 @@ func main() {
 	})
 	mux.HandleFunc("POST /api/auth/login", s.login)
 	mux.HandleFunc("GET /api/auth/me", s.auth(s.me))
+	mux.HandleFunc("POST /api/auth/password", s.auth(s.changePassword))
 	mux.HandleFunc("POST /api/system/shutdown", s.auth(s.shutdown, "admin"))
 
 	mux.HandleFunc("GET /api/employees", s.auth(s.listEmployees, "admin"))

@@ -238,6 +238,10 @@ export function AppLayout() {
             {pinned ? <PanelLeftClose size={18} strokeWidth={1.6} className="shrink-0" /> : <PanelLeftOpen size={18} strokeWidth={1.6} className="shrink-0" />}
             <span className={cx("label text-[0.7rem]", label)}>{pinned ? "Recolher menu" : "Fixar menu aberto"}</span>
           </button>
+          <Link to="/configuracoes" className="flex h-11 w-full items-center gap-4 px-[1.4rem] whitespace-nowrap text-fg-faint hover:text-fg">
+            <Settings2 size={18} strokeWidth={1.6} className="shrink-0" />
+            <span className={cx("label text-[0.7rem]", label)}>Configurações</span>
+          </Link>
           <button onClick={askLeave} className="flex h-11 w-full items-center gap-4 px-[1.4rem] whitespace-nowrap text-fg-faint hover:text-accent">
             <LogOut size={18} strokeWidth={1.6} className="shrink-0" />
             <span className={cx("label text-[0.7rem]", label)}>Sair</span>
@@ -327,6 +331,10 @@ export function AppLayout() {
               </Link>
             ))}
           </div>
+          <Link to="/configuracoes" onClick={() => setMenu(false)} className="flex h-14 items-center gap-4 px-5 text-fg-muted">
+            <Settings2 size={19} strokeWidth={1.6} />
+            <span className="label text-[0.72rem]">Configurações</span>
+          </Link>
           <button onClick={askLeave} className="flex h-14 w-full items-center gap-4 px-5 text-fg-faint">
             <LogOut size={19} strokeWidth={1.6} />
             <span className="label text-[0.72rem]">Sair</span>

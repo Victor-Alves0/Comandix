@@ -6,7 +6,7 @@ export type User = { id: number; name: string; role: Role; perms: Perm[]; area_i
 export type Area = { id: number; name: string; products: number; employees: number };
 
 // Permissões de mesa (gerente e caixa têm todas; cada garçom tem as suas).
-export type Perm = "lancar" | "transferir" | "cancelar" | "reimprimir" | "conta" | "ver_total" | "producao" | "historico";
+export type Perm = "lancar" | "transferir" | "cancelar" | "reimprimir" | "conta" | "ver_total" | "producao" | "historico" | "som";
 export const PERMS: { key: Perm; label: string; hint: string }[] = [
   { key: "lancar", label: "Lançar itens", hint: "Fazer pedidos na mesa" },
   { key: "transferir", label: "Transferir itens", hint: "Passar itens ou a mesa inteira para outra" },
@@ -16,6 +16,7 @@ export const PERMS: { key: Perm; label: string; hint: string }[] = [
   { key: "ver_total", label: "Ver o valor da conta", hint: "Mostrar o total da mesa no celular" },
   { key: "producao", label: "Alterar a produção", hint: "Mudar o estado e recusar itens nas áreas que acompanha" },
   { key: "historico", label: "Consultar histórico temporal", hint: "Ver dias anteriores no histórico da produção" },
+  { key: "som", label: "Controle de som", hint: "Mostrar o botão de ligar e desligar o som" },
 ];
 export const can = (u: User | null, p: Perm) => !!u?.perms?.includes(p);
 

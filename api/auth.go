@@ -28,14 +28,14 @@ type User struct {
 }
 
 // Permissões de mesa. Gerente e caixa têm todas; cada garçom tem as suas (Gestão → Funcionários).
-var allPerms = []string{"lancar", "transferir", "cancelar", "reimprimir", "conta", "ver_total", "producao", "historico"}
+var allPerms = []string{"lancar", "transferir", "cancelar", "reimprimir", "conta", "ver_total", "producao", "historico", "som"}
 
 // defaultWaiterPerms: o que um garçom novo já pode fazer.
 const defaultWaiterPerms = "lancar,transferir,reimprimir,conta"
 
 var permLabel = map[string]string{
 	"lancar": "lançar itens", "transferir": "transferir itens", "cancelar": "cancelar itens",
-	"reimprimir": "reimprimir itens", "conta": "tirar a conta", "ver_total": "ver o valor da conta", "producao": "alterar a produção", "historico": "consultar o histórico temporal",
+	"reimprimir": "reimprimir itens", "conta": "tirar a conta", "ver_total": "ver o valor da conta", "producao": "alterar a produção", "som": "controlar o som", "historico": "consultar o histórico temporal",
 }
 
 func (u User) can(p string) bool { return contains(u.Perms, p) }
@@ -179,6 +179,54 @@ func waitText(d time.Duration) string {
 		return fmt.Sprintf("%d s", int(d.Seconds())+1)
 	}
 	return fmt.Sprintf("%d min", int(d.Minutes())+1)
+}
+
+// changePassword troca a senha de quem está logado. Só o gerente dispensa a senha atual.
+// Os outros aparelhos saem do sistema; este recebe um token novo e continua.
+func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Current, Password string }
+	if !readJSON(w, r, &in) {
+		return
+	}
+	u := userFrom(r)
+	switch {
+	case len(in.Password) > 72:
+		writeErr(w, http.StatusBadRequest, "senha longa demais (máximo 72 caracteres)")
+		return
+	case len([]rune(in.Password)) < 3:
+		writeErr(w, http.StatusBadRequest, "a senha precisa de pelo menos 3 caracteres")
+		return
+	}
+	if u.Role != "admin" {
+		key := fmt.Sprintf("senha:%d", u.ID)
+		if wait := s.guard.wait(key); wait > 0 {
+			writeErr(w, http.StatusTooManyRequests, fmt.Sprintf("muitas tentativas erradas; tente de novo em %s", waitText(wait)))
+			return
+		}
+		var hash string
+		if err := s.db.QueryRow(`SELECT password_hash FROM employees WHERE id = ?`, u.ID).Scan(&hash); err != nil {
+			serverErr(w, err)
+			return
+		}
+		// 403 e não 401: senha atual errada não pode derrubar o login.
+		if bcrypt.CompareHashAndPassword([]byte(hash), []byte(in.Current)) != nil {
+			s.guard.fail(key)
+			writeErr(w, http.StatusForbidden, "senha atual incorreta")
+			return
+		}
+		s.guard.ok(key)
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(in.Password), bcrypt.DefaultCost)
+	if err != nil {
+		serverErr(w, err)
+		return
+	}
+	var gen int64
+	if err := s.db.QueryRow(`UPDATE employees SET password_hash = ?, session_gen = session_gen + 1 WHERE id = ? RETURNING session_gen`, string(hash), u.ID).Scan(&gen); err != nil {
+		serverErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"token": s.signToken(u, gen)})
 }
 
 // endSessions tira do sistema todos os aparelhos logados com esse funcionário.
