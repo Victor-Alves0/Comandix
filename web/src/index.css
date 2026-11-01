@@ -54,6 +54,9 @@
     --kb: 0px;
     --vvtopo: 0px;
     --alto: 100dvh;
+    /* Painel de receber: arrastável, mas sempre sobra espaço para os itens. */
+    --painel: 28rem;
+    --painel-w: min(var(--painel), calc(100vw - 26rem));
   }
   :root.teclado {
     --sb: 0px;
@@ -235,6 +238,6 @@
   body.com-painel main {
     width: auto;
     max-width: none;
-    margin-right: 28rem;
+    margin-right: var(--painel-w);
   }
 }

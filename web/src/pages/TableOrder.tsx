@@ -275,7 +275,8 @@ function TableScreen() {
       ) : (
         <div>
           {paying && (
-            <div className="mb-6 lg:fixed lg:top-16 lg:right-0 lg:bottom-0 lg:z-20 lg:mb-0 lg:w-[28rem]">
+            <div className="mb-6 lg:fixed lg:top-16 lg:right-0 lg:bottom-0 lg:z-20 lg:mb-0 lg:w-[var(--painel-w)]">
+              <PanelResizer />
               <ReceivePanel
                 order={order}
                 active={free}
@@ -465,10 +466,9 @@ function TableScreen() {
         <CancelTableSheet
           order={order}
           showMoney={showMoney}
-          onAdvances={() => setSheet("advances")}
           onClose={() => setSheet(null)}
-          onDone={(prints) => {
-            toast(`Mesa ${pad(data.number)} cancelada`);
+          onDone={(prints, refund) => {
+            toast(`Mesa ${pad(data.number)} cancelada${refund > 0 ? ` · devolva ${money(refund)}` : ""}`);
             announcePrints(prints);
             navigate("/mesas");
           }}
@@ -1026,7 +1026,28 @@ function ReceivePanel({
           </IconButton>
         </div>
         <p className="label mt-3 text-[0.56rem] text-fg-faint">{rest > 0 ? "Falta receber" : change > 0 ? "Troco" : "Conta paga"}</p>
-        <p className={cx("mt-1 font-display text-5xl font-light tabular-nums", rest > 0 ? "text-accent" : "text-success")}>{money(rest > 0 ? rest : change)}</p>
+        <div className="mt-1 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+          <p className={cx("font-display text-5xl font-light tabular-nums", rest > 0 ? "text-accent" : "text-success")}>{money(rest > 0 ? rest : change)}</p>
+          <div className="space-y-1 text-sm">
+            <div className="flex items-center justify-end gap-2">
+              <span className="text-fg-muted">Desconto</span>
+              <span className="flex border border-line">
+                {[false, true].map((p) => (
+                  <button key={String(p)} onClick={() => setPercent(p)} className={cx("label px-2 py-1 text-[0.56rem]", percent === p ? "bg-surface-3 text-fg" : "text-fg-faint")}>
+                    {p ? "%" : "R$"}
+                  </button>
+                ))}
+              </span>
+              <input inputMode="decimal" value={discount} onChange={(e) => setDiscount(e.target.value.replace(/[^\d,.]/g, ""))} placeholder="0" aria-label="Desconto" className={cx(field, "w-16")} />
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <Switch checked={service} onChange={setService} label="Taxa de serviço" />
+              <span className="text-fg-muted">Serviço</span>
+              <input inputMode="decimal" value={servicePct} onChange={(e) => setServicePct(e.target.value.replace(/[^\d,.]/g, "").slice(0, 4))} aria-label="Percentual do serviço" className={cx(field, "w-12")} />
+              <span className="text-fg-faint">%</span>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -1061,29 +1082,6 @@ function ReceivePanel({
 
         <PanelSection title="Ajustes">
           <div className="space-y-2 text-sm">
-            <div className="flex items-center justify-between gap-4">
-              <span className="text-fg-muted">Desconto</span>
-              <span className="flex items-center gap-2">
-                <span className="flex border border-line">
-                  {[false, true].map((p) => (
-                    <button key={String(p)} onClick={() => setPercent(p)} className={cx("label px-2 py-1 text-[0.56rem]", percent === p ? "bg-surface-3 text-fg" : "text-fg-faint")}>
-                      {p ? "%" : "R$"}
-                    </button>
-                  ))}
-                </span>
-                <input inputMode="decimal" value={discount} onChange={(e) => setDiscount(e.target.value.replace(/[^\d,.]/g, ""))} placeholder="0" aria-label="Desconto" className={cx(field, "w-24")} />
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-4">
-              <span className="flex items-center gap-3 text-fg-muted">
-                <Switch checked={service} onChange={setService} label="Taxa de serviço" />
-                Serviço
-              </span>
-              <span className="flex items-center gap-1.5">
-                <input inputMode="decimal" value={servicePct} onChange={(e) => setServicePct(e.target.value.replace(/[^\d,.]/g, "").slice(0, 4))} aria-label="Percentual do serviço" className={cx(field, "w-24")} />
-                <span className="text-fg-faint">%</span>
-              </span>
-            </div>
             <div className="flex items-center justify-between gap-4">
               <span className="text-fg-muted">
                 Gorjeta <span className="text-xs text-fg-faint">· fora do total</span>
@@ -1173,6 +1171,47 @@ function ReceivePanel({
         </div>
       </div>
     </aside>
+  );
+}
+
+const PANEL_KEY = "comandix.painel";
+
+/** Publica no CSS a largura guardada do painel de receber. */
+function applyPanelWidth(px: number) {
+  document.documentElement.style.setProperty("--painel", `${px}px`);
+}
+
+/** Alça na borda esquerda do painel de receber: arrastar muda a largura, que fica guardada no aparelho. */
+function PanelResizer() {
+  useEffect(() => {
+    const saved = Number(localStorage.getItem(PANEL_KEY));
+    if (saved) applyPanelWidth(saved);
+  }, []);
+  const set = (px: number) => {
+    const w = Math.round(Math.max(380, Math.min(px, window.innerWidth - 416)));
+    applyPanelWidth(w);
+    localStorage.setItem(PANEL_KEY, String(w));
+  };
+  return (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Largura do painel"
+      tabIndex={0}
+      title="Arraste para mudar a largura"
+      onPointerDown={(e) => {
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }}
+      onPointerMove={(e) => e.currentTarget.hasPointerCapture(e.pointerId) && set(window.innerWidth - e.clientX)}
+      onKeyDown={(e) => {
+        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+        e.preventDefault();
+        e.stopPropagation();
+        set(window.innerWidth - e.currentTarget.getBoundingClientRect().left + (e.key === "ArrowLeft" ? 24 : -24));
+      }}
+      className="absolute inset-y-0 -left-1.5 z-30 hidden w-3 cursor-col-resize touch-none outline-none after:absolute after:inset-y-0 after:left-1/2 after:w-0.5 after:-translate-x-1/2 after:bg-transparent after:transition-colors hover:after:bg-accent focus-visible:after:bg-accent active:after:bg-accent lg:block"
+    />
   );
 }
 
@@ -1345,10 +1384,12 @@ function AdvancesSheet({ order, onChange, onPrints, onClose }: { order: Order; o
 const TABLE_CANCEL_REASONS = ["Cliente desistiu", "Cliente foi embora", "Aberta por engano", "Lançado errado"];
 
 /** Cancela a mesa inteira, com motivo; sem nada na conta, só libera. */
-function CancelTableSheet({ order, showMoney, onAdvances, onClose, onDone }: { order: Order; showMoney: boolean; onAdvances: () => void; onClose: () => void; onDone: (prints: PrintResult[] | null) => void }) {
+function CancelTableSheet({ order, showMoney, onClose, onDone }: { order: Order; showMoney: boolean; onClose: () => void; onDone: (prints: PrintResult[] | null, refund: number) => void }) {
   const live = order.items.filter((i) => left(i) > 0);
   const units = live.reduce((s, i) => s + left(i), 0);
-  const blocked = !!order.advances?.some((a) => !a.canceled_at);
+  const advances = order.advances?.filter((a) => !a.canceled_at) ?? [];
+  const refund = advances.reduce((s, a) => s + a.amount_cents, 0);
+  const hasAdvances = advances.length > 0;
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -1357,10 +1398,10 @@ function CancelTableSheet({ order, showMoney, onAdvances, onClose, onDone }: { o
     setBusy(true);
     setError("");
     try {
-      if (live.length) onDone((await api<{ prints: PrintResult[] | null }>(`/orders/${order.id}/cancel`, { method: "POST", body: { reason } })).prints);
+      if (live.length || hasAdvances) onDone((await api<{ prints: PrintResult[] | null }>(`/orders/${order.id}/cancel`, { method: "POST", body: { reason, cancel_advances: hasAdvances } })).prints, refund);
       else {
         await api(`/orders/${order.id}/release`, { method: "POST" });
-        onDone(null);
+        onDone(null, 0);
       }
     } catch (e) {
       setError((e as Error).message);
@@ -1375,24 +1416,25 @@ function CancelTableSheet({ order, showMoney, onAdvances, onClose, onDone }: { o
       kicker={`Mesa ${pad(order.table_number)}`}
       title="Cancelar mesa"
       footer={
-        blocked ? (
-          <Button size="lg" variant="outline" className="w-full" onClick={onAdvances}>
-            Ver adiantamentos
-          </Button>
-        ) : (
-          <Button size="lg" className="w-full" onClick={cancel} loading={busy}>
-            <Ban size={16} /> Cancelar mesa {pad(order.table_number)}
-          </Button>
-        )
+        <Button size="lg" className="w-full" onClick={cancel} loading={busy} disabled={hasAdvances && !showMoney}>
+          <Ban size={16} /> {hasAdvances ? "Confirmar cancelamento" : `Cancelar mesa ${pad(order.table_number)}`}
+        </Button>
       }
     >
       <Alert>{error}</Alert>
-      {blocked ? (
-        <div role="alert" className="border-l-2 border-warning bg-warning/10 px-4 py-3 text-sm">
-          Esta mesa tem adiantamento pago. Cancele o adiantamento e devolva o valor antes.
+      {hasAdvances && (
+        <div role="alert" className="mb-6 border-l-2 border-warning bg-warning/10 px-4 py-3 text-sm">
+          {showMoney ? (
+            <>
+              Esta mesa tem {advances.length === 1 ? "1 adiantamento" : `${advances.length} adiantamentos`} de {money(refund)}. Ao confirmar, {advances.length === 1 ? "ele será cancelado" : "eles serão cancelados"}: devolva o valor ao cliente.
+            </>
+          ) : (
+            "Esta mesa tem adiantamentos. Só o caixa ou o gerente pode cancelar."
+          )}
         </div>
-      ) : live.length === 0 ? (
-        <p className="text-sm text-fg-muted">Não há nada na conta. A mesa será liberada.</p>
+      )}
+      {live.length === 0 ? (
+        !hasAdvances && <p className="text-sm text-fg-muted">Não há nada na conta. A mesa será liberada.</p>
       ) : (
         <>
           <p className="text-sm text-fg-muted">
@@ -1402,7 +1444,7 @@ function CancelTableSheet({ order, showMoney, onAdvances, onClose, onDone }: { o
           <p className="label mt-6 mb-3 text-fg-faint">Motivo</p>
           <div className="flex flex-wrap gap-1.5">
             {TABLE_CANCEL_REASONS.map((r) => (
-              <button key={r} onClick={() => setReason(r)} className={cx("border px-2.5 py-1.5 text-xs transition-colors", reason === r ? "border-accent bg-accent/15 text-accent" : "border-line text-fg-faint hover:text-fg-muted")}>
+              <button key={r} onClick={() => setReason(r)} className={cx("border px-2.5 py-1.5 text-xs transition-colors", reason === r ? "border-accent bg-accent/15 text-accent" : "border-line text-fg-muted hover:border-line-strong")}>
                 {r}
               </button>
             ))}

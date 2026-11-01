@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"net/http"
 	"strings"
 )
@@ -140,23 +141,21 @@ func (s *Server) cancelAdvance(w http.ResponseWriter, r *http.Request) {
 }
 
 // cancelTable cancela a mesa inteira: todos os itens que estão na conta (com motivo) e a comanda.
-// A cozinha recebe o aviso do que ainda não saiu. Com adiantamento pago, ele precisa ser devolvido antes.
+// A cozinha recebe o aviso do que ainda não saiu. Adiantamentos pagos são cancelados junto (o dinheiro volta
+// ao cliente), só com a confirmação de quem pode mexer no caixa.
 func (s *Server) cancelTable(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r, "id")
 	if !ok || !s.openOrderOrFail(w, id) {
 		return
 	}
 	var in struct {
-		Reason string `json:"reason"`
+		Reason         string `json:"reason"`
+		CancelAdvances bool   `json:"cancel_advances"`
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
 	reason := cleanText(in.Reason, maxShort)
-	if s.activeAdvances(id) > 0 {
-		writeErr(w, http.StatusConflict, "a mesa tem adiantamento pago: cancele o adiantamento (devolva o valor) antes")
-		return
-	}
 	type live struct {
 		id     int64
 		qty    int
@@ -186,6 +185,29 @@ func (s *Server) cancelTable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
+	// Conta dentro da transação: um adiantamento recebido agora não passa sem confirmação.
+	var advances int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM order_payments WHERE order_id = ? AND canceled_at IS NULL`, id).Scan(&advances); err != nil {
+		serverErr(w, err)
+		return
+	}
+	if advances > 0 {
+		u := userFrom(r)
+		if u.Role != "admin" && u.Role != "caixa" {
+			writeErr(w, http.StatusForbidden, "a mesa tem adiantamentos: só o caixa ou o gerente pode cancelar")
+			return
+		}
+		if !in.CancelAdvances {
+			writeErr(w, http.StatusConflict, "a mesa tem adiantamentos: confirme que eles também serão cancelados")
+			return
+		}
+		if _, err := tx.Exec(`UPDATE order_payments SET canceled_at = CURRENT_TIMESTAMP, canceled_by = ?, cancel_reason = ?
+			WHERE order_id = ? AND canceled_at IS NULL`, u.ID, cmp.Or(reason, "Mesa cancelada"), id); err != nil {
+			serverErr(w, err)
+			return
+		}
+		keep = true
+	}
 	for _, it := range items {
 		if _, err := tx.Exec(`UPDATE order_items SET canceled_qty = quantity, status = 'cancelado', canceled_by = ?, canceled_at = CURRENT_TIMESTAMP,
 			cancel_reason = CASE WHEN cancel_reason = '' THEN ? ELSE cancel_reason || '; ' || ? END WHERE id = ?`,
