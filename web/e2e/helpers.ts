@@ -14,7 +14,15 @@ function client(request: APIRequestContext, token?: string) {
 let seq = 0;
 
 export const test = base.extend<{ api: Api; login: (page: Page, token?: string) => Promise<void> }>({
-  api: async ({ request }, use) => {
+  // O Playwright começa com o cursor em (0,0), em cima do menu lateral: o menu abre por hover e cobre
+  // os botões da esquerda (como "Funções" da mesa). Uma pessoa tira o mouse de lá para clicar; aqui
+  // o cursor vai para o meio da tela a cada página carregada (o Chromium o põe de volta em 0,0 ao navegar).
+  page: async ({ page }, use) => {
+    const size = page.viewportSize();
+    if (size) page.on("domcontentloaded", () => page.mouse.move(size.width / 2, size.height / 2).catch(() => {}));
+    await use(page);
+  },
+  api:async ({ request }, use) => {
     const { token } = await client(request).post<{ token: string }>("/auth/login", { username: "admin", password: "admin123" });
     const api = client(request, token);
     // Todo teste começa do mesmo jeito: caixa aberto com R$ 100 e salão vazio.
