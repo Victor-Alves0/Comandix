@@ -1,8 +1,9 @@
 import { ArrowDownRight, ArrowUpRight, ChefHat, ChevronRight, CircleCheck, Clock, LayoutGrid, TriangleAlert, HandCoins, Wallet } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
+import { printProblems, printStopped, printText } from "../components/PrintStatus";
 import { Loading, Tag, cx, stagger } from "../components/ui";
-import { api, money, pad, since, type Bucket, type Dashboard } from "../lib/api";
+import { ago, api, money, pad, since, type Bucket, type Dashboard, type QueueStatus } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { usePolling } from "../lib/usePolling";
 
@@ -35,8 +36,14 @@ function Card({ title, to, children, className, i }: { title: string; to?: strin
 type Notice = { tone: "accent" | "warning" | "success"; tag: string; text: string; to?: string };
 
 /** Avisos do dia, escritos a partir dos números: o que pede atenção agora vem primeiro. */
-function notices(d: Dashboard): Notice[] {
+function notices(d: Dashboard, printers: QueueStatus[], admin: boolean): Notice[] {
   const out: Notice[] = [];
+  // Impressora parada vem antes de tudo: pedido que não sai na produção é cliente esperando.
+  for (const q of printProblems(printers)) {
+    const what = printText(q);
+    const queued = q.queued ? ` ${q.queued} ${q.queued === 1 ? "cupom esperando" : "cupons esperando"}.` : "";
+    out.push({ tone: printStopped(q) ? "accent" : "warning", tag: q.name, text: `${what.charAt(0).toUpperCase() + what.slice(1)} · ${ago(q.since)}.${queued}`, to: admin ? "/gestao/impressoras" : undefined });
+  }
   if (!d.cash_session) out.push({ tone: "warning", tag: "Caixa fechado", text: "Abra o caixa para poder receber as contas.", to: "/caixa" });
   if (d.open.bill_requested) out.push({ tone: "warning", tag: "Conta pedida", text: `${d.open.bill_requested} ${d.open.bill_requested === 1 ? "mesa espera" : "mesas esperam"} para pagar.`, to: "/contas" });
   if (d.kitchen.oldest_min >= 20) out.push({ tone: "accent", tag: "Produção", text: `Tem pedido esperando há ${duration(d.kitchen.oldest_min)}.`, to: "/cozinha/pedidos" });
@@ -50,13 +57,14 @@ function notices(d: Dashboard): Notice[] {
 export function Home() {
   const { user } = useAuth();
   const { data: d } = usePolling(() => api<Dashboard>("/dashboard"), 15000);
+  const { data: printers } = usePolling(() => api<QueueStatus[]>("/print-queue"), 6000);
   if (!d) return <Loading />;
 
   const name = user?.name.trim().split(" ")[0] ?? "";
   const avg = d.today.orders ? Math.round(d.today.revenue_cents / d.today.orders) : 0;
   const lastWeekDay = WEEKDAY[(new Date().getDay() + 7) % 7];
   const delta = d.last_week.revenue_cents ? (d.today.revenue_cents - d.last_week.revenue_cents) / d.last_week.revenue_cents : null;
-  const list = notices(d);
+  const list = notices(d, printers ?? [], user?.role === "admin");
 
   return (
     <div>
@@ -204,7 +212,7 @@ export function Home() {
             ) : (
               <ul className="space-y-3">
                 {list.map((n) => (
-                  <li key={n.tag}>
+                  <li key={n.tag + n.text}>
                     <Link
                       to={n.to ?? "/"}
                       className={cx(

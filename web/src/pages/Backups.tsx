@@ -1,13 +1,14 @@
-import { ArchiveRestore, DatabaseBackup, Download, HardDriveDownload, Upload } from "lucide-react";
+import { ArchiveRestore, DatabaseBackup, Download, HardDriveDownload, Trash2, Upload } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Button, Empty, Loading, PageHeader, SectionTitle, Sheet, Tag, stagger, useToast } from "../components/ui";
+import { Alert, Button, Empty, Input, Loading, PageHeader, SectionTitle, Sheet, Tag, stagger, useToast } from "../components/ui";
 import { ApiError, api, parseDate, tokenStore } from "../lib/api";
 
 type BackupFile = { name: string; size: number; created_at: string; auto: boolean };
 
 const size = (b: number) => (b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1024 / 1024).toFixed(1).replace(".", ",")} MB`);
 const when = (s: string) => parseDate(s).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
-const kind = (n: string) => (n.startsWith("comandix-auto-") ? "Automático" : n.startsWith("comandix-antes-de-restaurar-") ? "Antes de restaurar" : "Manual");
+const kind = (n: string) =>
+  n.startsWith("comandix-auto-") ? "Automático" : n.startsWith("comandix-antes-de-restaurar-") ? "Antes de restaurar" : n.startsWith("comandix-antes-de-apagar-") ? "Antes de apagar" : "Manual";
 
 /** Chamada crua (arquivo em vez de JSON), com o mesmo login da API. */
 async function raw(path: string, init: RequestInit = {}) {
@@ -38,6 +39,8 @@ export function Backups() {
   // Restaurar troca tudo: pede confirmação numa janela antes (arquivo enviado ou backup guardado).
   const [restore, setRestore] = useState<{ file?: File; stored?: BackupFile } | null>(null);
   const picker = useRef<HTMLInputElement>(null);
+  // Apagar dados: janela de confirmação em que é preciso digitar APAGAR.
+  const [wipe, setWipe] = useState<string | null>(null);
 
   const load = useCallback(() => api<{ folder: string; files: BackupFile[] }>("/backups").then(setData, (e) => setError(e.message)), []);
   useEffect(() => {
@@ -71,6 +74,21 @@ export function Backups() {
       setError((e as Error).message);
       setBusy("");
       setRestore(null);
+    }
+  }
+
+  async function confirmWipe() {
+    setBusy("wipe");
+    setError("");
+    try {
+      await api("/system/reset", { method: "POST", body: { confirm: "APAGAR" } });
+      // Sistema novo: só existe o admin inicial, e todos entram de novo.
+      tokenStore.clear();
+      window.location.assign("/login");
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy("");
+      setWipe(null);
     }
   }
 
@@ -152,6 +170,57 @@ export function Backups() {
           </ul>
         )}
       </section>
+
+      <section className="entra mt-14" style={stagger(3)}>
+        <SectionTitle>Apagar dados</SectionTitle>
+        <div className="card flex flex-wrap items-center justify-between gap-4 border-l-2 border-l-accent p-6">
+          <p className="max-w-xl text-sm leading-relaxed text-fg-muted">
+            Reseta o sistema: apaga cardápio, vendas, caixa, equipe e configurações e volta ao começo, com o login <strong className="text-fg">admin / admin123</strong>. Antes, uma cópia fica guardada aqui em cima.
+          </p>
+          <Button variant="danger" onClick={() => setWipe("")}>
+            <Trash2 size={15} /> Apagar dados
+          </Button>
+        </div>
+      </section>
+
+      {wipe !== null && (
+        <Sheet
+          open
+          onClose={() => busy !== "wipe" && setWipe(null)}
+          kicker="Apagar dados"
+          title="Resetar o sistema?"
+          footer={
+            <div className="flex gap-2">
+              <Button size="lg" variant="ghost" onClick={() => setWipe(null)} disabled={busy === "wipe"}>
+                Voltar
+              </Button>
+              <Button size="lg" className="flex-1" loading={busy === "wipe"} disabled={wipe.trim().toUpperCase() !== "APAGAR"} onClick={confirmWipe}>
+                <Trash2 size={16} /> Apagar tudo
+              </Button>
+            </div>
+          }
+        >
+          <p className="text-sm leading-relaxed text-fg-muted">
+            Isto <strong className="text-fg">resetará o sistema</strong>: cardápio, mesas, vendas, histórico, caixa, equipe, impressoras e configurações voltam a ser como na primeira vez que ele foi ligado. Todos saem e só o login{" "}
+            <strong className="text-fg">admin / admin123</strong> continua.
+          </p>
+          <p className="mt-4 border-l-2 border-warning bg-warning/10 px-4 py-3 text-sm">
+            Uma cópia do que existe hoje fica guardada em Backups ("Antes de apagar"). Restaurando ela, tudo volta.
+          </p>
+          <label className="label mt-6 mb-2 block text-fg-faint" htmlFor="confirmar-apagar">
+            Para confirmar, digite APAGAR
+          </label>
+          <Input
+            id="confirmar-apagar"
+            autoComplete="off"
+            autoFocus
+            value={wipe}
+            onChange={(e) => setWipe(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && wipe.trim().toUpperCase() === "APAGAR" && confirmWipe()}
+            placeholder="APAGAR"
+          />
+        </Sheet>
+      )}
 
       {restore && (
         <Sheet

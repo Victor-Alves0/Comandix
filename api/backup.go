@@ -188,11 +188,42 @@ func (s *Server) restoreBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Restaura por cima da conexão aberta (o resto do sistema espera alguns instantes).
+	if err := s.restoreFrom(src); err != nil {
+		writeErr(w, http.StatusInternalServerError, "falha ao restaurar: "+err.Error()+" (os dados anteriores estão em "+before+")")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"before": before})
+}
+
+// checkBackup confere se o arquivo é mesmo um banco do Comandix e está íntegro.
+func checkBackup(path string) error {
+	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro")
+	if err != nil {
+		return fmt.Errorf("arquivo inválido")
+	}
+	defer db.Close()
+	var ok string
+	if db.QueryRow(`PRAGMA quick_check`).Scan(&ok) != nil || ok != "ok" {
+		return fmt.Errorf("o arquivo não é um backup do Comandix ou está corrompido")
+	}
+	var n int
+	db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('orders', 'order_items', 'products', 'employees', 'settings')`).Scan(&n)
+	if n < 5 {
+		return fmt.Errorf("o arquivo não é um backup do Comandix")
+	}
+	db.QueryRow(`SELECT COUNT(*) FROM employees WHERE role = 'admin' AND active = 1`).Scan(&n)
+	if n == 0 {
+		return fmt.Errorf("o backup não tem nenhum gerente ativo: ninguém conseguiria entrar")
+	}
+	return nil
+}
+
+// restoreFrom copia o banco src por cima da conexão aberta (o resto do sistema espera alguns instantes),
+// atualiza tabelas e índices se ele for de uma versão antiga e passa a valer a chave das sessões dele.
+func (s *Server) restoreFrom(src string) error {
 	conn, err := s.db.Conn(context.Background())
 	if err != nil {
-		serverErr(w, err)
-		return
+		return err
 	}
 	err = conn.Raw(func(dc any) error {
 		c, ok := dc.(interface {
@@ -219,38 +250,50 @@ func (s *Server) restoreBackup(w http.ResponseWriter, r *http.Request) {
 	})
 	conn.Close()
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "falha ao restaurar: "+err.Error()+" (os dados anteriores estão em "+before+")")
-		return
+		return err
 	}
-	// Backup de uma versão antiga: atualiza tabelas e índices. As sessões passam a valer pelo backup.
 	if err := prepare(s.db); err != nil {
-		serverErr(w, err)
-		return
+		return err
 	}
 	secret := loadSecret(s.db)
 	s.secret.Store(&secret)
-	writeJSON(w, http.StatusOK, map[string]string{"before": before})
+	return nil
 }
 
-// checkBackup confere se o arquivo é mesmo um banco do Comandix e está íntegro.
-func checkBackup(path string) error {
-	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro")
+// resetData apaga todos os dados e deixa o sistema como na primeira execução (admin / admin123,
+// cardápio de exemplo). Antes guarda uma cópia do estado atual: dá para desfazer em Backups.
+// Os backups e os certificados do HTTPS ficam.
+func (s *Server) resetData(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Confirm string `json:"confirm"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	if body.Confirm != "APAGAR" {
+		writeErr(w, http.StatusBadRequest, "para apagar os dados, confirme digitando APAGAR")
+		return
+	}
+	before, err := s.saveBackup("antes-de-apagar")
 	if err != nil {
-		return fmt.Errorf("arquivo inválido")
+		serverErr(w, err)
+		return
 	}
-	defer db.Close()
-	var ok string
-	if db.QueryRow(`PRAGMA quick_check`).Scan(&ok) != nil || ok != "ok" {
-		return fmt.Errorf("o arquivo não é um backup do Comandix ou está corrompido")
+	dir, err := os.MkdirTemp("", "comandix-novo-*")
+	if err != nil {
+		serverErr(w, err)
+		return
 	}
-	var n int
-	db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('orders', 'order_items', 'products', 'employees', 'settings')`).Scan(&n)
-	if n < 5 {
-		return fmt.Errorf("o arquivo não é um backup do Comandix")
+	defer os.RemoveAll(dir)
+	// Banco novo criado pelo mesmo caminho da primeira execução; fechar grava tudo no arquivo.
+	fresh := filepath.Join(dir, "comandix.db")
+	db := openDB(fresh)
+	db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
+	db.Close()
+	if err := s.restoreFrom(fresh); err != nil {
+		writeErr(w, http.StatusInternalServerError, "falha ao apagar: "+err.Error()+" (os dados anteriores estão em "+before+")")
+		return
 	}
-	db.QueryRow(`SELECT COUNT(*) FROM employees WHERE role = 'admin' AND active = 1`).Scan(&n)
-	if n == 0 {
-		return fmt.Errorf("o backup não tem nenhum gerente ativo: ninguém conseguiria entrar")
-	}
-	return nil
+	log.Println("dados apagados pelo gerente; cópia anterior em", before)
+	writeJSON(w, http.StatusOK, map[string]string{"before": before})
 }

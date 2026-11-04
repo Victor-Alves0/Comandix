@@ -1,13 +1,27 @@
-import { Printer, RotateCcw, TriangleAlert } from "lucide-react";
+import { Printer, RotateCcw, TriangleAlert, X } from "lucide-react";
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "react-router";
-import { ago, api, isFinancial, since, type PrintResult, type QueueStatus } from "../lib/api";
+import { ago, api, clock, isFinancial, since, type PrintResult, type QueueStatus } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { usePolling } from "../lib/usePolling";
 import { cx, useToast } from "./ui";
 
+/** Impressora com problema (desligada, sem papel, tampa aberta) ou com cupons esperando. */
+export const printProblems = (list: QueueStatus[] | null | undefined) => (list ?? []).filter((q) => q.state === "erro" || q.queued > 0 || q.state === "aviso");
+
+/** Parou de vez (ou tem cupom preso), e não só um aviso como "pouco papel". */
+export const printStopped = (q: QueueStatus) => q.state === "erro" || q.queued > 0;
+
+/** Texto do problema, o mesmo no popup e nos Avisos da home. */
+export const printText = (q: QueueStatus) => q.message || (q.queued ? "imprimindo a fila" : "");
+
+type Closed = Record<number, { since: string; queued: number }>;
+const CLOSED_KEY = "comandix.impressoras.fechadas";
+
 /**
- * Aviso do topo quando alguma impressora para (sem papel, tampa aberta, desligada) ou tem cupons esperando.
+ * Popup no canto superior direito quando alguma impressora para ou tem cupons esperando.
+ * Fecha no X; volta se a situação mudar (outro problema) ou se mais cupons entrarem na fila.
  * Os cupons não se perdem: ficam na fila e saem sozinhos, em ordem, quando a impressora volta.
  */
 export function PrintStatus() {
@@ -15,8 +29,20 @@ export function PrintStatus() {
   const toast = useToast();
   const { data, refresh } = usePolling(() => api<QueueStatus[]>("/print-queue"), 6000);
   const [busy, setBusy] = useState<number | null>(null);
-  const problems = (data ?? []).filter((q) => q.state === "erro" || q.queued > 0 || q.state === "aviso");
-  if (!problems.length) return null;
+  // Fechado no X: guarda a situação de quando fechou e quantos cupons esperavam (vale até fechar a aba).
+  const [closed, setClosed] = useState<Closed>(() => {
+    try {
+      return JSON.parse(sessionStorage.getItem(CLOSED_KEY) ?? "{}");
+    } catch {
+      return {};
+    }
+  });
+  const problems = printProblems(data).filter((q) => {
+    const c = closed[q.printer_id];
+    return !c || c.since !== q.since || q.queued > c.queued;
+  });
+  const corner = document.getElementById("avisos-fixos");
+  if (!problems.length || !corner) return null;
 
   async function retry(q: QueueStatus) {
     if (!q.head_job_id) return;
@@ -32,39 +58,58 @@ export function PrintStatus() {
     }
   }
 
-  return (
-    <div className="border-b border-line" role="status" aria-live="polite">
-      {problems.map((q) => {
-        const stopped = q.state === "erro" || q.queued > 0;
-        return (
-          <div key={q.printer_id} className={cx("flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-2.5 text-sm sm:px-8 lg:px-10", stopped ? "bg-accent/12" : "bg-warning/10")}>
-            {stopped ? <TriangleAlert size={16} className="shrink-0 text-accent" style={{ animation: "pulso 2s infinite" }} /> : <Printer size={16} className="shrink-0 text-warning" />}
-            <p className="min-w-0 flex-1">
+  return createPortal(
+    problems.map((q) => {
+      const stopped = printStopped(q);
+      return (
+        <div
+          key={q.printer_id}
+          role="alert"
+          className={cx("pointer-events-auto flex items-start gap-3 border border-l-2 border-line-strong bg-surface-2 py-3 pr-2 pl-4 text-sm shadow-[0_20px_40px_-12px_rgb(0_0_0/0.8)]", stopped ? "border-l-accent" : "border-l-warning")}
+          style={{ animation: "entra .3s var(--ease-out-soft) both" }}
+        >
+          <span className="mt-0.5 shrink-0">{stopped ? <TriangleAlert size={16} className="text-accent" style={{ animation: "pulso 2s infinite" }} /> : <Printer size={16} className="text-warning" />}</span>
+          <div className="min-w-0 flex-1">
+            <p className="break-words">
               <strong className="font-medium">{q.name}</strong>
-              <span className={stopped ? "text-accent" : "text-warning"}> · {q.message || (q.queued ? "imprimindo a fila" : "")}</span>
-              {q.queued > 0 && (
-                <span className="text-fg-muted">
-                  {" "}
-                  · {q.queued} {q.queued === 1 ? "cupom esperando" : "cupons esperando"}
-                  {q.oldest_at && since(q.oldest_at) !== "agora" && ` ${ago(q.oldest_at)}`}.<span className="hidden sm:inline"> Saem sozinhos, em ordem, quando ela voltar.</span>
-                </span>
-              )}
-              {!stopped && <span className="text-fg-muted"> · troque a bobina assim que puder.</span>}
+              <span className={stopped ? "text-accent" : "text-warning"}> · {printText(q)}</span>
             </p>
             {q.queued > 0 && (
-              <button onClick={() => retry(q)} disabled={busy === q.printer_id} className="label flex items-center gap-1.5 text-[0.6rem] text-fg hover:text-accent disabled:opacity-50">
-                <RotateCcw size={12} className={busy === q.printer_id ? "animate-spin" : ""} /> Tentar agora
-              </button>
+              <p className="mt-1 text-fg-muted">
+                {q.queued} {q.queued === 1 ? "cupom esperando" : "cupons esperando"}
+                {q.oldest_at && since(q.oldest_at) !== "agora" && ` ${ago(q.oldest_at)}`}. Saem sozinhos, em ordem, quando ela voltar.
+              </p>
             )}
-            {q.queued > 0 && user?.role === "admin" && (
-              <Link to="/gestao/impressoras" className="label text-[0.6rem] text-fg-faint hover:text-fg">
-                Ver fila
-              </Link>
+            {!stopped && <p className="mt-1 text-fg-muted">Troque a bobina assim que puder.</p>}
+            <p className="mt-0.5 text-xs text-fg-faint">
+              Desde {clock(q.since)}
+              {since(q.since) !== "agora" && ` · ${ago(q.since)}`}
+            </p>
+            {q.queued > 0 && (
+              <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+                <button onClick={() => retry(q)} disabled={busy === q.printer_id} className="label flex items-center gap-1.5 text-[0.6rem] text-accent hover:underline disabled:opacity-50">
+                  <RotateCcw size={12} className={busy === q.printer_id ? "animate-spin" : ""} /> Tentar agora
+                </button>
+                {user?.role === "admin" && (
+                  <Link to="/gestao/impressoras" className="label text-[0.6rem] text-fg-faint hover:text-fg">
+                    Ver fila
+                  </Link>
+                )}
+                {isFinancial(user) && user?.role !== "admin" && <span className="label text-[0.56rem] text-fg-faint">Gerente pode mover para outra impressora</span>}
+              </div>
             )}
-            {q.queued > 0 && isFinancial(user) && user?.role !== "admin" && <span className="label text-[0.56rem] text-fg-faint">Gerente pode mover para outra impressora</span>}
           </div>
-        );
-      })}
-    </div>
+          <button
+            onClick={() => {
+              const next = { ...closed, [q.printer_id]: { since: q.since, queued: q.queued } };
+              sessionStorage.setItem(CLOSED_KEY, JSON.stringify(next));
+              setClosed(next);
+            }} aria-label="Fechar aviso" className="flex size-6 shrink-0 items-center justify-center text-fg-faint hover:text-fg">
+            <X size={14} />
+          </button>
+        </div>
+      );
+    }),
+    corner,
   );
 }

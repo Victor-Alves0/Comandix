@@ -383,8 +383,8 @@ export async function api<T = unknown>(path: string, init: { method?: string; bo
 const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 export const money = (cents: number) => brl.format(cents / 100);
 
-// SQLite devolve "YYYY-MM-DD HH:MM:SS" em UTC.
-export const parseDate = (s: string) => new Date(s.replace(" ", "T") + (s.endsWith("Z") ? "" : "Z"));
+// SQLite devolve "YYYY-MM-DD HH:MM:SS" em UTC; o Go manda RFC3339, que já traz o fuso ("Z" ou "-03:00").
+export const parseDate = (s: string) => new Date(s.replace(" ", "T") + (/(Z|[+-]\d\d:\d\d)$/.test(s) ? "" : "Z"));
 
 export function since(s: string) {
   const min = Math.max(0, Math.floor((Date.now() - parseDate(s).getTime()) / 60000));

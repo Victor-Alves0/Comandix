@@ -34,6 +34,8 @@ describe("datas", () => {
     const iso = "2026-11-01T13:40:00.000Z";
     expect(parseDate("2026-11-01 13:40:00").toISOString()).toBe(iso);
     expect(parseDate("2026-11-01T13:40:00Z").toISOString()).toBe(iso);
+    expect(parseDate("2026-11-01T10:40:00-03:00").toISOString()).toBe(iso);
+    expect(parseDate("2026-11-01T10:40:00.123456-03:00").toISOString()).toBe("2026-11-01T13:40:00.123Z");
   });
 
   it.each([

@@ -151,6 +151,7 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("POST /api/backups", s.auth(s.createBackup, "admin"))
 	mux.HandleFunc("GET /api/backups/export", s.auth(s.exportBackup, "admin"))
 	mux.HandleFunc("POST /api/backups/restore", s.auth(s.restoreBackup, "admin"))
+	mux.HandleFunc("POST /api/system/reset", s.auth(s.resetData, "admin"))
 
 	mux.HandleFunc("POST /api/debug/client", s.auth(s.debugClient))
 	mux.HandleFunc("GET /api/debug/summary", s.auth(s.debugSummary, "admin"))

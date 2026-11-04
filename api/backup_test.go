@@ -144,3 +144,48 @@ func TestQueuedJobsResumeAfterRestart(t *testing.T) {
 	defer s.rdb.Close()
 	eq(t, "cupom retomado", pr.next(t), "cupom-guardado")
 }
+
+func TestResetDataStartsOverAndKeepsCopy(t *testing.T) {
+	a := newApp(t)
+	a.product("Do restaurante", 100)
+	waiter := a.waiter()
+	a.fails(http.StatusForbidden, "", "POST", "/api/system/reset", waiter, map[string]string{"confirm": "APAGAR"})
+	a.fails(http.StatusBadRequest, "APAGAR", "POST", "/api/system/reset", a.admin, map[string]string{"confirm": "sim"})
+	if _, ok := listProducts(t, a, "")["Do restaurante"]; !ok {
+		t.Fatal("sem confirmação nada some")
+	}
+
+	a.ok("POST", "/api/system/reset", a.admin, map[string]string{"confirm": "APAGAR"}, nil)
+	// A chave das sessões é nova: o login antigo não vale mais.
+	a.fails(http.StatusUnauthorized, "", "GET", "/api/auth/me", a.admin, nil)
+	token := a.login("admin", "admin123")
+	fresh := &app{t: t, s: a.s, url: a.url, admin: token}
+	names := listProducts(t, fresh, "")
+	if _, ok := names["Do restaurante"]; ok {
+		t.Fatal("o produto devia ter sido apagado")
+	}
+	if _, ok := names["Chopp Pilsen 300ml"]; !ok {
+		t.Fatal("volta o cardápio de exemplo da primeira execução")
+	}
+	eq(t, "só o admin inicial", fresh.count(`SELECT COUNT(*) FROM employees`), 1)
+
+	var list struct {
+		Files []BackupFile `json:"files"`
+	}
+	fresh.ok("GET", "/api/backups", token, nil, &list)
+	var copy string
+	for _, b := range list.Files {
+		if strings.Contains(b.Name, "antes-de-apagar") {
+			copy = b.Name
+		}
+	}
+	if copy == "" {
+		t.Fatal("apagar guarda uma cópia antes")
+	}
+	// Dá para desfazer restaurando a cópia.
+	fresh.ok("POST", "/api/backups/restore?file="+copy, token, nil, nil)
+	back := &app{t: t, s: a.s, url: a.url, admin: a.login("admin", "admin123")}
+	if _, ok := listProducts(t, back, "")["Do restaurante"]; !ok {
+		t.Fatal("restaurar a cópia traz os dados de volta")
+	}
+}
