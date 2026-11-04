@@ -399,3 +399,21 @@ func TestMoneyCannotOverflow(t *testing.T) {
 	o := a.launch(a.admin, 1, item(p, 999))
 	eq(t, "soma sem estourar", *o.TotalCents, int64(maxCents)*999)
 }
+
+// Cartão ou Pix pago a mais tira o troco da gaveta: nunca mais do que ela tem (a gaveta não fica negativa).
+func TestChangeFromDrawerLimitedToDrawer(t *testing.T) {
+	a, o, _ := billSetup(t)
+	drawer := a.cashNow().ExpectedCents
+	total := *a.order(o.ID).TotalCents
+	a.fails(http.StatusBadRequest, "a gaveta só tem "+brl(drawer), "POST", closePath(o.ID), a.admin, line{"payments": []line{a.pay(a.card, total+drawer+1)}})
+	eq(t, "a conta continua aberta", a.order(o.ID).Status, "open")
+	out := a.closeOrder(o.ID, line{"payments": []line{a.pay(a.card, total+drawer)}})
+	eq(t, "troco de toda a gaveta", out.Change, drawer)
+	eq(t, "gaveta zerada, não negativa", a.cashNow().ExpectedCents, 0)
+}
+
+func TestBrlNegative(t *testing.T) {
+	eq(t, "negativo", brl(-85999), "-R$ 859,99")
+	eq(t, "centavos negativos", brl(-5), "-R$ 0,05")
+	eq(t, "milhar", brl(123456789), "R$ 1.234.567,89")
+}

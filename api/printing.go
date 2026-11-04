@@ -489,6 +489,9 @@ func testTicket(p Printer) []byte {
 var paymentLabel = map[string]string{"dinheiro": "Dinheiro", "pix": "Pix", "credito": "Crédito", "debito": "Débito"}
 
 func brl(cents int64) string {
+	if cents < 0 {
+		return "-" + brl(-cents)
+	}
 	s := fmt.Sprintf("%d", cents/100)
 	var out []string
 	for len(s) > 3 {

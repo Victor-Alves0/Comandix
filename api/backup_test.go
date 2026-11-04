@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -149,13 +150,15 @@ func TestResetDataStartsOverAndKeepsCopy(t *testing.T) {
 	a := newApp(t)
 	a.product("Do restaurante", 100)
 	waiter := a.waiter()
-	a.fails(http.StatusForbidden, "", "POST", "/api/system/reset", waiter, map[string]string{"confirm": "APAGAR"})
-	a.fails(http.StatusBadRequest, "APAGAR", "POST", "/api/system/reset", a.admin, map[string]string{"confirm": "sim"})
+	a.fails(http.StatusForbidden, "", "POST", "/api/system/reset", waiter, map[string]string{"confirm": "APAGAR", "password": "admin123"})
+	a.fails(http.StatusBadRequest, "APAGAR", "POST", "/api/system/reset", a.admin, map[string]string{"confirm": "sim", "password": "admin123"})
+	a.fails(http.StatusForbidden, "senha incorreta", "POST", "/api/system/reset", a.admin, map[string]string{"confirm": "APAGAR"})
+	a.fails(http.StatusForbidden, "senha incorreta", "POST", "/api/system/reset", a.admin, map[string]string{"confirm": "APAGAR", "password": "chute"})
 	if _, ok := listProducts(t, a, "")["Do restaurante"]; !ok {
 		t.Fatal("sem confirmação nada some")
 	}
 
-	a.ok("POST", "/api/system/reset", a.admin, map[string]string{"confirm": "APAGAR"}, nil)
+	a.ok("POST", "/api/system/reset", a.admin, map[string]string{"confirm": "APAGAR", "password": "admin123"}, nil)
 	// A chave das sessões é nova: o login antigo não vale mais.
 	a.fails(http.StatusUnauthorized, "", "GET", "/api/auth/me", a.admin, nil)
 	token := a.login("admin", "admin123")
@@ -188,4 +191,80 @@ func TestResetDataStartsOverAndKeepsCopy(t *testing.T) {
 	if _, ok := listProducts(t, back, "")["Do restaurante"]; !ok {
 		t.Fatal("restaurar a cópia traz os dados de volta")
 	}
+}
+
+// Duas cópias no mesmo minuto não se sobrescrevem: a de antes de apagar é a única com os dados de verdade.
+func TestBackupNamesNeverCollide(t *testing.T) {
+	a := newApp(t)
+	seen := map[string]bool{}
+	for range 5 {
+		name, err := a.s.saveBackup("manual")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if seen[name] {
+			t.Fatalf("nome repetido: %s", name)
+		}
+		seen[name] = true
+	}
+}
+
+// Vários "apagar dados" ao mesmo tempo (dois aparelhos, clique duplo): um apaga, os outros recebem aviso,
+// e a cópia de antes guarda os dados de verdade.
+func TestResetTwiceAtOnceKeepsRealCopy(t *testing.T) {
+	a := newApp(t)
+	a.product("Dado real", 100)
+	codes := make(chan int, 4)
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			got, _ := a.do("POST", "/api/system/reset", a.admin, map[string]string{"confirm": "APAGAR", "password": "admin123"})
+			codes <- got
+		}()
+	}
+	wg.Wait()
+	close(codes)
+	ok := 0
+	for c := range codes {
+		switch c {
+		case http.StatusOK:
+			ok++
+		case http.StatusConflict, http.StatusUnauthorized: // o segundo esperou o primeiro e já saiu com sessão velha
+		default:
+			t.Fatalf("status inesperado %d", c)
+		}
+	}
+	eq(t, "apagou uma vez", ok, 1)
+	token := a.login("admin", "admin123")
+	fresh := &app{t: t, s: a.s, url: a.url, admin: token}
+	var list struct {
+		Files []BackupFile `json:"files"`
+	}
+	fresh.ok("GET", "/api/backups", token, nil, &list)
+	var copies []string
+	for _, b := range list.Files {
+		if strings.Contains(b.Name, "antes-de-apagar") {
+			copies = append(copies, b.Name)
+		}
+	}
+	eq(t, "uma cópia de antes de apagar", len(copies), 1)
+	fresh.ok("POST", "/api/backups/restore?file="+copies[0], token, nil, nil)
+	back := &app{t: t, s: a.s, url: a.url, admin: a.login("admin", "admin123")}
+	if _, ok := listProducts(t, back, "")["Dado real"]; !ok {
+		t.Fatal("a cópia tem que ter os dados de antes")
+	}
+}
+
+// Senha errada várias vezes bloqueia por um tempo, e não derruba a sessão do gerente.
+func TestResetPasswordGuard(t *testing.T) {
+	a := newApp(t)
+	codes := []int{}
+	for range 8 {
+		got, _ := a.do("POST", "/api/system/reset", a.admin, map[string]string{"confirm": "APAGAR", "password": "chute"})
+		codes = append(codes, got)
+	}
+	eq(t, "bloqueia depois de errar", codes[len(codes)-1], http.StatusTooManyRequests)
+	a.ok("GET", "/api/auth/me", a.admin, nil, nil)
 }

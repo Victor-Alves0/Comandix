@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -20,16 +21,18 @@ import (
 )
 
 type Server struct {
-	db      *sql.DB // conexão única: toda gravação passa por aqui
-	rdb     *sql.DB // só leitura, várias ao mesmo tempo
-	dbPath  string
-	secret  atomic.Pointer[[]byte] // trocado ao restaurar um backup (todo mundo entra de novo)
-	spool   *spooler
-	guard   *loginGuard   // segura tentativas de senha em sequência
-	backups string        // pasta dos backups automáticos, ao lado do banco
-	debug   *debugLog     // medições de tempo e erros, em arquivo à parte
-	quit    chan struct{} // fechado quando o gerente desliga o sistema
-	quitOne sync.Once
+	db       *sql.DB // conexão única: toda gravação passa por aqui
+	rdb      *sql.DB // só leitura, várias ao mesmo tempo
+	dbPath   string
+	secret   atomic.Pointer[[]byte] // trocado ao restaurar um backup (todo mundo entra de novo)
+	spool    *spooler
+	guard    *loginGuard   // segura tentativas de senha em sequência
+	backups  string        // pasta dos backups automáticos, ao lado do banco
+	backupMu sync.Mutex    // uma cópia por vez (nomes únicos)
+	swapMu   sync.Mutex    // restaurar ou apagar: um por vez
+	debug    *debugLog     // medições de tempo e erros, em arquivo à parte
+	quit     chan struct{} // fechado quando o gerente desliga o sistema
+	quitOne  sync.Once
 }
 
 func (s *Server) key() []byte { return *s.secret.Load() }
@@ -287,6 +290,12 @@ func serverErr(w http.ResponseWriter, err error) {
 	log.Println("erro:", err)
 	if t, ok := w.(*traced); ok {
 		t.internal = err.Error()
+	}
+	// Chave estrangeira: algo citado no pedido sumiu agora há pouco (apagado, dados resetados ou restaurados).
+	// Nada foi gravado; quem enviou só precisa recarregar e conferir.
+	if strings.Contains(err.Error(), "FOREIGN KEY constraint failed") {
+		writeErr(w, http.StatusConflict, "os dados mudaram agora há pouco (algo foi apagado ou restaurado): recarregue a tela e confira")
+		return
 	}
 	writeErr(w, http.StatusInternalServerError, "erro interno")
 }

@@ -1,6 +1,9 @@
 package main
 
 import (
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -337,4 +340,13 @@ func TestCustomTicketCommands(t *testing.T) {
 	if !strings.Contains(out, "\x1dV") {
 		t.Errorf("o cupom precisa do corte de papel: %q", out)
 	}
+}
+
+func TestServerErrForeignKeyIsConflict(t *testing.T) {
+	rec := httptest.NewRecorder()
+	serverErr(rec, errors.New("constraint failed: FOREIGN KEY constraint failed (787)"))
+	eq(t, "status", rec.Code, http.StatusConflict)
+	rec = httptest.NewRecorder()
+	serverErr(rec, errors.New("disco cheio"))
+	eq(t, "outros erros seguem 500", rec.Code, http.StatusInternalServerError)
 }

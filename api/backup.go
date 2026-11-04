@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/crypto/bcrypt"
 	"modernc.org/sqlite"
 )
 
@@ -22,6 +23,10 @@ import (
 // baixa uma cópia na hora e pode restaurar qualquer uma, inclusive de outro computador.
 
 const keepBackups = 30
+
+// Restaurar e apagar trocam o banco inteiro: um de cada vez. O segundo pedido (outro aparelho,
+// clique duplo) recebe aviso em vez de trocar o banco no meio do primeiro.
+const busySwap = "já tem uma restauração ou limpeza dos dados em andamento; aguarde e confira"
 
 var backupName = regexp.MustCompile(`^comandix-[\w-]+\.db$`)
 
@@ -49,7 +54,18 @@ func (s *Server) saveBackup(kind string) (string, error) {
 	if err := os.MkdirAll(s.backups, 0o755); err != nil {
 		return "", err
 	}
-	name := fmt.Sprintf("comandix-%s-%s.db", kind, time.Now().Format("2006-01-02-1504"))
+	// Nome único: duas cópias no mesmo minuto (dois resets, dois restaurar) não podem se sobrescrever,
+	// senão a cópia com os dados de verdade some.
+	s.backupMu.Lock()
+	defer s.backupMu.Unlock()
+	base := fmt.Sprintf("comandix-%s-%s", kind, time.Now().Format("2006-01-02-150405"))
+	name := base + ".db"
+	for i := 2; ; i++ {
+		if _, err := os.Stat(filepath.Join(s.backups, name)); os.IsNotExist(err) {
+			break
+		}
+		name = fmt.Sprintf("%s-%d.db", base, i)
+	}
 	if err := s.snapshot(filepath.Join(s.backups, name)); err != nil {
 		return "", err
 	}
@@ -182,6 +198,11 @@ func (s *Server) restoreBackup(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if !s.swapMu.TryLock() {
+		writeErr(w, http.StatusConflict, busySwap)
+		return
+	}
+	defer s.swapMu.Unlock()
 	before, err := s.saveBackup("antes-de-restaurar")
 	if err != nil {
 		serverErr(w, err)
@@ -265,7 +286,8 @@ func (s *Server) restoreFrom(src string) error {
 // Os backups e os certificados do HTTPS ficam.
 func (s *Server) resetData(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Confirm string `json:"confirm"`
+		Confirm  string `json:"confirm"`
+		Password string `json:"password"`
 	}
 	if !readJSON(w, r, &body) {
 		return
@@ -274,6 +296,30 @@ func (s *Server) resetData(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "para apagar os dados, confirme digitando APAGAR")
 		return
 	}
+	// A senha do gerente, e não só a sessão: um aparelho esquecido logado não apaga o restaurante.
+	u := userFrom(r)
+	key := fmt.Sprintf("apagar:%d", u.ID)
+	if wait := s.guard.wait(key); wait > 0 {
+		writeErr(w, http.StatusTooManyRequests, fmt.Sprintf("muitas tentativas erradas; tente de novo em %s", waitText(wait)))
+		return
+	}
+	var hash string
+	if err := s.db.QueryRow(`SELECT password_hash FROM employees WHERE id = ?`, u.ID).Scan(&hash); err != nil {
+		serverErr(w, err)
+		return
+	}
+	// 403 e não 401: senha errada aqui não pode derrubar o login.
+	if len(body.Password) > 72 || bcrypt.CompareHashAndPassword([]byte(hash), []byte(body.Password)) != nil {
+		s.guard.fail(key)
+		writeErr(w, http.StatusForbidden, "senha incorreta")
+		return
+	}
+	s.guard.ok(key)
+	if !s.swapMu.TryLock() {
+		writeErr(w, http.StatusConflict, busySwap)
+		return
+	}
+	defer s.swapMu.Unlock()
 	before, err := s.saveBackup("antes-de-apagar")
 	if err != nil {
 		serverErr(w, err)

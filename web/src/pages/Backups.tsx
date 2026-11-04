@@ -41,6 +41,9 @@ export function Backups() {
   const picker = useRef<HTMLInputElement>(null);
   // Apagar dados: janela de confirmação em que é preciso digitar APAGAR.
   const [wipe, setWipe] = useState<string | null>(null);
+  const [wipePass, setWipePass] = useState("");
+  const [wipeError, setWipeError] = useState("");
+  const wipeReady = wipe?.trim().toUpperCase() === "APAGAR" && wipePass !== "";
 
   const load = useCallback(() => api<{ folder: string; files: BackupFile[] }>("/backups").then(setData, (e) => setError(e.message)), []);
   useEffect(() => {
@@ -81,14 +84,15 @@ export function Backups() {
     setBusy("wipe");
     setError("");
     try {
-      await api("/system/reset", { method: "POST", body: { confirm: "APAGAR" } });
+      await api("/system/reset", { method: "POST", body: { confirm: "APAGAR", password: wipePass } });
       // Sistema novo: só existe o admin inicial, e todos entram de novo.
       tokenStore.clear();
       window.location.assign("/login");
     } catch (e) {
-      setError((e as Error).message);
+      // Senha errada: a janela fica aberta para tentar de novo; o erro aparece nela.
+      setWipeError((e as Error).message);
+      setWipePass("");
       setBusy("");
-      setWipe(null);
     }
   }
 
@@ -177,7 +181,14 @@ export function Backups() {
           <p className="max-w-xl text-sm leading-relaxed text-fg-muted">
             Reseta o sistema: apaga cardápio, vendas, caixa, equipe e configurações e volta ao começo, com o login <strong className="text-fg">admin / admin123</strong>. Antes, uma cópia fica guardada aqui em cima.
           </p>
-          <Button variant="danger" onClick={() => setWipe("")}>
+          <Button
+            variant="danger"
+            onClick={() => {
+              setWipe("");
+              setWipePass("");
+              setWipeError("");
+            }}
+          >
             <Trash2 size={15} /> Apagar dados
           </Button>
         </div>
@@ -194,7 +205,7 @@ export function Backups() {
               <Button size="lg" variant="ghost" onClick={() => setWipe(null)} disabled={busy === "wipe"}>
                 Voltar
               </Button>
-              <Button size="lg" className="flex-1" loading={busy === "wipe"} disabled={wipe.trim().toUpperCase() !== "APAGAR"} onClick={confirmWipe}>
+              <Button size="lg" className="flex-1" loading={busy === "wipe"} disabled={!wipeReady} onClick={confirmWipe}>
                 <Trash2 size={16} /> Apagar tudo
               </Button>
             </div>
@@ -210,15 +221,16 @@ export function Backups() {
           <label className="label mt-6 mb-2 block text-fg-faint" htmlFor="confirmar-apagar">
             Para confirmar, digite APAGAR
           </label>
-          <Input
-            id="confirmar-apagar"
-            autoComplete="off"
-            autoFocus
-            value={wipe}
-            onChange={(e) => setWipe(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && wipe.trim().toUpperCase() === "APAGAR" && confirmWipe()}
-            placeholder="APAGAR"
-          />
+          <Input id="confirmar-apagar" autoComplete="off" autoFocus value={wipe} onChange={(e) => setWipe(e.target.value)} onKeyDown={(e) => e.key === "Enter" && wipeReady && confirmWipe()} placeholder="APAGAR" />
+          <label className="label mt-5 mb-2 block text-fg-faint" htmlFor="senha-apagar">
+            Sua senha de gerente
+          </label>
+          <Input id="senha-apagar" type="password" autoComplete="current-password" value={wipePass} onChange={(e) => setWipePass(e.target.value)} onKeyDown={(e) => e.key === "Enter" && wipeReady && confirmWipe()} />
+          {wipeError && (
+            <p role="alert" className="mt-3 text-sm text-accent">
+              {wipeError}
+            </p>
+          )}
         </Sheet>
       )}
 
