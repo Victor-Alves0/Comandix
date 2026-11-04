@@ -215,8 +215,8 @@ func (s *Server) closeOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	change := paid - total
 	fromDrawer := max(0, change-cash) // troco que não veio do dinheiro desta conta
-	// Troco de cartão/Pix pago a mais sai da gaveta: nunca mais do que ela tem.
-	if fromDrawer > 0 {
+	// Troco de cartão/Pix pago a mais sai da gaveta: com o controle de gaveta, nunca mais do que ela tem.
+	if fromDrawer > 0 && s.drawerControl() {
 		if c, err := s.cashSummary(session); err != nil || fromDrawer > c.ExpectedCents {
 			writeErr(w, http.StatusBadRequest, "pago a mais em "+brl(fromDrawer)+", mas a gaveta só tem "+brl(max(0, c.ExpectedCents))+" para o troco")
 			return

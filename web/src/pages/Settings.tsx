@@ -20,6 +20,7 @@ export function Settings() {
   const [transferTicket, setTransferTicket] = useState(false);
   const [skipDelivery, setSkipDelivery] = useState(false);
   const [requireCash, setRequireCash] = useState(true);
+  const [drawerControl, setDrawerControl] = useState(true);
   const [printers, setPrinters] = useState<Printer[] | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -35,6 +36,7 @@ export function Settings() {
       setTransferTicket(s.transfer_ticket);
       setSkipDelivery(s.skip_delivery);
       setRequireCash(s.require_cash);
+      setDrawerControl(s.drawer_control);
     });
     api<Printer[]>("/printers").then(setPrinters, () => setPrinters([]));
   }, []);
@@ -54,14 +56,14 @@ export function Settings() {
   const sp = Number(service);
   const im = Number(idle);
   const valid = Number.isInteger(n) && n >= 1 && n <= MAX && service !== "" && sp >= 0 && sp <= 30 && im >= 5 && im <= 600;
-  const changed = valid && (n !== saved?.table_count || sp !== saved?.service_percent || im !== saved?.idle_minutes || auto !== saved?.service_auto || advanceReceipt !== saved?.advance_receipt || transferTicket !== saved?.transfer_ticket || skipDelivery !== saved?.skip_delivery || requireCash !== saved?.require_cash);
+  const changed = valid && (n !== saved?.table_count || sp !== saved?.service_percent || im !== saved?.idle_minutes || auto !== saved?.service_auto || advanceReceipt !== saved?.advance_receipt || transferTicket !== saved?.transfer_ticket || skipDelivery !== saved?.skip_delivery || requireCash !== saved?.require_cash || drawerControl !== saved?.drawer_control);
   const step = (d: number) => setCount(String(Math.min(MAX, Math.max(1, (Number(count) || 0) + d))));
 
   async function save() {
     setSaving(true);
     setError("");
     try {
-      setSaved(await api<SettingsData>("/settings", { method: "PUT", body: { table_count: n, service_percent: sp, idle_minutes: im, service_auto: auto, advance_receipt: advanceReceipt, transfer_ticket: transferTicket, skip_delivery: skipDelivery, require_cash: requireCash } }));
+      setSaved(await api<SettingsData>("/settings", { method: "PUT", body: { table_count: n, service_percent: sp, idle_minutes: im, service_auto: auto, advance_receipt: advanceReceipt, transfer_ticket: transferTicket, skip_delivery: skipDelivery, require_cash: requireCash, drawer_control: drawerControl } }));
       toast("Configurações salvas");
     } catch (e) {
       setError((e as Error).message);
@@ -151,6 +153,12 @@ export function Settings() {
         <SectionTitle>Caixa e comprovantes</SectionTitle>
         <div className="space-y-4">
           <Toggle checked={requireCash} onChange={setRequireCash} title="Exigir caixa aberto" hint="Mesas e pedidos só com o caixa aberto. Receber a conta sempre exige." />
+          <Toggle
+            checked={drawerControl}
+            onChange={setDrawerControl}
+            title="Controlar a gaveta"
+            hint="Troco de cartão ou Pix e sangria só até o que tem na gaveta. Desligue se o caixa abre com R$ 0 e a gaveta não é conferida."
+          />
           <Toggle checked={advanceReceipt} onChange={setAdvanceReceipt} title="Comprovante de adiantamento" hint="Imprime um papel para quem pagou só uma parte da conta." />
           <Toggle checked={transferTicket} onChange={setTransferTicket} title="Imprimir aviso de transferência" hint="Item que muda de mesa sai no papel das impressoras dele, se ainda não foi entregue." />
         </div>

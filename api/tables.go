@@ -27,13 +27,19 @@ type Settings struct {
 	RequireCash    bool `json:"require_cash"`    // mesa e pedido só com o caixa aberto
 	TransferTicket bool `json:"transfer_ticket"` // imprime aviso de transferência nas impressoras dos itens
 	SkipDelivery   bool `json:"skip_delivery"`   // garçom não marca entrega: pronto já conta como entregue
+	DrawerControl  bool `json:"drawer_control"`  // troco de cartão/Pix e sangria só até o que a gaveta tem
 }
 
 func (s *Server) settings() Settings {
 	return Settings{TableCount: s.tableCount(), ServicePercent: s.settingInt("service_percent", 10), IdleMinutes: s.settingInt("idle_minutes", 40),
 		ServiceAuto: s.settingInt("service_auto", 0) == 1, AdvanceReceipt: s.settingInt("advance_receipt", 0) == 1, RequireCash: s.settingInt("require_cash", 1) == 1,
-		TransferTicket: s.settingInt("transfer_ticket", 0) == 1, SkipDelivery: s.settingInt("skip_delivery", 0) == 1}
+		TransferTicket: s.settingInt("transfer_ticket", 0) == 1, SkipDelivery: s.settingInt("skip_delivery", 0) == 1,
+		DrawerControl: s.drawerControl()}
 }
+
+// drawerControl: ligado (padrão), a gaveta nunca fica negativa. Desligado, para quem abre o caixa com
+// R$ 0 e não confere a gaveta: troco e sangria saem sem limite.
+func (s *Server) drawerControl() bool { return s.settingInt("drawer_control", 1) == 1 }
 
 func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.settings())
@@ -59,7 +65,7 @@ func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for key, v := range map[string]int{"table_count": in.TableCount, "service_percent": in.ServicePercent, "idle_minutes": in.IdleMinutes,
-		"service_auto": b2i(in.ServiceAuto), "advance_receipt": b2i(in.AdvanceReceipt), "require_cash": b2i(in.RequireCash), "transfer_ticket": b2i(in.TransferTicket), "skip_delivery": b2i(in.SkipDelivery)} {
+		"service_auto": b2i(in.ServiceAuto), "advance_receipt": b2i(in.AdvanceReceipt), "require_cash": b2i(in.RequireCash), "transfer_ticket": b2i(in.TransferTicket), "skip_delivery": b2i(in.SkipDelivery), "drawer_control": b2i(in.DrawerControl)} {
 		if err := s.setSetting(key, v); err != nil {
 			serverErr(w, err)
 			return

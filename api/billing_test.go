@@ -417,3 +417,24 @@ func TestBrlNegative(t *testing.T) {
 	eq(t, "centavos negativos", brl(-5), "-R$ 0,05")
 	eq(t, "milhar", brl(123456789), "R$ 1.234.567,89")
 }
+
+// Sem controle de gaveta (caixa aberto com R$ 0 e gaveta não conferida): troco de cartão e sangria saem sem limite.
+func TestDrawerControlOff(t *testing.T) {
+	a, o, _ := billSetup(t)
+	var s Settings
+	a.ok("GET", "/api/settings", a.admin, nil, &s)
+	eq(t, "ligado por padrão", s.DrawerControl, true)
+	s.DrawerControl = false
+	a.ok("PUT", "/api/settings", a.admin, s, nil)
+	drawer := a.cashNow().ExpectedCents
+	total := *a.order(o.ID).TotalCents
+	out := a.closeOrder(o.ID, line{"payments": []line{a.pay(a.card, total+drawer+5000)}})
+	eq(t, "troco além da gaveta", out.Change, drawer+5000)
+	eq(t, "gaveta negativa", a.cashNow().ExpectedCents, -5000)
+	a.want(http.StatusCreated, "POST", "/api/cash/moves", a.admin, line{"kind": "sangria", "amount_cents": 1000, "reason": "x"}, nil)
+
+	// Ligando de novo, volta a barrar.
+	s.DrawerControl = true
+	a.ok("PUT", "/api/settings", a.admin, s, nil)
+	a.fails(http.StatusBadRequest, "a gaveta deveria ter só -R$ 60,00", "POST", "/api/cash/moves", a.admin, line{"kind": "sangria", "amount_cents": 1000, "reason": "x"})
+}

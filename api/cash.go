@@ -220,7 +220,7 @@ func (s *Server) addCashMove(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "abra o caixa primeiro")
 		return
 	}
-	if in.Kind == "sangria" {
+	if in.Kind == "sangria" && s.drawerControl() {
 		c, _ := s.cashSummary(id)
 		if in.AmountCents > c.ExpectedCents {
 			writeErr(w, http.StatusBadRequest, "a gaveta deveria ter só "+brl(c.ExpectedCents))
