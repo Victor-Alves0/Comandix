@@ -221,11 +221,12 @@ func printerAddr(address string) string {
 // ---- Cupons ----
 
 type ticketItem struct {
-	Quantity  int
-	Name      string
-	Options   string
-	Notes     string
-	UnitCents int64
+	Quantity    int
+	Name        string
+	Options     string
+	Notes       string
+	UnitCents   int64
+	Description string // descrição do produto, para o cupom personalizado que pede
 }
 
 // itemLabel junta o produto e os complementos: "Suco (Morango, Sem açúcar)".
@@ -472,8 +473,8 @@ func cancelTicket(p Printer, table int, by string, qty int, name, reason string)
 func testTicket(p Printer) []byte {
 	if p.Style == "personalizado" && len(p.Layout) > 0 {
 		return customTicket(p, "TESTE · "+p.Name, 7, 12, "Ana", []ticketItem{
-			{Quantity: 2, Name: "Hambúrguer da Casa", Notes: "sem cebola"},
-			{Quantity: 1, Name: "Suco", Options: "Morango, Leite condensado"},
+			{Quantity: 2, Name: "Hambúrguer da Casa", Notes: "sem cebola", Description: "180g, queijo, salada e fritas"},
+			{Quantity: 1, Name: "Suco", Options: "Morango, Leite condensado", Description: "500ml"},
 		})
 	}
 	t := styled(p, "destaque")
@@ -537,7 +538,8 @@ func orderJobs(q queryer, orderID int64, itemIDs []int64, u User, copy bool) ([]
 		args[i] = id
 	}
 	rows, err := q.Query(`
-		SELECT p.id, p.name, p.address, p.paper, p.style, p.layout, i.quantity - i.canceled_qty, i.product_name, i.options, i.notes, e.name
+		SELECT p.id, p.name, p.address, p.paper, p.style, p.layout, i.quantity - i.canceled_qty, i.product_name, i.options, i.notes, e.name,
+			COALESCE((SELECT description FROM products WHERE id = i.product_id), '')
 		FROM order_items i
 		JOIN employees e ON e.id = i.created_by
 		JOIN product_printers pp ON pp.product_id = i.product_id
@@ -557,7 +559,7 @@ func orderJobs(q queryer, orderID int64, itemIDs []int64, u User, copy bool) ([]
 		var p Printer
 		var it ticketItem
 		var waiter, layout string
-		rows.Scan(&p.ID, &p.Name, &p.Address, &p.Paper, &p.Style, &layout, &it.Quantity, &it.Name, &it.Options, &it.Notes, &waiter)
+		rows.Scan(&p.ID, &p.Name, &p.Address, &p.Paper, &p.Style, &layout, &it.Quantity, &it.Name, &it.Options, &it.Notes, &waiter, &it.Description)
 		g := byPrinter[p.ID]
 		if g == nil {
 			p.readLayout(layout)

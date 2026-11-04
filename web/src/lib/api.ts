@@ -222,7 +222,27 @@ export type Goals = {
 };
 
 export type PrintStyle = "destaque" | "compacto" | "grande" | "personalizado";
-export type TicketBlock = { type: string; size: number; font?: number; bold: boolean; underline?: boolean; align?: number; center?: boolean; invert: boolean; text?: string };
+export type TicketBlock = {
+  type: string;
+  size: number;
+  font?: number;
+  bold: boolean;
+  underline?: boolean;
+  align?: number;
+  center?: boolean;
+  invert: boolean;
+  text?: string;
+  join?: boolean; // na mesma linha do bloco anterior
+  label?: string; // texto antes do dado; sem ele vale o padrão ("MESA", "Sequência #")
+  show?: number; // mesa: 0 "07", 1 "7"; data: 0 data e hora, 1 só hora, 2 só data
+  qty?: number; // itens: 0 "2 NOME", 1 "2x NOME", 2 "NOME x2"
+  lower?: boolean;
+  no_options?: boolean;
+  no_notes?: boolean;
+  desc?: boolean;
+  no_sep?: boolean;
+  notes_label?: string;
+};
 export type Printer = {
   id: number;
   name: string;

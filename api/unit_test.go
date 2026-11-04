@@ -2,8 +2,10 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -189,7 +191,8 @@ func TestCheckLayout(t *testing.T) {
 		"mínimo":           {[]layoutBlock{itens}, ""},
 		"sem itens":        {[]layoutBlock{{Type: "mesa"}}, "precisa ter os itens"},
 		"desconhecido":     {[]layoutBlock{itens, {Type: "foguete"}}, "desconhecido"},
-		"mesa repetida":    {[]layoutBlock{itens, {Type: "mesa"}, {Type: "mesa"}}, "repetido"},
+		"mesa repetida":    {[]layoutBlock{itens, {Type: "mesa"}, {Type: "mesa"}}, ""},
+		"itens repetidos":  {[]layoutBlock{itens, {Type: "linha"}, itens}, ""},
 		"linhas à vontade": {[]layoutBlock{itens, {Type: "linha"}, {Type: "linha"}, {Type: "texto"}, {Type: "texto"}}, ""},
 		"blocos demais":    {append(make([]layoutBlock, maxLayoutBlocks), itens), "demais"},
 	} {
@@ -349,4 +352,143 @@ func TestServerErrForeignKeyIsConflict(t *testing.T) {
 	rec = httptest.NewRecorder()
 	serverErr(rec, errors.New("disco cheio"))
 	eq(t, "outros erros seguem 500", rec.Code, http.StatusInternalServerError)
+}
+
+func ptr(s string) *string { return &s }
+
+func TestLayoutLabelsAndShow(t *testing.T) {
+	t.Parallel()
+	d := ticketData{area: "Cozinha", table: 7, orderID: 12, waiter: "Ana", at: time.Date(2026, 11, 4, 9, 5, 0, 0, time.Local)}
+	for name, c := range map[string]struct {
+		b    layoutBlock
+		want string
+	}{
+		"mesa padrão":          {layoutBlock{Type: "mesa"}, "MESA 07"},
+		"mesa só o número":     {layoutBlock{Type: "mesa", Label: ptr("")}, "07"},
+		"mesa sem zero":        {layoutBlock{Type: "mesa", Label: ptr(""), Show: 1}, "7"},
+		"mesa com outro texto": {layoutBlock{Type: "mesa", Label: ptr("Comanda")}, "Comanda 07"},
+		"mesa com nº":          {layoutBlock{Type: "mesa", Label: ptr("Mesa nº")}, "Mesa nº07"},
+		"sequência padrão":     {layoutBlock{Type: "sequencia"}, "Sequência #12"},
+		"sequência só número":  {layoutBlock{Type: "sequencia", Label: ptr("")}, "12"},
+		"garçom com texto":     {layoutBlock{Type: "garcom", Label: ptr("Garçom:")}, "Garçom: Ana"},
+		"área padrão":          {layoutBlock{Type: "area"}, "COZINHA"},
+		"data e hora (padrão)": {layoutBlock{Type: "data"}, "04/11/2026  09:05"},
+		"só a hora":            {layoutBlock{Type: "data", Show: 1}, "09:05"},
+		"só a data":            {layoutBlock{Type: "data", Show: 2, Label: ptr("Dia")}, "Dia 04/11/2026"},
+	} {
+		eq(t, name, blockText(c.b, d), c.want)
+	}
+}
+
+func TestCheckLayoutJoin(t *testing.T) {
+	t.Parallel()
+	b := []layoutBlock{
+		{Type: "mesa", Join: true},      // primeiro: não tem ao lado de quem ficar
+		{Type: "data", Join: true},      // ao lado da mesa
+		{Type: "garcom", Join: true},    // terceiro na linha
+		{Type: "sequencia", Join: true}, // quarto: passa para a linha de baixo
+		{Type: "linha"},
+		{Type: "texto", Join: true}, // depois de linha: não junta
+		{Type: "itens", Join: true}, // itens nunca dividem a linha
+		{Type: "texto", Label: ptr("  a\x1bb  ")},
+	}
+	if msg := checkLayout(b); msg != "" {
+		t.Fatal(msg)
+	}
+	got := []bool{}
+	for _, x := range b {
+		got = append(got, x.Join)
+	}
+	want := []bool{false, true, true, false, false, false, false, false}
+	for i := range want {
+		eq(t, fmt.Sprintf("join do bloco %d (%s)", i, b[i].Type), got[i], want[i])
+	}
+	eq(t, "texto antes limpo", *b[7].Label, "a b")
+}
+
+// Linha dividida: a mesa à esquerda e a hora encostada na borda direita, na mesma linha.
+func TestCustomTicketSplitLine(t *testing.T) {
+	t.Parallel()
+	p := Printer{Paper: 80, Layout: []layoutBlock{
+		{Type: "mesa", Label: ptr("Mesa")},
+		{Type: "data", Show: 1, Join: true},
+		{Type: "itens"},
+	}}
+	out := string(customTicket(p, "Bar", 7, 1, "Ana", []ticketItem{{Quantity: 1, Name: "Chopp"}}))
+	hour := time.Now().Format("15:04")
+	var row string
+	for _, l := range strings.Split(out, "\n") {
+		if strings.Contains(l, "Mesa 07") {
+			row = l
+		}
+	}
+	if !strings.Contains(row, hour) {
+		t.Fatalf("mesa e hora na mesma linha: %q", row)
+	}
+	visible := regexp.MustCompile(`\x1b[M\-Ea].|\x1d[!B].|\x1b@|\x1bt.`).ReplaceAllString(row, "")
+	eq(t, "ocupa a linha inteira", len([]rune(visible)), 48)
+	if !strings.HasPrefix(visible, "Mesa 07") || !strings.HasSuffix(visible, hour) {
+		t.Fatalf("esquerda e direita: %q", visible)
+	}
+
+	// Três na linha com letra grande: corta o que não cabe, sem passar da borda.
+	p.Layout = []layoutBlock{
+		{Type: "mesa", Size: 2},
+		{Type: "texto", Text: "UM TEXTO BEM COMPRIDO QUE NÃO CABE", Join: true},
+		{Type: "garcom", Size: 2, Join: true},
+		{Type: "itens"},
+	}
+	out = string(customTicket(p, "Bar", 7, 1, "Ana", []ticketItem{{Quantity: 1, Name: "Chopp"}}))
+	for _, l := range strings.Split(out, "\n") {
+		if strings.Contains(l, "MESA") {
+			v := regexp.MustCompile(`\x1b[M\-Ea].|\x1d[!B].|\x1b@|\x1bt.`).ReplaceAllString(l, "")
+			cols := 0
+			for _, part := range []string{"MESA 07", "Ana"} {
+				cols += len([]rune(part)) * 2 // tamanho 2: letra dupla
+				v = strings.Replace(v, part, "", 1)
+			}
+			cols += len([]rune(v))
+			if cols > 48 {
+				t.Fatalf("passou da borda: %d colunas em %q", cols, l)
+			}
+		}
+	}
+}
+
+func TestCustomItemsOptions(t *testing.T) {
+	t.Parallel()
+	items := []ticketItem{{Quantity: 2, Name: "Hambúrguer", Options: "Bacon", Notes: "sem cebola", Description: "180g e fritas"}}
+	run := func(b layoutBlock) string {
+		return string(customTicket(Printer{Paper: 80, Layout: []layoutBlock{b}}, "Bar", 7, 1, "Ana", items))
+	}
+	def := run(layoutBlock{Type: "itens"})
+	for _, want := range []string{"2 HAMBÚRGUER", "> BACON", "OBS: SEM CEBOLA", strings.Repeat("-", 48)} {
+		if !strings.Contains(def, encode(want)) {
+			t.Errorf("padrão sem %q", want)
+		}
+	}
+	if strings.Contains(def, encode("180g")) {
+		t.Error("descrição só quando pedir")
+	}
+	custom := run(layoutBlock{Type: "itens", Qty: 1, Lower: true, NoOptions: true, Desc: true, NoSep: true, NotesLabel: ptr("Atenção:")})
+	for _, want := range []string{"2x Hambúrguer", "180g e fritas", "Atenção: sem cebola"} {
+		if !strings.Contains(custom, encode(want)) {
+			t.Errorf("personalizado sem %q", want)
+		}
+	}
+	for _, not := range []string{"Bacon", "BACON", strings.Repeat("-", 48)} {
+		if strings.Contains(custom, encode(not)) {
+			t.Errorf("personalizado não devia ter %q", not)
+		}
+	}
+	eq(t, "nome antes", strings.Contains(run(layoutBlock{Type: "itens", Qty: 2}), encode("HAMBÚRGUER x2")), true)
+	eq(t, "sem observação", strings.Contains(run(layoutBlock{Type: "itens", NoNotes: true}), encode("CEBOLA")), false)
+}
+
+// encode: o texto como sai na impressora (página de código 850).
+func encode(s string) string {
+	t := newTicket(80)
+	t.buf.Reset()
+	t.text(s)
+	return t.buf.String()
 }
