@@ -1,6 +1,8 @@
 import { ArrowRightLeft, MoreVertical, Plus, Printer as PrinterIcon, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { TicketEditor, TicketPreview, DEFAULT_TICKET } from "../components/TicketEditor";
+import { DesignEditor, DesignPreview } from "../components/DesignEditor";
+import { TicketPreview } from "../components/TicketEditor";
+import { DEFAULT_DESIGN, fromLegacy } from "../lib/design";
 import { DeleteAction, Alert, Button, Empty, Expander, Field, IconButton, Loading, PageHeader, SectionTitle, Sheet, Switch, Tag, TextField, cx, menuFrom, stagger, useMenu, useToast, type MenuItem } from "../components/ui";
 import { api, clock, pad, since, type PrintJob, type PrintResult, type PrintStyle, type Printer } from "../lib/api";
 import { usePolling } from "../lib/usePolling";
@@ -123,7 +125,7 @@ export function Printers() {
               <button
                 onClick={() => {
                   setError("");
-                  setForm({ id: p.id, name: p.name, address: p.address, paper: p.paper, style: p.style, layout: p.layout, print_orders: p.print_orders, print_bills: p.print_bills, active: p.active });
+                  setForm({ id: p.id, name: p.name, address: p.address, paper: p.paper, style: p.style, layout: p.layout, design: p.design, print_orders: p.print_orders, print_bills: p.print_bills, active: p.active });
                 }}
                 className="flex flex-1 items-start gap-4 p-5 text-left transition-colors hover:bg-surface-2/60"
               >
@@ -306,7 +308,8 @@ export function Printers() {
                         role="radio"
                         aria-checked={form.style === st.value}
                         onClick={() => {
-                          setForm({ ...form, style: st.value, layout: st.value === "personalizado" && !form.layout?.length ? DEFAULT_TICKET : form.layout });
+                          // Quem nunca montou um cupom começa do modelo; quem tem o antigo continua com ele até editar.
+                          setForm({ ...form, style: st.value, design: st.value === "personalizado" && !form.design && !form.layout?.length ? DEFAULT_DESIGN : form.design });
                           if (st.value === "personalizado") setEditing(true);
                         }}
                         className={cx("h-12 border px-3 text-left text-sm transition-colors", form.style === st.value ? "border-accent bg-accent/10" : "border-line hover:border-line-strong")}
@@ -321,14 +324,28 @@ export function Printers() {
                     </Button>
                   )}
                 </div>
-                {form.style === "personalizado" ? <TicketPreview blocks={form.layout ?? []} paper={form.paper} /> : <StylePreview style={form.style} paper={form.paper} />}
+                {form.style !== "personalizado" ? (
+                  <StylePreview style={form.style} paper={form.paper} />
+                ) : form.design ? (
+                  <DesignPreview design={form.design} paper={form.paper} />
+                ) : (
+                  <TicketPreview blocks={form.layout ?? []} paper={form.paper} />
+                )}
               </div>
             </Expander>
             <Alert>{error}</Alert>
           </form>
         )}
       </Sheet>
-      {form && editing && <TicketEditor value={form.layout ?? DEFAULT_TICKET} paper={form.paper} onChange={(layout) => setForm({ ...form, layout })} onClose={() => setEditing(false)} />}
+      {form && editing && (
+        <DesignEditor
+          value={form.design ?? (form.layout?.length ? fromLegacy(form.layout) : DEFAULT_DESIGN)}
+          paper={form.paper}
+          // Salvo do editor novo, o cupom passa a ser desenhado (o antigo deixa de valer).
+          onChange={(design) => setForm((f) => f && { ...f, design, layout: undefined })}
+          onClose={() => setEditing(false)}
+        />
+      )}
     </>
   );
 }

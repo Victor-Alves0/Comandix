@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { normalize } from "../lib/api";
 import { Kbd, cx, fieldBox } from "./ui";
 
-export type Option<T extends string | number> = { value: T; label: string; detail?: string; kbd?: string };
+export type Option<T extends string | number> = { value: T; label: string; detail?: string; kbd?: string; style?: CSSProperties }; // style: ex. o nome da fonte escrito nela
 
 /**
  * Seletor com busca (padrão combobox da WAI-ARIA), no lugar do <select> nativo:
@@ -129,6 +129,7 @@ export function Combobox<T extends string | number>({
           aria-activedescendant={open && total ? `${listId}-${active}` : undefined}
           autoComplete="off"
           value={open ? query : (current?.label ?? "")}
+          style={open ? undefined : current?.style}
           placeholder={open || !current ? placeholder : ""}
           onFocus={openList}
           onClick={() => !open && openList()}
@@ -176,7 +177,9 @@ export function Combobox<T extends string | number>({
                 className={cx("flex cursor-pointer items-center gap-3 border-l-2 px-4 py-3", i === active ? "border-accent bg-surface-3" : "border-transparent")}
               >
                 <span className="min-w-0 flex-1">
-                  <span className={cx("block text-sm", chosen ? "text-accent" : "text-fg")}>{o.label}</span>
+                  <span className={cx("block text-sm", chosen ? "text-accent" : "text-fg")} style={o.style}>
+                    {o.label}
+                  </span>
                   {o.detail && <span className="mt-0.5 block truncate text-xs text-fg-faint">{o.detail}</span>}
                 </span>
                 {o.kbd && <Kbd>{o.kbd}</Kbd>}

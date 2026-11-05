@@ -40,6 +40,10 @@ type layoutBlock struct {
 	Desc       bool    `json:"desc,omitempty"`        // mostra a descrição do produto
 	NoSep      bool    `json:"no_sep,omitempty"`      // sem linha entre os itens
 	NotesLabel *string `json:"notes_label,omitempty"` // texto antes da observação (padrão "OBS:")
+
+	// Só no cupom desenhado (design.go): fonte do catálogo e altura da letra em pontos (8 = 1 mm).
+	Family string `json:"family,omitempty"`
+	Px     int    `json:"px,omitempty"`
 }
 
 // Blocos com dado ou texto: podem dividir a linha. Os outros ocupam a linha inteira.
@@ -67,18 +71,7 @@ func checkLayout(blocks []layoutBlock) string {
 			return "bloco desconhecido no cupom"
 		}
 		items = items || b.Type == "itens"
-		b.Size = min(3, max(0, b.Size))
-		b.Font = min(1, max(0, b.Font))
-		if b.Center && b.Align == 0 {
-			b.Align = 1
-		}
-		b.Center = false
-		b.Align = min(2, max(0, b.Align))
-		b.Text = cleanText(b.Text, maxName)
-		b.Show = min(2, max(0, b.Show))
-		b.Qty = min(2, max(0, b.Qty))
-		b.Label = cleanLabel(b.Label)
-		b.NotesLabel = cleanLabel(b.NotesLabel)
+		b.clean()
 		// Só divide a linha bloco de texto ao lado de outro de texto, e até três por linha.
 		inline := contains(layoutInline, b.Type)
 		if b.Join && (!inline || inLine == 0 || inLine >= maxPerLine) {
@@ -97,6 +90,22 @@ func checkLayout(blocks []layoutBlock) string {
 		return "o cupom precisa ter os itens"
 	}
 	return ""
+}
+
+// clean põe cada opção do bloco dentro do que existe (o que vem da tela não é confiável).
+func (b *layoutBlock) clean() {
+	b.Size = min(3, max(0, b.Size))
+	b.Font = min(1, max(0, b.Font))
+	if b.Center && b.Align == 0 {
+		b.Align = 1
+	}
+	b.Center = false
+	b.Align = min(2, max(0, b.Align))
+	b.Text = cleanText(b.Text, maxName)
+	b.Show = min(2, max(0, b.Show))
+	b.Qty = min(2, max(0, b.Qty))
+	b.Label = cleanLabel(b.Label)
+	b.NotesLabel = cleanLabel(b.NotesLabel)
 }
 
 // cleanLabel tira caracteres de controle e espaços das pontas e limita o tamanho; nil continua nil (padrão).
@@ -123,18 +132,35 @@ func withLabel(b layoutBlock, value string) string {
 	return label + " " + value
 }
 
+// readLayout lê o que está gravado: uma lista de blocos é o cupom antigo (texto da impressora);
+// um objeto é o cupom desenhado, com linhas e colunas.
 func (p *Printer) readLayout(text string) {
-	if text != "" {
+	text = strings.TrimSpace(text)
+	switch {
+	case strings.HasPrefix(text, "{"):
+		var d ticketDesign
+		if json.Unmarshal([]byte(text), &d) == nil {
+			p.Design = &d
+		}
+	case text != "":
 		json.Unmarshal([]byte(text), &p.Layout)
 	}
 }
 
 func (p *Printer) layoutText() string {
-	if len(p.Layout) == 0 {
-		return ""
+	var out []byte
+	switch {
+	case p.Design != nil:
+		out, _ = json.Marshal(p.Design)
+	case len(p.Layout) > 0:
+		out, _ = json.Marshal(p.Layout)
 	}
-	out, _ := json.Marshal(p.Layout)
 	return string(out)
+}
+
+// custom: o estilo personalizado tem cupom montado (antigo ou desenhado).
+func (p Printer) custom() bool {
+	return p.Style == "personalizado" && (p.Design != nil || len(p.Layout) > 0)
 }
 
 // ticketData é o que o cupom de pedido mostra nos blocos de dado.
@@ -177,6 +203,10 @@ func blockText(b layoutBlock, d ticketData) string {
 func customTicket(p Printer, area string, table int, orderID int64, waiter string, items []ticketItem) []byte {
 	t := newTicket(p.Paper)
 	d := ticketData{area: area, table: table, orderID: orderID, waiter: waiter, at: time.Now()}
+	if p.Design != nil {
+		t.image(renderDesign(*p.Design, p.Paper, d, items))
+		return t.cut()
+	}
 	blocks := p.Layout
 	for i := 0; i < len(blocks); i++ {
 		b := blocks[i]

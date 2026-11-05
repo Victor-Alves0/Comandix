@@ -242,14 +242,22 @@ export type TicketBlock = {
   desc?: boolean;
   no_sep?: boolean;
   notes_label?: string;
+  family?: string; // cupom desenhado: fonte do catálogo (GET /fonts)
+  px?: number; // cupom desenhado: altura da letra em pontos da impressora (8 = 1 mm)
 };
+/** Cupom desenhado (como no Elementor): linhas divididas em colunas, blocos dentro das colunas. */
+export type DesignCol = { width: number; valign: number; blocks: TicketBlock[] }; // width em %; valign 0 cima, 1 meio, 2 baixo
+export type DesignRow = { cols: DesignCol[]; gap: number }; // gap: pontos entre as colunas
+export type TicketDesign = { v: 2; rows: DesignRow[] };
+export type FontFamily = { id: string; name: string; kind: string; has_bold: boolean; note?: string };
 export type Printer = {
   id: number;
   name: string;
   address: string;
   paper: 58 | 80;
   style: PrintStyle; // aparência dos cupons
-  layout?: TicketBlock[]; // cupom de pedido no estilo personalizado
+  layout?: TicketBlock[]; // cupom personalizado antigo, em texto da impressora
+  design?: TicketDesign; // cupom personalizado desenhado: substitui o layout quando salvo
   print_orders: boolean;
   print_bills: boolean;
   active: boolean;

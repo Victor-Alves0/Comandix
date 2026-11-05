@@ -34,7 +34,9 @@ func fill(path string) string {
 	return regexp.MustCompile(`\{[^}]+\}`).ReplaceAllString(path, "1")
 }
 
-var public = map[string]bool{"GET /api/health": true, "POST /api/auth/login": true}
+// GET /api/fonts/{file}: o navegador pede a fonte (@font-face) sem o token; só entrega as fontes
+// livres embutidas (TestDesignedPrinterAPI confere que nada além delas sai por ali).
+var public = map[string]bool{"GET /api/health": true, "POST /api/auth/login": true, "GET /api/fonts/{file}": true}
 
 func TestEveryRouteRequiresLogin(t *testing.T) {
 	a := newApp(t)

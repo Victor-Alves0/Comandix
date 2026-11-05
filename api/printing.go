@@ -243,7 +243,7 @@ func now() string { return time.Now().Format("02/01/2006 15:04") }
 // data e hora para ler de longe, itens em caixa-alta e a OBS em negrito logo abaixo.
 // Sem linha de total: o bar preferiu o cupom terminando no último item.
 func orderTicket(p Printer, area string, table int, orderID int64, waiter string, items []ticketItem) []byte {
-	if p.Style == "personalizado" && len(p.Layout) > 0 {
+	if p.custom() {
 		return customTicket(p, area, table, orderID, waiter, items)
 	}
 	t := styled(p, "destaque")
@@ -471,7 +471,7 @@ func cancelTicket(p Printer, table int, by string, qty int, name, reason string)
 
 // testTicket imprime um pedido de exemplo no estilo da impressora, para ver como vai sair.
 func testTicket(p Printer) []byte {
-	if p.Style == "personalizado" && len(p.Layout) > 0 {
+	if p.custom() {
 		return customTicket(p, "TESTE · "+p.Name, 7, 12, "Ana", []ticketItem{
 			{Quantity: 2, Name: "Hambúrguer da Casa", Notes: "sem cebola", Description: "180g, queijo, salada e fritas"},
 			{Quantity: 1, Name: "Suco", Options: "Morango, Leite condensado", Description: "500ml"},
@@ -704,7 +704,8 @@ type Printer struct {
 	Address     string        `json:"address"`
 	Paper       int           `json:"paper"`
 	Style       string        `json:"style"`            // aparência dos cupons (printStyles)
-	Layout      []layoutBlock `json:"layout,omitempty"` // cupom de pedido no estilo personalizado
+	Layout      []layoutBlock `json:"layout,omitempty"` // cupom de pedido no estilo personalizado (antigo, em texto)
+	Design      *ticketDesign `json:"design,omitempty"` // cupom de pedido desenhado: linhas, colunas e fontes
 	PrintOrders bool          `json:"print_orders"`
 	PrintBills  bool          `json:"print_bills"`
 	Active      bool          `json:"active"`
@@ -783,7 +784,12 @@ func (p *Printer) validate() string {
 		p.Paper = 80
 	}
 	if p.Style == "personalizado" {
-		if msg := checkLayout(p.Layout); msg != "" {
+		if p.Design != nil {
+			p.Layout = nil // o desenhado substitui o antigo
+			if msg := checkDesign(p.Design); msg != "" {
+				return msg
+			}
+		} else if msg := checkLayout(p.Layout); msg != "" {
 			return msg
 		}
 	}
