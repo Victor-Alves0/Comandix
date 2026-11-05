@@ -1472,28 +1472,29 @@ function toggleNote(notes: string, chip: string) {
 
 let nextKey = 1;
 
-/** Rascunho do aparelho: o que já foi salvo (vai para a conferência) e a leva sendo montada. */
-type Draft = { lines: Line[]; batch: Line[]; sendKey?: string }; // sendKey: envio sem resposta confirmada
+/** Rascunho do aparelho: o pedido que está sendo tirado (é o que aparece em Conferir). */
+type Draft = { lines: Line[]; sendKey?: string }; // sendKey: envio sem resposta confirmada
 function loadDraft(key: string): Draft {
   try {
     const raw = JSON.parse(localStorage.getItem(key) ?? "null");
-    const d: Draft = Array.isArray(raw) ? { lines: raw, batch: [] } : { lines: raw?.lines ?? [], batch: raw?.batch ?? [], sendKey: raw?.sendKey };
-    nextKey = Math.max(nextKey, ...[...d.lines, ...d.batch].map((l) => l.key + 1));
+    // Rascunho de antes desta versão: a "leva" não salva também entra no pedido, nada se perde.
+    const d: Draft = Array.isArray(raw) ? { lines: raw } : { lines: merge(raw?.lines ?? [], raw?.batch ?? []), sendKey: raw?.sendKey };
+    nextKey = Math.max(nextKey, ...d.lines.map((l) => l.key + 1));
     return d;
   } catch {
-    return { lines: [], batch: [] };
+    return { lines: [] };
   }
 }
 
-/** Junta a leva no que já foi salvo: mesmo produto, complementos e observação viram uma linha só. */
 /** Pedido a caminho de outra mesa: a tela seguinte o assume e soma com o rascunho que já houver lá. */
 let moving: { draft: Draft; review: boolean } | null = null;
 
 function joinDrafts(a: Draft, b: Draft): Draft {
   const fresh = (ls: Line[]) => ls.map((l) => ({ ...l, key: nextKey++ }));
-  return { lines: merge(a.lines, fresh(b.lines)), batch: merge(a.batch, fresh(b.batch)), sendKey: a.sendKey ?? b.sendKey };
+  return { lines: merge(a.lines, fresh(b.lines)), sendKey: a.sendKey ?? b.sendKey };
 }
 
+/** Junta as linhas iguais: mesmo produto, complementos e observação viram uma linha só. */
 function merge(lines: Line[], batch: Line[]) {
   const out = [...lines];
   for (const b of batch) {
@@ -1532,12 +1533,13 @@ function AddItems({
     return moving ? joinDrafts(d, moving.draft) : d;
   });
   const [changing, setChanging] = useState(false);
-  const { lines, batch } = draft;
+  const { lines } = draft;
   useEffect(() => {
-    if (lines.length || batch.length) localStorage.setItem(draftKey, JSON.stringify(draft));
+    if (lines.length) localStorage.setItem(draftKey, JSON.stringify(draft));
     else localStorage.removeItem(draftKey);
-  }, [draft, lines.length, batch.length, draftKey]);
-  // Abas: Lançar (salva cada leva com a sua observação) e Conferir (edita o que foi salvo e manda para a mesa).
+  }, [draft, lines.length, draftKey]);
+  // Abas: Lançar (cada item tocado já entra no pedido; a tela continua aqui para o próximo) e Conferir
+  // (lê com a mesa, ajusta e manda).
   const [step, setStep] = useState<"montar" | "conferir">(() => (moving?.review ? "conferir" : "montar"));
   useEffect(() => {
     moving = null;
@@ -1548,12 +1550,12 @@ function AddItems({
   const [hi, setHi] = useState(0); // produto destacado pelas setas
   const [reviewHi, setReviewHi] = useState(0); // linha destacada na conferência
   const search = useRef<HTMLInputElement>(null);
-  // Produto com complementos: abre a escolha antes de entrar na leva (key: trocando as opções de uma linha).
-  // send: veio do Enter, então já segue para a conferência ao confirmar.
-  const [picking, setPicking] = useState<{ productId: number; ids: number[]; key?: number; send?: boolean } | null>(null);
+  // Produto com complementos: abre a escolha (e a observação) antes de entrar no pedido.
+  // key: trocando as opções de uma linha. send: veio do Enter, então segue para a quantidade ao confirmar.
+  const [picking, setPicking] = useState<{ productId: number; ids: number[]; notes: string; key?: number; send?: boolean } | null>(null);
   const [inList, setInList] = useState(false); // Enter saiu da busca: as setas e o Enter agem na lista
-  // Item selecionado pelo Enter: passa pela quantidade e pela observação até ir para a conferência.
-  const [flow, setFlow] = useState<{ productId: number; options?: number[]; stage: "qtd" | "obs" } | null>(null);
+  // Item selecionado pelo Enter: passa pela quantidade e pela observação da linha nova (key) dele.
+  const [flow, setFlow] = useState<{ key: number; productId: number; stage: "qtd" | "obs" } | null>(null);
   const [flowQty, setFlowQty] = useState("1");
   const [notesOpen, setNotesOpen] = useState<number[]>([]); // produtos com a observação aberta
   const toggleNotes = (id: number) => setNotesOpen((o) => (o.includes(id) ? o.filter((x) => x !== id) : [...o, id]));
@@ -1566,63 +1568,60 @@ function AddItems({
   const categories = useMemo(() => ["Todos", ...new Set((products ?? []).map((p) => p.category))], [products]);
   const visible = (products ?? []).filter((p) => (category === "Todos" || p.category === category) && normalize(p.name).includes(normalize(query.trim())));
   const count = sumQty(lines);
-  const batchCount = sumQty(batch);
   const total = (ls: Line[]) =>
     ls.reduce((s, l) => {
       const p = byId.get(l.productId);
       return s + (p ? l.qty * unitPrice(p, l.options) : 0);
     }, 0);
 
-  const setBatch = (fn: (b: Line[]) => Line[]) => setDraft((d) => ({ ...d, batch: fn(d.batch).filter((l) => l.qty > 0) }));
   const setLines = (fn: (ls: Line[]) => Line[]) => setDraft((d) => ({ ...d, lines: fn(d.lines).filter((l) => l.qty > 0) }));
 
-  /** + no produto: com complementos, escolhe antes; sem, soma na leva. */
-  const choose = (productId: number) => {
-    if (byId.get(productId)?.groups.length) return setPicking({ productId, ids: [] });
-    setBatch((b) => {
-      const i = b.findIndex((l) => l.productId === productId);
-      if (i < 0) return [...b, { key: nextKey++, productId, qty: 1, notes: "" }];
-      return b.map((l, j) => (j === i ? { ...l, qty: l.qty + 1 } : l));
+  /** Soma uma unidade no pedido: na linha igual (mesmos complementos e observação) ou numa linha nova. */
+  const addUnit = (productId: number, options: number[] | undefined, notes: string) =>
+    setLines((ls) => {
+      const i = ls.findIndex((l) => l.productId === productId && sameOptions(l.options, options) && l.notes.trim() === notes.trim());
+      if (i < 0) return [...ls, { key: nextKey++, productId, qty: 1, notes: notes.trim(), ...(options ? { options } : {}) }];
+      return ls.map((l, j) => (j === i ? { ...l, qty: l.qty + 1 } : l));
     });
+  /** + no produto: com complementos, escolhe antes; sem, já entra no pedido. A unidade nova vai sem
+   *  observação: o item que já tem "sem gelo" não passa a observação para o próximo. */
+  const choose = (productId: number) => {
+    if (byId.get(productId)?.groups.length) return setPicking({ productId, ids: [], notes: "" });
+    addUnit(productId, undefined, "");
   };
-  /** − no produto: tira uma unidade da última linha dele na leva. */
+  /** − no produto: tira uma unidade da última linha dele. */
   const less = (productId: number) =>
-    setBatch((b) => {
-      const i = b.findLastIndex((l) => l.productId === productId);
-      return b.map((l, j) => (j === i ? { ...l, qty: l.qty - 1 } : l));
+    setLines((ls) => {
+      const i = ls.findLastIndex((l) => l.productId === productId);
+      return ls.map((l, j) => (j === i ? { ...l, qty: l.qty - 1 } : l));
     });
   function confirmPick() {
     if (!picking) return;
     const { productId, ids, key, send: sendNow } = picking;
+    const notes = picking.notes.trim();
     if (key !== undefined) {
-      const swap = (ls: Line[]) => ls.map((l) => (l.key === key ? { ...l, options: ids } : l));
-      setDraft((d) => ({ ...d, lines: swap(d.lines), batch: swap(d.batch) }));
-    } else {
-      setBatch((b) => {
-        const i = b.findIndex((l) => l.productId === productId && sameOptions(l.options, ids));
-        if (i < 0) return [...b, { key: nextKey++, productId, qty: 1, notes: "", options: ids }];
-        return b.map((l, j) => (j === i ? { ...l, qty: l.qty + 1 } : l));
-      });
-      if (sendNow) {
-        const same = batch.find((l) => l.productId === productId && sameOptions(l.options, ids));
-        setFlowQty(String(same ? same.qty + 1 : 1));
-        setFlow({ productId, options: ids, stage: "qtd" });
-      }
-    }
+      setLines((ls) => ls.map((l) => (l.key === key ? { ...l, options: ids, notes } : l)));
+    } else if (sendNow) {
+      // Pelo Enter: linha própria, para a quantidade digitada valer só para ela.
+      const k = nextKey++;
+      setLines((ls) => [...ls, { key: k, productId, qty: 1, notes, options: ids }]);
+      setFlowQty("1");
+      setFlow({ key: k, productId, stage: "qtd" });
+    } else addUnit(productId, ids, notes);
     setPicking(null);
   }
   const picked = picking ? byId.get(picking.productId) : undefined;
-  /** Salvar: a leva entra na lista e a tela fica livre para o mesmo item com outra observação. */
-  const save = () => setDraft((d) => ({ ...d, lines: merge(d.lines, d.batch), batch: [] }));
-  const editBatch = (key: number, patch: Partial<Line>) => setBatch((b) => b.map((l) => (l.key === key ? { ...l, ...patch } : l)));
-  const editLine = (key: number, patch: Partial<Line>) => {
-    const next = lines.map((l) => (l.key === key ? { ...l, ...patch } : l)).filter((l) => l.qty > 0);
-    setLines(() => next);
-  };
-  /** Ir para Conferir leva junto o que está aberto: nada fica para trás sem querer. */
+  /** Junta as linhas que ficaram iguais (ex.: duas unidades sem observação tiradas em momentos diferentes). */
+  const tidy = () => setLines((ls) => merge([], ls));
+  const editLine = (key: number, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const openTab = (tab: "montar" | "conferir") => {
-    if (tab === "conferir") save();
+    if (tab === "conferir") tidy();
     setStep(tab);
+  };
+  /** Fim do passo a passo do Enter: a linha dele se junta a uma igual, se houver. */
+  const endFlow = () => {
+    if (flow) tidy();
+    setFlow(null);
   };
 
   function moveTo(table: number) {
@@ -1643,7 +1642,7 @@ function AddItems({
     try {
       const res = await api<{ order: Order; prints: PrintResult[] | null }>(orderId ? `/orders/${orderId}/items` : `/tables/${tableNumber}/items`, {
         method: "POST",
-        body: { key, items: lines.map((l) => ({ product_id: l.productId, quantity: l.qty, notes: l.notes, option_ids: l.options ?? [] })) },
+        body: { key, items: merge([], lines).map((l) => ({ product_id: l.productId, quantity: l.qty, notes: l.notes, option_ids: l.options ?? [] })) },
       });
       localStorage.removeItem(draftKey);
       onSent(res.order, count, res.prints);
@@ -1666,21 +1665,21 @@ function AddItems({
     search.current?.focus();
   };
   /** Linha que o Enter está conduzindo. */
-  const flowLine = flow ? batch.findLast((l) => l.productId === flow.productId && sameOptions(l.options, flow.options)) : undefined;
+  const flowLine = flow ? lines.find((l) => l.key === flow.key) : undefined;
   const typeQty = (text: string) => {
     const v = text.replace(/\D/g, "").slice(0, 3);
     setFlowQty(v);
-    if (flowLine && Number(v) > 0) editBatch(flowLine.key, { qty: Number(v) });
+    if (flowLine && Number(v) > 0) editLine(flowLine.key, { qty: Number(v) });
   };
-  /** Enter num item: selecionado, ele abre a quantidade (com complementos, escolhe antes). */
+  /** Enter num item: entra no pedido numa linha nova e abre a quantidade (com complementos, escolhe antes). */
   const select = (p: Product | undefined) => {
     if (!p) return;
     setInList(false);
-    const line = batch.findLast((l) => l.productId === p.id);
-    if (!line && p.groups.length) return setPicking({ productId: p.id, ids: [], send: true });
-    if (!line) choose(p.id);
-    setFlowQty(String(line?.qty ?? 1));
-    setFlow({ productId: p.id, options: line?.options, stage: "qtd" });
+    if (p.groups.length) return setPicking({ productId: p.id, ids: [], notes: "", send: true });
+    const k = nextKey++;
+    setLines((ls) => [...ls, { key: k, productId: p.id, qty: 1, notes: "" }]);
+    setFlowQty("1");
+    setFlow({ key: k, productId: p.id, stage: "qtd" });
   };
 
   // Teclado do PDV. Tab troca de aba. Ctrl+Enter vai para Conferir e, lá, lança. Enter na busca: com um resultado, seleciona;
@@ -1694,20 +1693,20 @@ function AddItems({
       setInList(true);
       search.current?.blur();
     };
-    // Usou o mouse ou o dedo fora do item selecionado: o Enter volta a salvar a leva.
+    // Usou o mouse ou o dedo fora do item selecionado: sai do passo a passo do Enter.
     const onPointer = (e: PointerEvent) => {
       setInList(false);
-      if (!(e.target as Element).closest?.("[data-fluxo]")) setFlow(null);
+      if (flow && !(e.target as Element).closest?.("[data-fluxo]")) endFlow();
     };
     const onKey = (e: KeyboardEvent) => {
       if (changing) return; // a janela de trocar mesa cuida do próprio teclado
       const el = e.target as HTMLElement;
       if (el.tagName === "SELECT" || e.altKey) return;
       if (flow && e.key === "Escape" && !picking) {
-        // Sai do passo a passo; o item continua na leva.
+        // Sai do passo a passo; o item continua no pedido.
         e.preventDefault();
         e.stopPropagation();
-        setFlow(null);
+        endFlow();
         search.current?.focus();
         return;
       }
@@ -1724,7 +1723,7 @@ function AddItems({
       if (e.key === "Tab" && !picking) {
         e.preventDefault();
         e.stopPropagation();
-        setFlow(null);
+        endFlow();
         openTab(step === "conferir" ? "montar" : "conferir");
         return;
       }
@@ -1736,24 +1735,22 @@ function AddItems({
         const note = el.tagName === "INPUT" && el !== search.current;
         if (step === "conferir") return void (!note && count > 0 && !sending && send());
         if (e.ctrlKey || e.metaKey) {
-          setFlow(null);
-          return void (count + batchCount > 0 && openTab("conferir"));
+          endFlow();
+          return void (count > 0 && openTab("conferir"));
         }
         if (flow) {
           if (flow.stage === "qtd") {
             setNotesOpen((o) => (o.includes(flow.productId) ? o : [...o, flow.productId]));
             setFlow({ ...flow, stage: "obs" });
           } else {
-            setFlow(null);
-            save();
+            endFlow();
             nextSearch();
           }
           return;
         }
-        if (el.tagName === "INPUT" && el !== search.current) return void (batchCount && (save(), nextSearch()));
+        if (el.tagName === "INPUT" && el !== search.current) return nextSearch(); // terminou a observação
         if (el === search.current && query.trim()) return toList();
         if (inList) return select(visible[Math.min(hi, visible.length - 1)]);
-        if (batchCount) return (save(), nextSearch());
         return toList();
       }
       if (e.ctrlKey || e.metaKey || e.shiftKey) return;
@@ -1807,7 +1804,7 @@ function AddItems({
       wide
       tall
       full
-      swipe={picking ? undefined : { left: step === "montar" ? () => (setFlow(null), openTab("conferir")) : undefined, right: step === "conferir" ? () => openTab("montar") : undefined }}
+      swipe={picking ? undefined : { left: step === "montar" ? () => (endFlow(), openTab("conferir")) : undefined, right: step === "conferir" ? () => openTab("montar") : undefined }}
       onClose={() => (changing ? setChanging(false) : picking ? setPicking(null) : onClose())}
       kicker={`Mesa ${pad(tableNumber)}`}
       title={picked ? picked.name : "Pedido"}
@@ -1852,29 +1849,17 @@ function AddItems({
         ) : (
           <div className="space-y-3">
             <Alert>{error}</Alert>
-            {batchCount > 0 ? (
-              <Button size="lg" className="w-full justify-between" onClick={save}>
-                <span>
-                  Salvar · {batchCount} {batchCount === 1 ? "item" : "itens"}
-                </span>
-                <span className="flex items-center gap-3">
-                  {showMoney && <span className="tabular-nums">{money(total(batch))}</span>}
-                  {!query.trim() && <Kbd>↵</Kbd>}
-                </span>
-              </Button>
-            ) : (
-              <Button size="lg" className="w-full justify-between" disabled={!count} onClick={() => openTab("conferir")}>
-                <span>{count ? `Conferir · ${count} ${count === 1 ? "item" : "itens"}` : "Toque nos produtos"}</span>
-                <span className="flex items-center gap-3">
-                  {count > 0 && showMoney && <span className="tabular-nums">{money(total(lines))}</span>}
-                  {count > 0 && <Kbd>Ctrl ↵</Kbd>}
-                </span>
-              </Button>
-            )}
+            <Button size="lg" className="w-full justify-between" disabled={!count} onClick={() => (endFlow(), openTab("conferir"))}>
+              <span>{count ? `Conferir · ${count} ${count === 1 ? "item" : "itens"}` : "Toque nos produtos"}</span>
+              <span className="flex items-center gap-3">
+                {count > 0 && showMoney && <span className="tabular-nums">{money(total(lines))}</span>}
+                {count > 0 && <Kbd>Ctrl ↵</Kbd>}
+              </span>
+            </Button>
             <p className="hidden text-center text-[0.7rem] text-fg-faint md:block">
               {flow ? (
                 <>
-                  {flow.stage === "qtd" ? "Digite a quantidade" : "Escreva a observação, se quiser"} · <Kbd>↵</Kbd> {flow.stage === "qtd" ? "observação" : "envia para a conferência"} · <Kbd>Esc</Kbd> sai
+                  {flow.stage === "qtd" ? "Digite a quantidade" : "Escreva a observação, se quiser"} · <Kbd>↵</Kbd> {flow.stage === "qtd" ? "observação" : "próximo item"} · <Kbd>Esc</Kbd> sai
                 </>
               ) : (
                 <>
@@ -1893,16 +1878,25 @@ function AddItems({
             value={step}
             onChange={openTab}
             options={[
-              { value: "montar", label: "Lançar", count: batchCount || undefined },
-              { value: "conferir", label: "Conferir", count: count + batchCount || undefined },
+              { value: "montar", label: "Lançar" },
+              { value: "conferir", label: "Conferir", count: count || undefined },
             ]}
           />
         </div>
       )}
       {picking && picked ? (
-        <OptionPicker product={picked} value={picking.ids} onChange={(ids) => setPicking({ ...picking, ids })} />
+        <>
+          <OptionPicker product={picked} value={picking.ids} onChange={(ids) => setPicking({ ...picking, ids })} />
+          {/* A observação já aqui, embaixo das opções: o item entra no pedido pronto. */}
+          <section className="mt-8">
+            <h3 className="label mb-3 text-accent">Observação</h3>
+            <div className="border-l-2 border-orange bg-surface-2/70 p-3">
+              <NoteInput notes={picking.notes} product={picked} onChange={(notes) => setPicking({ ...picking, notes })} />
+            </div>
+          </section>
+        </>
       ) : step === "conferir" ? (
-        <Review lines={lines} byId={byId} showMoney={showMoney} count={count} hi={Math.min(reviewHi, lines.length - 1)} onEdit={editLine} onOptions={(l) => setPicking({ productId: l.productId, ids: l.options ?? [], key: l.key })} />
+        <Review lines={lines} byId={byId} showMoney={showMoney} count={count} hi={Math.min(reviewHi, lines.length - 1)} onEdit={editLine} onOptions={(l) => setPicking({ productId: l.productId, ids: l.options ?? [], notes: l.notes, key: l.key })} />
       ) : (
       <>
       <div className="flex h-12 items-center gap-3 border border-line bg-surface-2 px-3.5 transition-colors focus-within:border-accent">
@@ -1950,9 +1944,8 @@ function AddItems({
       ) : (
         <ul className="mt-3">
           {visible.map((p, idx) => {
-            const mine = batch.filter((l) => l.productId === p.id);
+            const mine = lines.filter((l) => l.productId === p.id);
             const qty = sumQty(mine);
-            const saved = sumQty(lines.filter((l) => l.productId === p.id));
             return (
               <li
                 key={p.id}
@@ -1965,12 +1958,11 @@ function AddItems({
                 )}
               >
                 <div className="flex items-center gap-2">
-                  {/* Só o + adiciona; com itens na leva, tocar no item abre e fecha a observação. */}
+                  {/* Só o + adiciona; com o item no pedido, tocar nele abre e fecha a observação. */}
                   <button className="min-w-0 flex-1 text-left" onClick={() => qty > 0 && toggleNotes(p.id)} aria-expanded={qty ? notesOpen.includes(p.id) : undefined}>
                     <p className="text-[0.95rem]">{p.name}</p>
                     <p className="mt-0.5 text-sm text-fg-faint tabular-nums">
                       {priceLabel(p)}
-                      {saved > 0 && <span className="text-accent/80"> · {saved} salvo{saved > 1 && "s"}</span>}
                     </p>
                   </button>
                   {qty > 0 && (
@@ -2006,7 +1998,7 @@ function AddItems({
                   </button>
                 </div>
 
-                {/* A leva deste produto: só a observação (e os complementos); quantidade fica no topo.
+                {/* Este produto no pedido: só a observação (e os complementos); quantidade fica no topo.
                     Recolhida, mostra só o resumo; tocar no item abre para editar. */}
                 {qty > 0 && !notesOpen.includes(p.id) && mine.some((l) => l.notes || l.options?.length) && (
                   <button onClick={() => toggleNotes(p.id)} className="mt-2 flex w-full items-center gap-2 text-left text-sm">
@@ -2025,9 +2017,9 @@ function AddItems({
                   </button>
                 )}
                 {notesOpen.includes(p.id) && mine.map((l) => (
-                  <div key={l.key} data-fluxo-linha={l === flowLine && flow?.stage === "obs" ? "" : undefined} className="mt-3 border-l-2 border-orange bg-surface-2/70 p-3" style={{ animation: "entra .35s var(--ease-out-soft) both" }}>
+                  <div key={l.key} data-fluxo-linha={l.key === flow?.key && flow?.stage === "obs" ? "" : undefined} className="mt-3 border-l-2 border-orange bg-surface-2/70 p-3" style={{ animation: "entra .35s var(--ease-out-soft) both" }}>
                     {p.groups.length > 0 && (
-                      <button onClick={() => setPicking({ productId: p.id, ids: l.options ?? [], key: l.key })} className="mb-2 flex w-full items-baseline gap-2 text-left text-sm">
+                      <button onClick={() => setPicking({ productId: p.id, ids: l.options ?? [], notes: l.notes, key: l.key })} className="mb-2 flex w-full items-baseline gap-2 text-left text-sm">
                         <span className="min-w-0 flex-1">
                           {mine.length > 1 && <span className="text-accent tabular-nums">{l.qty}× </span>}
                           {optionsLabel(p, l.options) || "Sem complemento"}
@@ -2035,7 +2027,7 @@ function AddItems({
                         <span className="shrink-0 text-xs text-fg-faint underline underline-offset-4">trocar</span>
                       </button>
                     )}
-                    <NoteInput line={l} product={p} onChange={(notes) => editBatch(l.key, { notes })} />
+                    <NoteInput notes={l.notes} product={p} onChange={(notes) => editLine(l.key, { notes })} />
                   </div>
                 ))}
               </li>
@@ -2104,11 +2096,11 @@ function ChangeTable({ current, onClose, onPick }: { current: number; onClose: (
 }
 
 /** Observação com os atalhos (sem gelo, ao ponto…). */
-function NoteInput({ line, product, onChange }: { line: Line; product: Product; onChange: (notes: string) => void }) {
+function NoteInput({ notes, product, onChange }: { notes: string; product: Product; onChange: (notes: string) => void }) {
   return (
     <>
       <input
-        value={line.notes}
+        value={notes}
         onChange={(e) => onChange(e.target.value)}
         placeholder={product.kitchen ? "Observação para a produção" : "Observação"}
         aria-label={`Observação de ${product.name}`}
@@ -2116,11 +2108,11 @@ function NoteInput({ line, product, onChange }: { line: Line; product: Product; 
       />
       <div className="sem-barra mt-2.5 flex gap-1.5 overflow-x-auto">
         {noteChips(product).map((chip) => {
-          const on = line.notes.split(",").some((x) => normalize(x.trim()) === normalize(chip));
+          const on = notes.split(",").some((x) => normalize(x.trim()) === normalize(chip));
           return (
             <button
               key={chip}
-              onClick={() => onChange(toggleNote(line.notes, chip))}
+              onClick={() => onChange(toggleNote(notes, chip))}
               className={cx("shrink-0 border px-2 py-1 text-xs transition-colors", on ? "border-orange bg-orange/15 text-orange" : "border-line text-fg-faint hover:text-fg-muted")}
             >
               {chip}
@@ -2132,7 +2124,7 @@ function NoteInput({ line, product, onChange }: { line: Line; product: Product; 
   );
 }
 
-/** Conferência: tudo o que foi salvo, em letra grande para ler com a mesa, ainda editável (quantidade e observação). */
+/** Conferência: o pedido inteiro, em letra grande para ler com a mesa, ainda editável (quantidade e observação). */
 function Review({
   lines,
   byId,
@@ -2152,7 +2144,7 @@ function Review({
 }) {
   const [notesOpen, setNotesOpen] = useState<number[]>([]); // linhas com a observação aberta
   const toggle = (key: number) => setNotesOpen((o) => (o.includes(key) ? o.filter((k) => k !== key) : [...o, key]));
-  if (!lines.length) return <p className="py-10 text-center text-sm text-fg-faint">Nada salvo ainda. Adicione em Lançar.</p>;
+  if (!lines.length) return <p className="py-10 text-center text-sm text-fg-faint">Nada no pedido ainda. Adicione em Lançar.</p>;
   return (
     <>
       <p className="mb-5 text-sm text-fg-muted">Confira com a mesa. Ainda não foi enviado.</p>
@@ -2189,7 +2181,7 @@ function Review({
               </button>
               {notesOpen.includes(l.key) && (
                 <div className="mt-2 border-l-2 border-orange bg-surface-2/70 p-3" style={{ animation: "entra .35s var(--ease-out-soft) both" }}>
-                  <NoteInput line={l} product={p} onChange={(notes) => onEdit(l.key, { notes })} />
+                  <NoteInput notes={l.notes} product={p} onChange={(notes) => onEdit(l.key, { notes })} />
                 </div>
               )}
             </li>

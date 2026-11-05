@@ -298,3 +298,62 @@ test("transferência com resposta perdida: repetir não move duas vezes", async 
   await expect.poll(async () => (await api.get("/tables/47")).order.total_cents).toBe(2000);
   check();
 });
+
+test("tocar no + já põe no Conferir e a tela continua no Lançar", async ({ page, api, login }) => {
+  const check = watchErrors(page);
+  const p = await product(api, "Direto", 900);
+  const name = await productName(api, p.id);
+  await login(page);
+  await page.goto("/mesa/45");
+  await page.getByRole("button", { name: /Pedido|Lançar/ }).first().click();
+  await page.getByPlaceholder("Buscar no cardápio").fill(name);
+  await page.getByRole("button", { name: `Adicionar ${name}` }).click();
+  await page.getByRole("button", { name: `Adicionar ${name}` }).click();
+  // Sem "Salvar": continua no Lançar, e o Conferir já conta os dois.
+  await expect(page.getByRole("button", { name: /^Salvar/ })).toHaveCount(0);
+  await expect(page.getByPlaceholder("Buscar no cardápio")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Conferir · 2 itens/ })).toBeVisible();
+  await page.getByRole("tab", { name: /Conferir/ }).click();
+  await expect(page.getByText("2×")).toBeVisible();
+  await page.getByRole("button", { name: "Confirmar e lançar" }).click();
+  await expect(page.getByRole("button", { name: "Confirmar e lançar" })).toHaveCount(0);
+  const order = (await api.get("/tables/45")).order;
+  expect(order.items).toHaveLength(1);
+  expect(order.items[0].quantity).toBe(2);
+  check();
+});
+
+test("observação no submenu das opções, embaixo dos tamanhos", async ({ page, api, login }) => {
+  const check = watchErrors(page);
+  const p = await api.post("/products", {
+    name: `Fava ${Date.now()}`,
+    category: "E2E",
+    price_cents: 0,
+    area_ids: [],
+    groups: [{ id: 0, name: "Tamanho", min: 1, max: 1, price_mode: "real", same_price: false, price_cents: 0, options: [{ id: 0, name: "Pequena", price_cents: 1500 }, { id: 0, name: "Grande", price_cents: 2500 }] }],
+  });
+  const name = await productName(api, p.id);
+  await login(page);
+  await page.goto("/mesa/46");
+  await page.getByRole("button", { name: /Pedido|Lançar/ }).first().click();
+  await page.getByPlaceholder("Buscar no cardápio").fill(name);
+  await page.getByRole("button", { name: `Adicionar ${name}` }).click();
+  await page.getByRole("radio", { name: /Grande/ }).click();
+  const obs = page.getByLabel(`Observação de ${name}`);
+  await expect(obs).toBeVisible();
+  // Fica embaixo das opções.
+  expect((await obs.boundingBox())!.y).toBeGreaterThan((await page.getByRole("radio", { name: /Grande/ }).boundingBox())!.y);
+  await obs.fill("bem passada");
+  await page.getByRole("button", { name: /^Adicionar/ }).last().click();
+  // Voltou para o Lançar, com o item já no pedido.
+  await expect(page.getByPlaceholder("Buscar no cardápio")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Conferir · 1 item/ })).toBeVisible();
+  await page.getByRole("tab", { name: /Conferir/ }).click();
+  await expect(page.getByText("bem passada")).toBeVisible();
+  await page.getByRole("button", { name: "Confirmar e lançar" }).click();
+  await expect(page.getByRole("button", { name: "Confirmar e lançar" })).toHaveCount(0);
+  const item = (await api.get("/tables/46")).order.items[0];
+  expect(item.notes).toBe("bem passada");
+  expect(item.options).toContain("Grande");
+  check();
+});
