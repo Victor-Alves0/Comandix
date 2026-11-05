@@ -39,17 +39,17 @@
             {
               "id": 0,
               "name": "P",
-              "price_cents": 1699
+              "price_cents": 1700
             },
             {
               "id": 0,
               "name": "M",
-              "price_cents": 2199
+              "price_cents": 2200
             },
             {
               "id": 0,
               "name": "G",
-              "price_cents": 3099
+              "price_cents": 3100
             }
           ]
         }
@@ -75,17 +75,17 @@
             {
               "id": 0,
               "name": "P",
-              "price_cents": 1699
+              "price_cents": 1700
             },
             {
               "id": 0,
               "name": "M",
-              "price_cents": 2199
+              "price_cents": 2200
             },
             {
               "id": 0,
               "name": "G",
-              "price_cents": 3099
+              "price_cents": 3100
             }
           ]
         }
@@ -111,17 +111,17 @@
             {
               "id": 0,
               "name": "P",
-              "price_cents": 1699
+              "price_cents": 1700
             },
             {
               "id": 0,
               "name": "M",
-              "price_cents": 2199
+              "price_cents": 2200
             },
             {
               "id": 0,
               "name": "G",
-              "price_cents": 3099
+              "price_cents": 3100
             }
           ]
         }
@@ -131,7 +131,7 @@
       "name": "Picado de bode",
       "description": "Acompanha cuscuz",
       "category": "Comidas",
-      "price_cents": 1799,
+      "price_cents": 1800,
       "kitchen": true,
       "active": true,
       "groups": []
@@ -140,7 +140,7 @@
       "name": "Jantinha",
       "description": "Feijão tropeiro, arroz, macaxeira, 1 espeto e salada",
       "category": "Comidas",
-      "price_cents": 1799,
+      "price_cents": 1800,
       "kitchen": true,
       "active": true,
       "groups": []
@@ -149,7 +149,7 @@
       "name": "Batata frita",
       "description": "",
       "category": "Petiscos",
-      "price_cents": 1999,
+      "price_cents": 2000,
       "kitchen": true,
       "active": true,
       "groups": []
@@ -158,7 +158,7 @@
       "name": "Batata frita c/ calabresa",
       "description": "",
       "category": "Petiscos",
-      "price_cents": 2799,
+      "price_cents": 2800,
       "kitchen": true,
       "active": true,
       "groups": []
@@ -167,7 +167,7 @@
       "name": "Batata frita supreme",
       "description": "Batata frita, cheddar e bacon",
       "category": "Petiscos",
-      "price_cents": 2399,
+      "price_cents": 2400,
       "kitchen": true,
       "active": true,
       "groups": []
@@ -176,7 +176,7 @@
       "name": "Carne de sol c/ fritas",
       "description": "",
       "category": "Petiscos",
-      "price_cents": 3999,
+      "price_cents": 4000,
       "kitchen": true,
       "active": true,
       "groups": []
@@ -185,7 +185,7 @@
       "name": "Camarão alho e óleo",
       "description": "",
       "category": "Petiscos",
-      "price_cents": 3799,
+      "price_cents": 3800,
       "kitchen": true,
       "active": true,
       "groups": []
@@ -194,7 +194,7 @@
       "name": "Torresmo",
       "description": "",
       "category": "Petiscos",
-      "price_cents": 1199,
+      "price_cents": 1200,
       "kitchen": true,
       "active": true,
       "groups": []
@@ -203,7 +203,7 @@
       "name": "Porção de pastel",
       "description": "",
       "category": "Petiscos",
-      "price_cents": 2199,
+      "price_cents": 2200,
       "kitchen": true,
       "active": true,
       "groups": []
@@ -212,7 +212,7 @@
       "name": "Combo grill",
       "description": "Batata frita, queijo, ovo de codorna, pão de alho, cupim, frango c/ bacon",
       "category": "Petiscos",
-      "price_cents": 3999,
+      "price_cents": 4000,
       "kitchen": true,
       "active": true,
       "groups": []
@@ -221,7 +221,7 @@
       "name": "Cupim",
       "description": "",
       "category": "Espetos",
-      "price_cents": 899,
+      "price_cents": 900,
       "kitchen": true,
       "active": true,
       "groups": []
@@ -230,7 +230,7 @@
       "name": "Frango c/ bacon",
       "description": "",
       "category": "Espetos",
-      "price_cents": 899,
+      "price_cents": 900,
       "kitchen": true,
       "active": true,
       "groups": []
@@ -239,7 +239,7 @@
       "name": "Carne de sol c/ queijo",
       "description": "",
       "category": "Espetos",
-      "price_cents": 899,
+      "price_cents": 900,
       "kitchen": true,
       "active": true,
       "groups": []
@@ -248,7 +248,7 @@
       "name": "Coração",
       "description": "",
       "category": "Espetos",
-      "price_cents": 899,
+      "price_cents": 900,
       "kitchen": true,
       "active": true,
       "groups": []
@@ -257,7 +257,7 @@
       "name": "Linguiça de bode",
       "description": "",
       "category": "Espetos",
-      "price_cents": 899,
+      "price_cents": 900,
       "kitchen": true,
       "active": true,
       "groups": []
@@ -266,7 +266,7 @@
       "name": "Pão de alho",
       "description": "",
       "category": "Espetos",
-      "price_cents": 799,
+      "price_cents": 800,
       "kitchen": true,
       "active": true,
       "groups": []
@@ -275,7 +275,7 @@
       "name": "Queijo",
       "description": "",
       "category": "Espetos",
-      "price_cents": 899,
+      "price_cents": 900,
       "kitchen": true,
       "active": true,
       "groups": []
@@ -284,7 +284,7 @@
       "name": "Queijo c/ bacon",
       "description": "",
       "category": "Espetos",
-      "price_cents": 899,
+      "price_cents": 900,
       "kitchen": true,
       "active": true,
       "groups": []
@@ -293,7 +293,7 @@
       "name": "Queijo c/ calabresa",
       "description": "",
       "category": "Espetos",
-      "price_cents": 899,
+      "price_cents": 900,
       "kitchen": true,
       "active": true,
       "groups": []
@@ -302,7 +302,7 @@
       "name": "Carne moída c/ bacon",
       "description": "",
       "category": "Espetos",
-      "price_cents": 899,
+      "price_cents": 900,
       "kitchen": true,
       "active": true,
       "groups": []
@@ -311,7 +311,7 @@
       "name": "Cafta",
       "description": "",
       "category": "Espetos",
-      "price_cents": 899,
+      "price_cents": 900,
       "kitchen": true,
       "active": true,
       "groups": []
@@ -320,7 +320,7 @@
       "name": "Farofa ou vinagrete extra",
       "description": "",
       "category": "Espetos",
-      "price_cents": 199,
+      "price_cents": 200,
       "kitchen": true,
       "active": true,
       "groups": []
@@ -329,7 +329,7 @@
       "name": "Caldo de peixe",
       "description": "",
       "category": "Caldos",
-      "price_cents": 1499,
+      "price_cents": 1500,
       "kitchen": true,
       "active": true,
       "groups": []
@@ -338,7 +338,7 @@
       "name": "Caldo verde",
       "description": "",
       "category": "Caldos",
-      "price_cents": 1299,
+      "price_cents": 1300,
       "kitchen": true,
       "active": true,
       "groups": []
@@ -347,7 +347,7 @@
       "name": "Creme de galinha",
       "description": "",
       "category": "Caldos",
-      "price_cents": 1299,
+      "price_cents": 1300,
       "kitchen": true,
       "active": true,
       "groups": []
@@ -356,7 +356,7 @@
       "name": "Caldo de camarão",
       "description": "",
       "category": "Caldos",
-      "price_cents": 1899,
+      "price_cents": 1900,
       "kitchen": true,
       "active": true,
       "groups": []
@@ -365,7 +365,7 @@
       "name": "Mousse",
       "description": "",
       "category": "Sobremesas",
-      "price_cents": 799,
+      "price_cents": 800,
       "kitchen": true,
       "active": true,
       "groups": [
@@ -401,7 +401,7 @@
       "name": "Itaipava Pilsen 300ml",
       "description": "",
       "category": "Cervejas",
-      "price_cents": 499,
+      "price_cents": 500,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -410,7 +410,7 @@
       "name": "Petra 600ml",
       "description": "",
       "category": "Cervejas",
-      "price_cents": 1099,
+      "price_cents": 1100,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -419,7 +419,7 @@
       "name": "Itaipava Premium 600ml",
       "description": "",
       "category": "Cervejas",
-      "price_cents": 1199,
+      "price_cents": 1200,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -428,7 +428,7 @@
       "name": "Brahma Chopp 600ml",
       "description": "",
       "category": "Cervejas",
-      "price_cents": 1199,
+      "price_cents": 1200,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -437,7 +437,7 @@
       "name": "Black Princess 600ml",
       "description": "",
       "category": "Cervejas",
-      "price_cents": 1299,
+      "price_cents": 1300,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -446,7 +446,7 @@
       "name": "Budweiser 600ml",
       "description": "",
       "category": "Cervejas",
-      "price_cents": 1299,
+      "price_cents": 1300,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -455,7 +455,7 @@
       "name": "Spaten 600ml",
       "description": "",
       "category": "Cervejas",
-      "price_cents": 1399,
+      "price_cents": 1400,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -464,7 +464,7 @@
       "name": "Stella Artois 600ml",
       "description": "",
       "category": "Cervejas",
-      "price_cents": 1499,
+      "price_cents": 1500,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -473,7 +473,7 @@
       "name": "Black Princess 330ml",
       "description": "",
       "category": "Long Necks",
-      "price_cents": 699,
+      "price_cents": 700,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -482,7 +482,7 @@
       "name": "Budweiser 330ml",
       "description": "",
       "category": "Long Necks",
-      "price_cents": 899,
+      "price_cents": 900,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -491,7 +491,7 @@
       "name": "Heineken",
       "description": "",
       "category": "Long Necks",
-      "price_cents": 999,
+      "price_cents": 1000,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -500,7 +500,7 @@
       "name": "Cabaré Ice 275ml",
       "description": "",
       "category": "Long Necks",
-      "price_cents": 999,
+      "price_cents": 1000,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -509,7 +509,7 @@
       "name": "Itaipava 100% Malte 330ml",
       "description": "",
       "category": "Long Necks",
-      "price_cents": 599,
+      "price_cents": 600,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -518,7 +518,7 @@
       "name": "Budweiser Zero Álcool",
       "description": "",
       "category": "Long Necks",
-      "price_cents": 799,
+      "price_cents": 800,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -574,12 +574,12 @@
             {
               "id": 0,
               "name": "Dose",
-              "price_cents": 499
+              "price_cents": 500
             },
             {
               "id": 0,
               "name": "Garrafa",
-              "price_cents": 2199
+              "price_cents": 2200
             }
           ]
         }
@@ -626,12 +626,12 @@
             {
               "id": 0,
               "name": "Dose",
-              "price_cents": 399
+              "price_cents": 400
             },
             {
               "id": 0,
               "name": "Garrafa",
-              "price_cents": 1499
+              "price_cents": 1500
             }
           ]
         }
@@ -657,12 +657,12 @@
             {
               "id": 0,
               "name": "Dose",
-              "price_cents": 299
+              "price_cents": 300
             },
             {
               "id": 0,
               "name": "Garrafa",
-              "price_cents": 1499
+              "price_cents": 1500
             }
           ]
         }
@@ -688,12 +688,12 @@
             {
               "id": 0,
               "name": "Dose",
-              "price_cents": 499
+              "price_cents": 500
             },
             {
               "id": 0,
               "name": "Garrafa",
-              "price_cents": 2199
+              "price_cents": 2200
             }
           ]
         }
@@ -703,7 +703,7 @@
       "name": "Serra Limpa 355ml",
       "description": "Garrafa",
       "category": "Cachaças",
-      "price_cents": 3499,
+      "price_cents": 3500,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -712,7 +712,7 @@
       "name": "Domeq (dose)",
       "description": "",
       "category": "Doses",
-      "price_cents": 699,
+      "price_cents": 700,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -721,7 +721,7 @@
       "name": "Gin Beefeater (dose)",
       "description": "",
       "category": "Doses",
-      "price_cents": 1199,
+      "price_cents": 1200,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -730,7 +730,7 @@
       "name": "Gin Rocks (dose)",
       "description": "",
       "category": "Doses",
-      "price_cents": 699,
+      "price_cents": 700,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -739,7 +739,7 @@
       "name": "Montilla (dose)",
       "description": "",
       "category": "Doses",
-      "price_cents": 599,
+      "price_cents": 600,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -748,7 +748,7 @@
       "name": "Vodka Absolut (dose)",
       "description": "",
       "category": "Doses",
-      "price_cents": 1099,
+      "price_cents": 1100,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -757,7 +757,7 @@
       "name": "Vodka Smirnof (dose)",
       "description": "",
       "category": "Doses",
-      "price_cents": 799,
+      "price_cents": 800,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -766,7 +766,7 @@
       "name": "Fogo Paulista (dose)",
       "description": "",
       "category": "Doses",
-      "price_cents": 499,
+      "price_cents": 500,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -775,7 +775,7 @@
       "name": "Campari (dose)",
       "description": "",
       "category": "Doses",
-      "price_cents": 799,
+      "price_cents": 800,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -784,7 +784,7 @@
       "name": "Dreher (dose)",
       "description": "",
       "category": "Doses",
-      "price_cents": 499,
+      "price_cents": 500,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -793,7 +793,7 @@
       "name": "Martine (dose)",
       "description": "",
       "category": "Doses",
-      "price_cents": 799,
+      "price_cents": 800,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -802,7 +802,7 @@
       "name": "Caipirinha (cachaça)",
       "description": "",
       "category": "Drinks",
-      "price_cents": 1099,
+      "price_cents": 1100,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -811,7 +811,7 @@
       "name": "Caipiroska (vodka)",
       "description": "",
       "category": "Drinks",
-      "price_cents": 1099,
+      "price_cents": 1100,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -820,7 +820,7 @@
       "name": "Caipifruta",
       "description": "Fruta, vodka, leite condensado e gelo",
       "category": "Drinks",
-      "price_cents": 1899,
+      "price_cents": 1900,
       "kitchen": false,
       "active": true,
       "groups": [
@@ -856,7 +856,7 @@
       "name": "Lagoa azul",
       "description": "Vodka, curaçau blue, limão e Sprite",
       "category": "Drinks",
-      "price_cents": 1799,
+      "price_cents": 1800,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -865,7 +865,7 @@
       "name": "Margarita",
       "description": "Tequila, curaçau triple sec, limão e gelo",
       "category": "Drinks",
-      "price_cents": 1999,
+      "price_cents": 2000,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -874,7 +874,7 @@
       "name": "Nevada",
       "description": "Vodka, limão, leite condensado e gelo",
       "category": "Drinks",
-      "price_cents": 1899,
+      "price_cents": 1900,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -883,7 +883,7 @@
       "name": "Piña colada",
       "description": "Abacaxi, coco, vodka, leite condensado e gelo",
       "category": "Drinks",
-      "price_cents": 1899,
+      "price_cents": 1900,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -892,7 +892,7 @@
       "name": "Sex on the beach",
       "description": "Vodka, licor, grenadine, suco de laranja e gelo",
       "category": "Drinks",
-      "price_cents": 1899,
+      "price_cents": 1900,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -901,7 +901,7 @@
       "name": "Coquetel espanhola",
       "description": "Vinho, abacaxi, leite condensado e gelo",
       "category": "Drinks",
-      "price_cents": 1899,
+      "price_cents": 1900,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -910,7 +910,7 @@
       "name": "Gin tônica morango",
       "description": "Gin, tônica citrus, morango, gelo e grenadine",
       "category": "Drinks",
-      "price_cents": 1999,
+      "price_cents": 2000,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -919,7 +919,7 @@
       "name": "Tequila",
       "description": "Tequila, sal e limão",
       "category": "Drinks",
-      "price_cents": 799,
+      "price_cents": 800,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -928,7 +928,7 @@
       "name": "Red Bull 250ml",
       "description": "",
       "category": "Energéticos",
-      "price_cents": 1399,
+      "price_cents": 1400,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -937,7 +937,7 @@
       "name": "TNT 269ml",
       "description": "",
       "category": "Energéticos",
-      "price_cents": 999,
+      "price_cents": 1000,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -946,7 +946,7 @@
       "name": "Chivas Regal (dose)",
       "description": "",
       "category": "Whisky",
-      "price_cents": 1399,
+      "price_cents": 1400,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -955,7 +955,7 @@
       "name": "Ballantines",
       "description": "",
       "category": "Whisky",
-      "price_cents": 999,
+      "price_cents": 1000,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -964,7 +964,7 @@
       "name": "Red Label (dose)",
       "description": "",
       "category": "Whisky",
-      "price_cents": 1199,
+      "price_cents": 1200,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -973,7 +973,7 @@
       "name": "Black & White (dose)",
       "description": "",
       "category": "Whisky",
-      "price_cents": 799,
+      "price_cents": 800,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -982,7 +982,7 @@
       "name": "Old Parr",
       "description": "",
       "category": "Whisky",
-      "price_cents": 1499,
+      "price_cents": 1500,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -991,7 +991,7 @@
       "name": "Água mineral s/ gás 500ml",
       "description": "",
       "category": "Bebidas",
-      "price_cents": 299,
+      "price_cents": 300,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -1000,7 +1000,7 @@
       "name": "Água mineral c/ gás 500ml",
       "description": "",
       "category": "Bebidas",
-      "price_cents": 399,
+      "price_cents": 400,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -1009,7 +1009,7 @@
       "name": "Água de coco 500ml",
       "description": "",
       "category": "Bebidas",
-      "price_cents": 699,
+      "price_cents": 700,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -1018,7 +1018,7 @@
       "name": "H2O 500ml",
       "description": "",
       "category": "Bebidas",
-      "price_cents": 699,
+      "price_cents": 700,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -1027,7 +1027,7 @@
       "name": "Refrigerante 1L",
       "description": "",
       "category": "Bebidas",
-      "price_cents": 799,
+      "price_cents": 800,
       "kitchen": false,
       "active": true,
       "groups": [
@@ -1063,7 +1063,7 @@
       "name": "Coca-Cola 1L",
       "description": "",
       "category": "Bebidas",
-      "price_cents": 999,
+      "price_cents": 1000,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -1072,7 +1072,7 @@
       "name": "Refrigerante lata",
       "description": "",
       "category": "Bebidas",
-      "price_cents": 499,
+      "price_cents": 500,
       "kitchen": false,
       "active": true,
       "groups": [
@@ -1108,7 +1108,7 @@
       "name": "Coca-Cola lata",
       "description": "",
       "category": "Bebidas",
-      "price_cents": 599,
+      "price_cents": 600,
       "kitchen": false,
       "active": true,
       "groups": []
@@ -1117,7 +1117,7 @@
       "name": "Schweppes",
       "description": "",
       "category": "Bebidas",
-      "price_cents": 599,
+      "price_cents": 600,
       "kitchen": false,
       "active": true,
       "groups": [
@@ -1164,12 +1164,12 @@
             {
               "id": 0,
               "name": "Taça",
-              "price_cents": 899
+              "price_cents": 900
             },
             {
               "id": 0,
               "name": "Garrafa",
-              "price_cents": 2599
+              "price_cents": 2600
             }
           ]
         }
@@ -1241,22 +1241,22 @@
             {
               "id": 0,
               "name": "Copo",
-              "price_cents": 699
+              "price_cents": 700
             },
             {
               "id": 0,
               "name": "Copo c/ leite",
-              "price_cents": 799
+              "price_cents": 800
             },
             {
               "id": 0,
               "name": "Jarra",
-              "price_cents": 1399
+              "price_cents": 1400
             },
             {
               "id": 0,
               "name": "Jarra c/ leite",
-              "price_cents": 1599
+              "price_cents": 1600
             }
           ]
         }
