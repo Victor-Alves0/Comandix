@@ -130,6 +130,7 @@ function TableScreen() {
     const bad = prints.filter(printFailed);
     if (ok.length) toast(`Impresso em ${ok.map((p) => p.printer).join(", ")}`, "print");
     for (const p of ok) if (p.warning) toast(`${p.printer}: ${p.warning}`, "error");
+    for (const p of prints) if (p.waking) toast(`${p.printer}: acordando a impressora, o cupom sai em instantes`, "print");
     for (const p of bad) failPrint(p);
   }
 

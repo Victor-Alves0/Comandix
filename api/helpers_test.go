@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -289,11 +290,13 @@ func eq[T comparable](t *testing.T, what string, got, want T) {
 
 // fakePrinter fala TCP como uma térmica de rede: responde ao DLE EOT e guarda o que recebe em cada conexão.
 type fakePrinter struct {
-	ln     net.Listener
-	addr   string
-	mu     sync.Mutex
-	status byte
-	got    chan []byte
+	ln      net.Listener
+	addr    string
+	mu      sync.Mutex
+	status  byte
+	mute    int       // próximas conexões que não respondem ao status (recém-acordada, lenta)
+	awakeAt time.Time // até quando está dormindo (sleep)
+	got     chan []byte
 }
 
 const statusOK = 0x12
@@ -311,6 +314,38 @@ func startPrinter(t *testing.T) *fakePrinter {
 }
 
 func (p *fakePrinter) stop() { p.ln.Close() }
+
+// sleep imita a economia de energia: por d, a conexão não abre (o spooler do app recusa como a rede
+// recusaria). A porta continua ocupada, então nenhum outro teste a pega nesse meio-tempo.
+func (p *fakePrinter) sleep(a *app, d time.Duration) {
+	p.mu.Lock()
+	p.awakeAt = time.Now().Add(d)
+	p.mu.Unlock()
+	a.s.spool.mu.Lock()
+	defer a.s.spool.mu.Unlock()
+	a.s.spool.dial = func(addr string) (net.Conn, error) {
+		p.mu.Lock()
+		asleep := addr == p.addr && time.Now().Before(p.awakeAt)
+		p.mu.Unlock()
+		if asleep {
+			return nil, errors.New("connection refused")
+		}
+		return net.DialTimeout("tcp", addr, dialTimeout)
+	}
+}
+
+// wake acorda a impressora antes da hora marcada no sleep.
+func (p *fakePrinter) wake() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.awakeAt = time.Time{}
+}
+
+func (p *fakePrinter) muteStatus(n int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.mute = n
+}
 
 func (p *fakePrinter) setStatus(b byte) {
 	p.mu.Lock()
@@ -330,6 +365,12 @@ func (p *fakePrinter) serve() {
 
 func (p *fakePrinter) handle(conn net.Conn) {
 	defer conn.Close()
+	p.mu.Lock()
+	mute := p.mute > 0
+	if mute {
+		p.mute--
+	}
+	p.mu.Unlock()
 	var payload []byte
 	buf := make([]byte, 4096)
 	for {
@@ -339,7 +380,9 @@ func (p *fakePrinter) handle(conn net.Conn) {
 			p.mu.Lock()
 			st := p.status
 			p.mu.Unlock()
-			conn.Write([]byte{st})
+			if !mute {
+				conn.Write([]byte{st})
+			}
 			data = data[3:]
 		}
 		payload = append(payload, data...)

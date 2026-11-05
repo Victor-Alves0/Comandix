@@ -102,6 +102,7 @@ describe("regras de perfil", () => {
     expect(printFailed({ ...base, ok: true })).toBe(false);
     expect(printFailed({ ...base, ok: false, queued: true })).toBe(false);
     expect(printFailed({ ...base, ok: false, queued: true, error: "sem papel" })).toBe(true);
+    expect(printFailed({ ...base, ok: false, queued: true, waking: true })).toBe(false);
     expect(printFailed({ ...base, ok: false })).toBe(true);
   });
 });

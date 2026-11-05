@@ -260,7 +260,8 @@ export type Printer = {
 };
 
 /** queued: não saiu ainda, mas segue na fila da impressora e imprime sozinho quando ela voltar. */
-export type PrintResult = { job_id: number; printer: string; ok: boolean; queued?: boolean; error?: string; warning?: string };
+/** waking: está na fila porque a impressora estava em economia de energia e está acordando (não é erro). */
+export type PrintResult = { job_id: number; printer: string; ok: boolean; queued?: boolean; waking?: boolean; error?: string; warning?: string };
 /** Na fila sem erro é só a vez dele chegar: não é problema para avisar. */
 export const printFailed = (p: PrintResult) => !p.ok && (!p.queued || !!p.error);
 

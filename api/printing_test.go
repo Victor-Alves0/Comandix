@@ -302,3 +302,115 @@ func TestTicketCannotBeInjected(t *testing.T) {
 		t.Fatalf("comando passou: %q", got)
 	}
 }
+
+// Impressora em economia de energia: a porta some por alguns segundos. O cupom espera ela acordar,
+// a tela diz "acordando" (não erro) e ele sai sozinho, sem precisar de "tentar agora".
+func TestSleepingPrinterWakesWithoutError(t *testing.T) {
+	a := newApp(t)
+	a.s.spool.wakeGrace, a.s.spool.wakeRetry = time.Minute, 200*time.Millisecond
+	a.openCash(0)
+	pr := startPrinter(t)
+	p := a.product("Chopp", 1200)
+	a.printer(pr.addr, true, false, p)
+
+	// Acorda rápido: a resposta do lançamento já diz que imprimiu.
+	pr.sleep(a, time.Second)
+	var quick launched
+	a.want(http.StatusCreated, "POST", "/api/tables/3/items", a.admin, line{"items": []line{item(p, 1)}}, &quick)
+	eq(t, "imprimiu depois de acordar", quick.Prints[0].OK, true)
+	if !strings.Contains(strings.ToUpper(pr.next(t)), "CHOPP") {
+		t.Fatal("o cupom saiu")
+	}
+
+	// Demora mais que a espera do lançamento: fica na fila como "acordando", sem erro.
+	waiter := a.waiter()
+	pr.sleep(a, time.Hour)
+	var slow launched
+	a.want(http.StatusCreated, "POST", "/api/tables/4/items", a.admin, line{"items": []line{item(p, 2)}}, &slow)
+	r := slow.Prints[0]
+	if r.OK || !r.Queued || !r.Waking || r.Error != "" {
+		t.Fatalf("acordando não é erro: %+v", r)
+	}
+	var status []struct {
+		State   string `json:"state"`
+		Message string `json:"message"`
+	}
+	a.ok("GET", "/api/print-queue", waiter, nil, &status)
+	eq(t, "aviso, não erro", status[0].State, "aviso")
+	eq(t, "mensagem", status[0].Message, msgWaking)
+	pr.wake()
+	if !strings.Contains(strings.ToUpper(pr.next(t)), "CHOPP") {
+		t.Fatal("o cupom saiu sozinho quando ela acordou")
+	}
+	waitFor(t, "fila vazia", func() bool { return a.count(`SELECT COUNT(*) FROM print_jobs WHERE status = 'fila'`) == 0 })
+}
+
+// Desligada de verdade: passado o tempo de acordar, aí sim vira erro.
+func TestPrinterOffLongerThanWakeIsError(t *testing.T) {
+	a := newApp(t)
+	a.s.spool.wakeGrace, a.s.spool.wakeRetry = 500*time.Millisecond, 100*time.Millisecond
+	a.openCash(0)
+	pr := startPrinter(t)
+	p := a.product("Porção", 3000)
+	a.printer(pr.addr, true, false, p)
+	pr.sleep(a, time.Hour)
+
+	var out launched
+	a.want(http.StatusCreated, "POST", "/api/tables/5/items", a.admin, line{"items": []line{item(p, 1)}}, &out)
+	if !out.Prints[0].Queued || !strings.Contains(out.Prints[0].Error, "desligada ou fora da rede") {
+		t.Fatalf("depois do tempo de acordar é erro: %+v", out.Prints[0])
+	}
+}
+
+// Recém-acordada e lenta para responder o status: uma falta não pode desligar de vez a conferência
+// de papel (antes, o próximo cupom sem papel "imprimia" no vazio).
+func TestSlowStatusDoesNotDisablePaperCheck(t *testing.T) {
+	a := newApp(t)
+	a.openCash(0)
+	pr := startPrinter(t)
+	p := a.product("Caipirinha", 1800)
+	a.printer(pr.addr, true, false, p)
+
+	pr.muteStatus(1)
+	var first launched
+	a.want(http.StatusCreated, "POST", "/api/tables/6/items", a.admin, line{"items": []line{item(p, 1)}}, &first)
+	eq(t, "sem resposta de status, imprime assim mesmo", first.Prints[0].OK, true)
+	pr.next(t)
+
+	pr.setStatus(statusOK | 0x20) // sem papel
+	var second launched
+	a.want(http.StatusCreated, "POST", "/api/tables/6/items", a.admin, line{"items": []line{item(p, 1)}}, &second)
+	if second.Prints[0].OK || !strings.Contains(second.Prints[0].Error, "sem papel") {
+		t.Fatalf("continua conferindo o papel: %+v", second.Prints[0])
+	}
+	pr.silent(t, 100*time.Millisecond)
+}
+
+// Modelo que nunca responde status: depois de algumas faltas para de perguntar (não atrasa cada cupom),
+// mas volta a perguntar de tempos em tempos.
+func TestPrinterWithoutStatusIsRecheckedLater(t *testing.T) {
+	a := newApp(t)
+	a.s.spool.statusRecheck = 300 * time.Millisecond
+	a.openCash(0)
+	pr := startPrinter(t)
+	p := a.product("Água", 500)
+	id := a.printer(pr.addr, true, false, p)
+
+	pr.muteStatus(statusMisses)
+	for i := 0; i < statusMisses; i++ {
+		a.want(http.StatusCreated, "POST", "/api/tables/8/items", a.admin, line{"items": []line{item(p, 1)}}, nil)
+		pr.next(t)
+	}
+	a.s.spool.mu.Lock()
+	off := a.s.spool.health[id].noStatus
+	a.s.spool.mu.Unlock()
+	eq(t, "parou de perguntar", off, true)
+
+	time.Sleep(400 * time.Millisecond)
+	pr.setStatus(statusOK | 0x20)
+	var out launched
+	a.want(http.StatusCreated, "POST", "/api/tables/8/items", a.admin, line{"items": []line{item(p, 1)}}, &out)
+	if out.Prints[0].OK || !strings.Contains(out.Prints[0].Error, "sem papel") {
+		t.Fatalf("voltou a conferir: %+v", out.Prints[0])
+	}
+}

@@ -25,13 +25,30 @@ const (
 	statusTimeout = 600 * time.Millisecond
 	// Quanto a requisição espera pelo resultado antes de responder "na fila" (o cupom continua tentando).
 	waitResult = 3500 * time.Millisecond
+
+	// Térmica em economia de energia desliga a rede e leva alguns segundos para voltar a aceitar conexão.
+	// Nesse começo ela está "acordando", não fora do ar: tenta de novo logo e não acende o vermelho.
+	wakeGrace = 12 * time.Second
+	wakeRetry = 2 * time.Second
+	// Recém-acordada, ela pode demorar para responder o status. Só imprime sem conferir papel e tampa
+	// depois de algumas faltas seguidas, e volta a perguntar de tempos em tempos.
+	statusMisses  = 3
+	statusRecheck = 10 * time.Minute
+
+	msgWaking = "acordando a impressora, o cupom sai em instantes"
 )
+
+// unreachable: a conexão nem abriu (dormindo, desligada ou fora da rede).
+type unreachable struct{ addr string }
+
+func (e unreachable) Error() string { return fmt.Sprintf("desligada ou fora da rede (%s)", e.addr) }
 
 type PrintResult struct {
 	JobID   int64  `json:"job_id"`
 	Printer string `json:"printer"`
 	OK      bool   `json:"ok"`
 	Queued  bool   `json:"queued,omitempty"` // não imprimiu ainda, mas segue na fila e sai sozinho
+	Waking  bool   `json:"waking,omitempty"` // na fila porque a impressora está acordando: não é erro
 	Error   string `json:"error,omitempty"`
 	Warning string `json:"warning,omitempty"` // imprimiu, mas a impressora avisou algo (papel acabando)
 }
@@ -51,6 +68,9 @@ type printerHealth struct {
 	Message  string    `json:"message"`
 	Since    time.Time `json:"since"`
 	noStatus bool      // não responde ao pedido de status: imprime sem conferir papel e tampa
+	noSince  time.Time // quando parou de conferir (volta a perguntar depois de statusRecheck)
+	misses   int       // pedidos de status seguidos sem resposta
+	failing  time.Time // desde quando a conexão não abre (zero: abriu na última tentativa)
 }
 
 type spooler struct {
@@ -59,10 +79,15 @@ type spooler struct {
 	wake    map[int64]chan struct{}
 	waiters map[int64][]chan PrintResult
 	health  map[int64]*printerHealth
+	// Tempos de acordar e de reconferir o status; os testes encurtam antes do primeiro cupom.
+	wakeGrace, wakeRetry, statusRecheck time.Duration
+	dial                                func(addr string) (net.Conn, error) // os testes simulam a impressora dormindo
 }
 
 func newSpooler(s *Server) *spooler {
-	sp := &spooler{s: s, wake: map[int64]chan struct{}{}, waiters: map[int64][]chan PrintResult{}, health: map[int64]*printerHealth{}}
+	sp := &spooler{s: s, wake: map[int64]chan struct{}{}, waiters: map[int64][]chan PrintResult{}, health: map[int64]*printerHealth{},
+		wakeGrace: wakeGrace, wakeRetry: wakeRetry, statusRecheck: statusRecheck,
+		dial: func(addr string) (net.Conn, error) { return net.DialTimeout("tcp", addr, dialTimeout) }}
 	// Cupons já impressos não precisam ficar guardados para sempre (a fila cresceria alguns MB por dia).
 	go func() {
 		for {
@@ -103,14 +128,38 @@ func (sp *spooler) poke(printerID int64) {
 	}
 }
 
+// healthOf devolve o estado da impressora, criando como "ok" na primeira vez. Chamar com sp.mu travado.
+func (sp *spooler) healthOf(printerID int64) *printerHealth {
+	h := sp.health[printerID]
+	if h == nil {
+		h = &printerHealth{State: "ok", Since: time.Now()}
+		sp.health[printerID] = h
+	}
+	return h
+}
+
+// unreachableSince marca o começo da falta de conexão (se ainda não marcado) e devolve desde quando.
+func (sp *spooler) unreachableSince(printerID int64) time.Time {
+	sp.mu.Lock()
+	defer sp.mu.Unlock()
+	h := sp.healthOf(printerID)
+	if h.failing.IsZero() {
+		h.failing = time.Now()
+	}
+	return h.failing
+}
+
+// reached: a conexão abriu, então a próxima falta de conexão começa um novo período de acordar.
+func (sp *spooler) reached(printerID int64) {
+	sp.mu.Lock()
+	defer sp.mu.Unlock()
+	sp.healthOf(printerID).failing = time.Time{}
+}
+
 func (sp *spooler) setHealth(printerID int64, state, msg string) {
 	sp.mu.Lock()
 	defer sp.mu.Unlock()
-	h := sp.health[printerID]
-	if h == nil {
-		h = &printerHealth{}
-		sp.health[printerID] = h
-	}
+	h := sp.healthOf(printerID)
 	if h.State != state || h.Message != msg {
 		h.Since = time.Now()
 	}
@@ -149,6 +198,21 @@ func (sp *spooler) worker(printerID int64, wake chan struct{}) {
 			continue
 		}
 		warn, err := sp.print(printerID, address, payload)
+		var off unreachable
+		if errors.As(err, &off) {
+			if time.Since(sp.unreachableSince(printerID)) < sp.wakeGrace {
+				// Provavelmente dormindo: quem espera continua esperando, e a tela diz que está acordando.
+				sp.s.db.Exec(`UPDATE print_jobs SET error = ?, attempts = attempts + 1 WHERE id = ?`, msgWaking, id)
+				sp.setHealth(printerID, "aviso", msgWaking)
+				select {
+				case <-wake:
+				case <-time.After(sp.wakeRetry):
+				}
+				continue
+			}
+		} else {
+			sp.reached(printerID)
+		}
 		if err == nil {
 			sp.s.db.Exec(`UPDATE print_jobs SET status = 'ok', error = '', attempts = attempts + 1, printed_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'fila'`, id)
 			if warn != "" {
@@ -185,26 +249,30 @@ func (sp *spooler) print(printerID int64, address string, payload []byte) (strin
 }
 
 func (sp *spooler) send(printerID int64, address string, payload []byte) (string, error) {
-	conn, err := net.DialTimeout("tcp", printerAddr(address), dialTimeout)
+	sp.mu.Lock()
+	dial := sp.dial
+	sp.mu.Unlock()
+	conn, err := dial(printerAddr(address))
 	if err != nil {
-		return "", fmt.Errorf("desligada ou fora da rede (%s)", printerAddr(address))
+		return "", unreachable{printerAddr(address)}
 	}
 	defer conn.Close()
 
 	sp.mu.Lock()
-	skip := sp.health[printerID] != nil && sp.health[printerID].noStatus
+	h := sp.healthOf(printerID)
+	skip := h.noStatus && time.Since(h.noSince) < sp.statusRecheck
 	sp.mu.Unlock()
 	warn := ""
 	if !skip {
 		problem, w, answered := queryStatus(conn)
-		if !answered {
-			sp.mu.Lock()
-			if sp.health[printerID] == nil {
-				sp.health[printerID] = &printerHealth{State: "ok", Since: time.Now()}
-			}
-			sp.health[printerID].noStatus = true
-			sp.mu.Unlock()
+		sp.mu.Lock()
+		if answered {
+			h.misses, h.noStatus = 0, false
+		} else if h.misses++; h.misses >= statusMisses {
+			// Nunca responde (modelo sem status): para de perguntar, mas reconfere depois.
+			h.noStatus, h.noSince = true, time.Now()
 		}
+		sp.mu.Unlock()
 		if problem != "" {
 			return "", errors.New(problem)
 		}
@@ -327,7 +395,7 @@ func (s *Server) release(q *queuedJobs) []PrintResult {
 		case r := <-w:
 			q.results[i] = r
 		case <-ctx.Done():
-			q.results[i].Error = s.spool.pending(q.jobs[i].printer.ID)
+			q.results[i] = s.spool.pending(q.results[i], q.jobs[i].printer.ID)
 		}
 	}
 	return q.results
@@ -371,14 +439,22 @@ func (sp *spooler) problem(printerID int64) string {
 	return ""
 }
 
-// pending explica por que um cupom ainda não saiu.
-func (sp *spooler) pending(printerID int64) string {
+// pending completa o resultado de um cupom que ainda não saiu: o erro da impressora, ou só que ela
+// está acordando (sem erro: o cupom sai em instantes), ou que está esperando a vez.
+func (sp *spooler) pending(r PrintResult, printerID int64) PrintResult {
 	sp.mu.Lock()
 	defer sp.mu.Unlock()
-	if h := sp.health[printerID]; h != nil && h.State == "erro" {
-		return h.Message
+	r.Queued = true
+	h := sp.health[printerID]
+	switch {
+	case h != nil && h.State == "erro":
+		r.Error = h.Message
+	case h != nil && h.Message == msgWaking:
+		r.Error, r.Waking = "", true
+	default:
+		r.Error = "aguardando a vez na fila"
 	}
-	return "aguardando a vez na fila"
+	return r
 }
 
 // ---- Rotas da fila ----
@@ -487,7 +563,7 @@ func (s *Server) retryPrintJob(w http.ResponseWriter, r *http.Request) {
 		case res := <-ch:
 			writeJSON(w, http.StatusOK, res)
 		case <-time.After(waitResult):
-			writeJSON(w, http.StatusOK, PrintResult{JobID: id, Printer: j.printer.Name, Queued: true, Error: s.spool.pending(printerID)})
+			writeJSON(w, http.StatusOK, s.spool.pending(PrintResult{JobID: id, Printer: j.printer.Name}, printerID))
 		}
 		return
 	}
@@ -553,6 +629,6 @@ func (s *Server) movePrintJob(w http.ResponseWriter, r *http.Request) {
 	case res := <-ch:
 		writeJSON(w, http.StatusOK, res)
 	case <-time.After(waitResult):
-		writeJSON(w, http.StatusOK, PrintResult{JobID: id, Printer: to.Name, Queued: true, Error: s.spool.pending(to.ID)})
+		writeJSON(w, http.StatusOK, s.spool.pending(PrintResult{JobID: id, Printer: to.Name}, to.ID))
 	}
 }
