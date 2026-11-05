@@ -27,7 +27,9 @@ export default defineConfig({
     url: `http://127.0.0.1:${port}/api/health`,
     reuseExistingServer: false,
     timeout: 180_000,
-    env: { COMANDIX_DB: join(dir, "e2e.db"), COMANDIX_ADDR: `127.0.0.1:${port}`, COMANDIX_E2E_DIR: dir },
+    // O servidor no mesmo fuso do navegador (timezoneId abaixo): no CI (UTC), entre 21h e meia-noite o
+    // servidor já estaria no dia seguinte e o histórico "de hoje" viria vazio.
+    env: { COMANDIX_DB: join(dir, "e2e.db"), COMANDIX_ADDR: `127.0.0.1:${port}`, COMANDIX_E2E_DIR: dir, TZ: "America/Sao_Paulo" },
   },
   projects: [
     { name: "computador", use: { ...devices["Desktop Chrome"], viewport: { width: 1400, height: 900 } }, testIgnore: /celular/ },
