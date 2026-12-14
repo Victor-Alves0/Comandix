@@ -21,3 +21,18 @@ dist/
 
 # Certificados do HTTPS local
 api/tls/
+
+# Dados locais e segredos
+.env
+.env.*
+!.env.example
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.pem
+*.key
+*.p12
+*.pfx
+**/backups/
+**/tls/
