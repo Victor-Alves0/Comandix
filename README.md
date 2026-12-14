@@ -1,16 +1,62 @@
 # Comandix
 
-Comandas digitais para bar e restaurante. O garçom lança os pedidos pelo celular, no navegador, e pode instalar o site como app na tela inicial.
+**Sistema de comandas digitais e gestão operacional para bares e restaurantes, com funcionamento em rede local.**
 
-- **api/**: backend em Go (só `net/http` da stdlib), banco SQLite em arquivo (`comandix.db`), sem CGO
-- **web/**: frontend em React 19 + Vite + Tailwind 4, visual inspirado no site da FIAP (mesma base do Yaprova)
+![Go](https://img.shields.io/badge/Go-backend-00ADD8)
+![React](https://img.shields.io/badge/React-19-61DAFB)
+![TypeScript](https://img.shields.io/badge/TypeScript-frontend-3178C6)
+![SQLite](https://img.shields.io/badge/SQLite-database-003B57)
+![Testes](https://github.com/Victor-Alves0/Comandix/actions/workflows/testes.yml/badge.svg)
 
-O build do frontend é embutido no executável Go: no restaurante roda **um programa só**, sem Node e sem
-precisar de internet. Os celulares acessam pela rede Wi-Fi local.
+[Instalação](#rodando) · [Testes](#testes) · [Módulos](#módulos) · [API](#api) · [Segurança](SECURITY.md)
+
+## Visão geral
+
+O Comandix centraliza o atendimento, a produção e o fechamento de contas. O garçom registra pedidos pelo celular; a equipe de produção acompanha os itens e o caixa finaliza as comandas. O sistema não depende de internet durante a operação local.
+
+### Funcionalidades
+
+- Comandas digitais, mesas, cardápio e gestão de funcionários.
+- Fluxo de produção por áreas e acompanhamento dos pedidos.
+- Controle de acesso por função, caixa, relatórios e metas.
+- Impressão térmica ESC/POS em rede, registro de falhas e reimpressão.
+- Backups locais, diagnóstico e instaladores para Windows e Linux.
+- Interface web responsiva instalável no celular (PWA).
+
+## Arquitetura
+
+```mermaid
+flowchart LR
+    A[Celular / navegador] -->|HTTP ou HTTPS local| B[Servidor Go]
+    C[PDV / navegador] --> B
+    B --> D[(SQLite)]
+    B --> E[Impressoras ESC/POS]
+    B --> F[Frontend React embutido]
+```
+
+| Camada | Tecnologias |
+| --- | --- |
+| Backend | Go, net/http, SQLite via modernc.org/sqlite |
+| Frontend | React 19, TypeScript, Vite, Tailwind CSS 4 |
+| Testes | Go, Vitest, Playwright |
+| Distribuição | GitHub Actions, scripts shell, instalador Windows |
+
+O frontend compilado é incorporado ao executável Go. A instalação final não exige Node.js ou Go no computador do restaurante.
+
+## Estrutura do repositório
+
+```text
+api/          Backend, persistência e testes
+web/          Frontend e testes de navegador
+deploy/       Instaladores e integração com o sistema operacional
+.github/      Workflows de testes e releases
+```
+
+> Projeto destinado à operação em rede local confiável. Não exponha o servidor diretamente à internet. Consulte a [política de segurança](SECURITY.md) antes de instalar.
 
 ## Rodando
 
-Requisitos para desenvolver: Go 1.27+ e Node 20+.
+Requisitos para desenvolver: Go 1.27.3 (conforme api/go.mod) e Node.js 24 (versão usada no CI).
 
 ```bash
 cd web && npm install && cd ..
@@ -62,7 +108,7 @@ Rode `Comandix-instalar-windows.exe` (Windows 10 ou mais novo, 64 bits). Não pr
 Para testar o executável direto, sem instalar: `cd api && ./comandix-api` (abre em http://localhost:8080).
 
 Na primeira execução o banco é criado com 100 mesas, um cardápio de exemplo e o login **admin / admin123**
-(troque a senha na tela Equipe).
+(altere imediatamente a senha na tela Equipe, antes de permitir acesso de outros dispositivos).
 
 ### No celular
 
@@ -171,3 +217,11 @@ Todas as rotas (exceto login) pedem `Authorization: Bearer <token>`.
 |----------|--------|-----------|
 | `COMANDIX_ADDR` | `:8080` | endereço/porta do servidor |
 | `COMANDIX_DB` | `comandix.db` | arquivo do banco SQLite |
+
+## Autor e contribuições
+
+Desenvolvido por [Victor Alves](https://github.com/Victor-Alves0). Para sugestões e correções, consulte [CONTRIBUTING.md](CONTRIBUTING.md). Não inclua dados reais de restaurantes em exemplos, issues ou pull requests.
+
+## Licença
+
+A licença de distribuição do projeto ainda não foi definida. A visibilidade pública do código não implica autorização geral de reutilização ou redistribuição. As licenças de componentes de terceiros continuam aplicáveis.
